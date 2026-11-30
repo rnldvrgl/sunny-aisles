@@ -1546,7 +1546,7 @@ function updateCoach(s) {
   const sig = c.text + (c.ok ? 1 : 0);
   if (sig !== coachSig) { coachSig = sig; $('#coach-text').innerHTML = c.text; $('#coach-ok').classList.toggle('hidden', !c.ok); box.classList.remove('speak'); void box.offsetWidth; box.classList.add('speak'); }
   // point the hand at a button or at something in the shop
-  let x = null, y = null, w = 0, h = 0, round = false;
+  let x = null, y = null, w = 0, h = 0, round = false, offscreen = false;
   if (c.el) {
     const el = document.querySelector(c.el);
     const r = el && el.getBoundingClientRect();
@@ -1554,9 +1554,17 @@ function updateCoach(s) {
   } else if (c.world) {
     const p = world.project(...c.world);
     if (!p.behind) { x = p.x; y = p.y; w = h = 120; round = true; }
+    // Off-screen: no dimming; park the hand at the screen edge pointing the way.
+    const m = 40, vw = innerWidth, vh = innerHeight;
+    if (x != null && (x < m || y < m || x > vw - m || y > vh - m)) {
+      x = Math.min(vw - 70, Math.max(70, x)); y = Math.min(vh - 170, Math.max(110, y));
+      offscreen = true;
+    }
   }
   hand.classList.toggle('hidden', x == null);
-  spot.classList.toggle('hidden', x == null);
+  spot.classList.toggle('hidden', x == null || offscreen);
+  $('#coach-text').dataset.far = offscreen ? '1' : '';
+  $('#coach').classList.toggle('far', offscreen);
   if (x != null) {
     hand.style.left = x + 'px'; hand.style.top = (y + Math.min(h / 2 - 12, 26)) + 'px';
     // spotlight: everything else is dimmed

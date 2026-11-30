@@ -106,16 +106,25 @@ function makeCode() {
   return code;
 }
 
+const MAX_ROOMS = 200;
+const MSG_PER_SEC = 120;   // generous: position updates are 20/s, commands are a few per second
+
 function handleClient(conn) {
   let room = null, pid = null;
+  let budget = MSG_PER_SEC, strikes = 0;
+  const refill = setInterval(() => { budget = MSG_PER_SEC; }, 1000);
+  conn.socket.on('close', () => clearInterval(refill));
 
   conn.onmessage = (raw) => {
+    // Drop floods; disconnect clients that keep flooding.
+    if (--budget < 0) { if (budget === -1 && ++strikes > 5) conn.socket.destroy(); return; }
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
 
     if (!room) {
       if (msg.t === 'create') {
+        if (rooms.size >= MAX_ROOMS) return conn.send(JSON.stringify({ t: 'error', text: 'The server is full right now, try again later' }));
         const code = makeCode();
         room = { code, state: createGame(), clients: new Map(), emptySince: 0 };
         rooms.set(code, room);

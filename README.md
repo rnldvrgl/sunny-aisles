@@ -90,5 +90,9 @@ shared/data.js       layout, products, fixtures, decor, upgrades & costs: tweak 
 shared/missions.js   next-goal chain, daily goals, achievements
 shared/sim.js        all game rules (customers, tills, stockroom, placement, days, missions)
 public/main.js       hosts (solo/online), views (world, shelf, till, edit), HUD & screens
-public/render3d.js   three.js renderer: shop, fixtures, till close-up (all models built in code)
+public/render3d.js   three.js scene: shop, storefront, fixtures, till close-up; characters shown as sprites
+public/sprites.js    hand-drawn 2D anime sprites (characters, cat, plants, trees) drawn on canvas
+public/art.js        drawn product packages and UI icons
+docs/ONLINE_PLAN.md  plan for Google sign-in, cloud saves (Firebase) and the Play Store
+BACKLOG.md           what is next
 ```

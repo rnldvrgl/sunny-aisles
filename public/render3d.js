@@ -3,11 +3,11 @@
 import * as THREE from 'three';
 import * as D from './shared/data.js';
 import { productCanvas } from './art.js';
+import { drawChibi, drawCat, PROPS, SKIN, HAIR_COLORS, EYE_COLORS, CW, CH } from './sprites.js';
 
 const { W, H } = D;
 const EMOJI_FONT = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
 const WALL_H = 3.2;
-const SKIN = ['#ffe3cc', '#f8d2b0', '#eec19a', '#d9a47c', '#b98361', '#ffe9d6'];
 
 // ---------------------------------------------------------------- helpers
 // Cel shading: three soft light bands instead of smooth gradients (anime look).
@@ -191,17 +191,20 @@ export function buildFixtureModel(type) {
   return { group: g, rows };
 }
 
+// A drawn prop standing on the floor, with a soft shadow.
+function propSprite(name, h, w = h * 0.75) {
+  const g = new THREE.Group();
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: propTex(name), transparent: true, alphaTest: 0.2 }));
+  sp.center.set(0.5, 0.02); sp.scale.set(w, h, 1);
+  g.add(sp, blobShadow(w * 1.1));
+  return g;
+}
 export function buildDecorModel(type) {
   const g = new THREE.Group();
   const w = D.DECOR[type].w;
-  if (type === 'plant') {
-    g.add(cyl(0.24, 0.18, 0.38, '#d9825b', 0, 0.19, 0));
-    g.add(ball(0.3, '#6fbf73', 0, 0.64, 0)); g.add(ball(0.22, '#82cf86', 0.15, 0.86, 0.05)); g.add(ball(0.18, '#5daa62', -0.14, 0.82, -0.05));
-  } else if (type === 'flowers') {
-    g.add(cyl(0.2, 0.15, 0.3, '#7ec4cf', 0, 0.15, 0));
-    g.add(ball(0.18, '#6fbf73', 0, 0.38, 0));
-    ['#ff8fab', '#ffd166', '#b39cd0', '#ff7a7a', '#ffffff'].forEach((c, i) => { const a = i / 5 * Math.PI * 2; g.add(ball(0.08, c, Math.cos(a) * 0.13, 0.52, Math.sin(a) * 0.13)); });
-  } else if (type === 'rug') {
+  if (type === 'plant') g.add(propSprite('plant', 1.15));
+  else if (type === 'flowers') g.add(propSprite('flowers', 0.85));
+  else if (type === 'rug') {
     const r = new THREE.Mesh(new THREE.CircleGeometry(0.5, 32), mat('#f6b8a8'));
     r.rotation.x = -Math.PI / 2; r.scale.set(w * 0.95, 0.95, 1); r.position.y = 0.012; r.receiveShadow = true; g.add(r);
     const r2 = new THREE.Mesh(new THREE.CircleGeometry(0.36, 32), mat('#ffe0cc'));
@@ -216,12 +219,8 @@ export function buildDecorModel(type) {
     g.add(box(w - 0.2, 0.36, 0.06, '#c58f5a', 0, 0.68, -0.16));
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(0.06, 0.4, 0.06, '#8a5a35', sx * (w / 2 - 0.2), 0.2, sz * 0.15 + 0.05));
     g.add(box(0.36, 0.12, 0.32, '#f7a8b8', -0.35, 0.52, 0.05));
-  } else if (type === 'gumball') {
-    g.add(cyl(0.16, 0.22, 0.6, '#e35d6a', 0, 0.3, 0));
-    const glass = ball(0.27, '#ffffff', 0, 0.86, 0, { transparent: true, opacity: 0.35, depthWrite: false }); glass.castShadow = false; g.add(glass);
-    ['#ff8fab', '#ffd166', '#7ec4cf', '#95d5b2', '#b39cd0', '#ff7a7a', '#fff'].forEach((c, i) => g.add(ball(0.06, c, Math.cos(i * 2.4) * 0.12, 0.72 + (i % 3) * 0.08, Math.sin(i * 2.4) * 0.12)));
-    g.add(cyl(0.05, 0.08, 0.08, '#e35d6a', 0, 1.13, 0));
-  } else if (type === 'jukebox') {
+  } else if (type === 'gumball') g.add(propSprite('gumball', 1.25));
+  else if (type === 'jukebox') {
     g.add(box(0.7, 1.1, 0.5, '#8b5cf6', 0, 0.55, 0));
     const top = cyl(0.35, 0.35, 0.5, '#a78bfa', 0, 1.1, 0); top.rotation.x = Math.PI / 2; g.add(top);
     ['#ffd166', '#ff8fab', '#7ec4cf'].forEach((c, i) => g.add(box(0.55 - i * 0.1, 0.05, 0.02, c, 0, 0.35 + i * 0.18, 0.26, { emissive: c })));
@@ -235,221 +234,129 @@ export function buildDecorModel(type) {
   return g;
 }
 
-// ---- Chibi anime characters: big head, drawn face, hairstyles, swinging arms & legs, ink outlines.
-const OUTLINE = new THREE.MeshBasicMaterial({ color: '#5a3d2e', side: THREE.BackSide });
-function outline(m, s = 1.07) {
-  const o = new THREE.Mesh(m.geometry, OUTLINE);
-  o.scale.setScalar(s); o.castShadow = false; o.receiveShadow = false;
-  m.add(o);
-  return m;
+// ---- 2D sprite characters (drawn in sprites.js), standing in the 3D shop as billboards.
+const CHAR_H = 1.3;
+const texLRU = new Map();
+function lruTex(key, w, h, draw) {
+  let t = texLRU.get(key);
+  if (t) { texLRU.delete(key); texLRU.set(key, t); return t; }
+  const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2;
+  const g = c.getContext('2d'); g.scale(2, 2);
+  draw(g);
+  t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  texLRU.set(key, t);
+  if (texLRU.size > 600) { const [k0, t0] = texLRU.entries().next().value; t0.dispose(); texLRU.delete(k0); }
+  return t;
 }
-const HAIR_COLORS = ['#5b3a29', '#2d2a3a', '#f2c46d', '#e98aa9', '#b79be0', '#8fcfb5', '#e7894f', '#8a5a44', '#f4e3c1'];
-const EYE_COLORS = ['#7a4a2a', '#3570b8', '#3b8f62', '#8b5cc7', '#c85a5a', '#d08a2a'];
-
-// Anime face drawn on a canvas: big shiny eyes, blush and a tiny mouth.
-function faceTex(eye, kind) {
-  return canvasTex(`face:${eye}:${kind}`, 256, 256, (g) => {
-    const ex = [84, 172], ey = 128;
-    g.lineCap = 'round'; g.lineJoin = 'round';
-    // blush
-    for (const x of [62, 194]) {
-      const grd = g.createRadialGradient(x, 172, 2, x, 172, 30);
-      grd.addColorStop(0, 'rgba(255,130,150,.75)'); grd.addColorStop(1, 'rgba(255,130,150,0)');
-      g.fillStyle = grd; g.beginPath(); g.ellipse(x, 172, 32, 18, 0, 0, Math.PI * 2); g.fill();
-    }
-    if (kind === 'happy' || kind === 'blink') {
-      // closed, smiling eyes  ^ ^  (or a soft blink line)
-      g.strokeStyle = '#3b2a22'; g.lineWidth = 9;
-      for (const x of ex) {
-        g.beginPath();
-        if (kind === 'happy') { g.moveTo(x - 24, ey + 10); g.quadraticCurveTo(x, ey - 22, x + 24, ey + 10); }
-        else { g.moveTo(x - 24, ey + 4); g.quadraticCurveTo(x, ey + 14, x + 24, ey + 4); }
-        g.stroke();
-      }
-    } else {
-      for (const x of ex) {
-        // eye white + big iris
-        g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(x, ey, 25, 33, 0, 0, Math.PI * 2); g.fill();
-        const iris = g.createLinearGradient(0, ey - 30, 0, ey + 30);
-        iris.addColorStop(0, '#2a1d18'); iris.addColorStop(0.45, eye); iris.addColorStop(1, '#fff3d6');
-        g.fillStyle = iris; g.beginPath(); g.ellipse(x, ey + 3, 21, 29, 0, 0, Math.PI * 2); g.fill();
-        g.fillStyle = '#21160f'; g.beginPath(); g.ellipse(x, ey + 4, 10, 14, 0, 0, Math.PI * 2); g.fill();
-        // sparkles
-        g.fillStyle = '#ffffff';
-        g.beginPath(); g.ellipse(x - 8, ey - 11, 8, 10, -0.4, 0, Math.PI * 2); g.fill();
-        g.beginPath(); g.arc(x + 9, ey + 13, 4, 0, Math.PI * 2); g.fill();
-        // upper lash line
-        g.strokeStyle = '#2a1d18'; g.lineWidth = 7;
-        g.beginPath(); g.moveTo(x - 27, ey - 18); g.quadraticCurveTo(x, ey - 40, x + 27, ey - 20); g.stroke();
-        g.lineWidth = 5; g.beginPath(); g.moveTo(x + (x < 128 ? -27 : 27), ey - 19); g.lineTo(x + (x < 128 ? -34 : 34), ey - 26); g.stroke();
-      }
-      if (kind === 'sad') {
-        g.strokeStyle = '#3b2a22'; g.lineWidth = 6;
-        g.beginPath(); g.moveTo(60, 74); g.lineTo(100, 84); g.stroke();
-        g.beginPath(); g.moveTo(196, 74); g.lineTo(156, 84); g.stroke();
-      }
-    }
-    // mouth
-    g.strokeStyle = '#7a3b32'; g.lineWidth = 6;
-    g.beginPath();
-    if (kind === 'sad') { g.moveTo(116, 196); g.quadraticCurveTo(128, 186, 140, 196); }
-    else if (kind === 'happy') { g.fillStyle = '#e8616e'; g.moveTo(112, 184); g.quadraticCurveTo(128, 210, 144, 184); g.closePath(); g.fill(); }
-    else { g.moveTo(118, 188); g.quadraticCurveTo(123, 196, 128, 189); g.quadraticCurveTo(133, 196, 138, 188); }
-    g.stroke();
+// view: front | back | right | left (left = mirrored side)
+function charTex(L, view, frame, face, carry, basket) {
+  const f = view === 'front' ? face : 'normal';
+  return lruTex(`c|${L.key}|${view}|${frame}|${f}|${carry ? 1 : 0}${basket ? 1 : 0}`, CW, CH, (g) => {
+    if (view === 'left') { g.translate(CW, 0); g.scale(-1, 1); }
+    drawChibi(g, L, view === 'left' || view === 'right' ? 'side' : view, frame, f, carry, basket);
   });
 }
+const catTex = (pose, mirror) => lruTex(`cat|${pose}|${mirror ? 1 : 0}`, 96, 96, (g) => { if (mirror) { g.translate(96, 0); g.scale(-1, 1); } drawCat(g, pose); });
+const propTex = (name) => lruTex('prop|' + name, 96, 128, (g) => PROPS[name](g));
 
-const HEAD_R = 0.26;
-// A patch of sphere in front of the head that carries the face texture.
-const FACE_GEO = new THREE.SphereGeometry(HEAD_R * 1.015, 24, 16, Math.PI / 2 - 0.95, 1.9, Math.PI / 2 - 0.85, 1.45);
-
-export function buildCharacter({ body, skin, player, hair = 0, hairColor, eye, apron, cap, acc }) {
-  const root = new THREE.Group();
-  const inner = new THREE.Group();
-  root.add(inner);
-  const hc = hairColor || HAIR_COLORS[hair % HAIR_COLORS.length];
-  // legs (pivot at the hip)
-  const legs = [-1, 1].map((sx) => {
-    const g = new THREE.Group(); g.position.set(sx * 0.075, 0.22, 0);
-    g.add(cyl(0.05, 0.045, 0.17, '#f3e6d6', 0, -0.09, 0));
-    const shoe = ball(0.065, '#6b4a3a', 0, -0.19, 0.03); shoe.scale.set(1, 0.6, 1.4); g.add(shoe);
-    inner.add(g); return g;
-  });
-  // torso + clothes
-  const torso = outline(mesh(new THREE.CapsuleGeometry(0.14, 0.12, 4, 14), body, 0, 0.38, 0), 1.06);
-  torso.scale.z = 0.85; inner.add(torso);
-  if (apron) {
-    // apron that wraps the front of the body, with a bib and a little pocket
-    const skirt = mesh(new THREE.CylinderGeometry(0.15, 0.19, 0.24, 20, 1, true, -1.25, 2.5), apron, 0, 0.27, 0, { side: THREE.DoubleSide });
-    skirt.scale.z = 0.92; inner.add(skirt);
-    const bib = box(0.16, 0.13, 0.03, apron, 0, 0.45, 0.115); bib.rotation.x = -0.12; inner.add(bib);
-    inner.add(box(0.07, 0.05, 0.02, '#fffaf0', 0.05, 0.28, 0.172));
-    for (const sx of [-1, 1]) { const st = box(0.025, 0.16, 0.02, apron, sx * 0.075, 0.55, 0.06); st.rotation.x = -0.5; inner.add(st); }
-  }
-  // arms (pivot at the shoulder)
-  const arms = [-1, 1].map((sx) => {
-    const g = new THREE.Group(); g.position.set(sx * 0.17, 0.48, 0);
-    g.add(mesh(new THREE.CapsuleGeometry(0.042, 0.13, 4, 8), body, 0, -0.1, 0));
-    g.add(ball(0.05, skin, 0, -0.2, 0));
-    g.rotation.z = sx * 0.12;
-    inner.add(g); return g;
-  });
-  // head
-  const head = new THREE.Group(); head.position.y = 0.6; inner.add(head);
-  const skull = outline(ball(HEAD_R, skin, 0, 0.22, 0), 1.05);
-  skull.scale.set(1, 0.94, 0.96); head.add(skull);
-  const faceMat = new THREE.MeshBasicMaterial({ map: faceTex(eye || EYE_COLORS[0], 'normal'), transparent: true, depthWrite: false });
-  const face = new THREE.Mesh(FACE_GEO, faceMat); face.position.y = 0.22; face.scale.set(1, 0.94, 0.96); face.renderOrder = 2; head.add(face);
-  for (const sx of [-1, 1]) head.add(ball(0.035, skin, sx * 0.255, 0.2, 0)); // ears
-  // hair: cap + fringe + style pieces
-  const H = (r, x, y, z, sx = 1, sy = 1, sz = 1, line = true) => { const m = ball(r, hc, x, y, z); m.scale.set(sx, sy, sz); if (line) outline(m, 1.06); head.add(m); return m; };
-  const capGeo = new THREE.SphereGeometry(HEAD_R * 1.08, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.56);
-  const capMesh = outline(mesh(capGeo, hc, 0, 0.24, -0.015), 1.04); capMesh.rotation.x = -0.32; head.add(capMesh);
-  for (let i = -2; i <= 2; i++) { const b = H(0.085, i * 0.083, 0.37 - Math.abs(i) * 0.025, 0.19 - Math.abs(i) * 0.03, 1, 1.25, 0.55, false); b.rotation.z = -i * 0.25; }
-  const style = hair % 6;
-  if (style === 0) { H(0.1, -0.23, 0.12, 0.04, 0.6, 1.5, 0.9); H(0.1, 0.23, 0.12, 0.04, 0.6, 1.5, 0.9); }
-  else if (style === 1) { for (const sx of [-1, 1]) { H(0.08, sx * 0.27, 0.34, -0.06); H(0.075, sx * 0.31, 0.12, -0.08, 0.9, 2.2, 0.9); } }
-  else if (style === 2) { H(0.11, 0, 0.5, -0.1); }
-  else if (style === 3) { const p = H(0.09, 0, 0.18, -0.3, 0.9, 2, 0.9); p.rotation.x = 0.5; }
-  else if (style === 4) { for (let i = 0; i < 5; i++) { const c = outline(mesh(new THREE.ConeGeometry(0.07, 0.16, 8), hc, -0.16 + i * 0.08, 0.47 - Math.abs(i - 2) * 0.03, -0.02), 1.08); c.rotation.z = (2 - i) * 0.3; head.add(c); } }
-  else { H(0.22, 0, 0.1, -0.13, 1.12, 1.5, 0.55); }
-  if (acc === 'clip' || (player && acc === undefined)) { const clip = ball(0.045, '#ffd166', 0.16, 0.42, 0.14, { emissive: '#7a5a00' }); head.add(clip); }
-  if (acc === 'bow') {
-    for (const sx of [-1, 1]) { const w = outline(mesh(new THREE.ConeGeometry(0.07, 0.14, 4), apron || '#ff8fab', sx * 0.08, 0.5, -0.02), 1.08); w.rotation.z = sx * Math.PI / 2; head.add(w); }
-    head.add(ball(0.04, apron || '#ff8fab', 0, 0.5, -0.02));
-  }
-  if (acc === 'glasses') {
-    for (const sx of [-1, 1]) { const r = mesh(new THREE.TorusGeometry(0.058, 0.011, 8, 20), '#5a3d2e', sx * 0.085, 0.245, 0.262); r.rotation.y = sx * 0.33; head.add(r); }
-    head.add(box(0.05, 0.012, 0.012, '#5a3d2e', 0, 0.25, 0.275));
-  }
-  if (cap) {
-    const c = outline(mesh(new THREE.SphereGeometry(HEAD_R * 1.12, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.38), cap, 0, 0.31, -0.02), 1.04);
-    head.add(c);
-    const brim = box(0.24, 0.022, 0.1, cap, 0, 0.47, 0.23); brim.rotation.x = -0.25; head.add(brim);
-  }
-
-  const basket = new THREE.Group();
-  basket.add(box(0.24, 0.13, 0.16, '#e86c6c', 0, 0, 0));
-  basket.add(box(0.2, 0.02, 0.02, '#c24f4f', 0, 0.15, 0));
-  basket.position.set(0.24, 0.3, 0.1);
-  basket.visible = false;
-  inner.add(basket);
-  const carry = new THREE.Group();
-  carry.add(box(0.3, 0.22, 0.24, '#d9a86c', 0, 0, 0));
-  carry.add(box(0.06, 0.01, 0.25, '#f2d39f', 0, 0.115, 0));
-  carry.position.set(0, 0.42, 0.24);
-  carry.visible = false;
-  inner.add(carry);
-  const bubble = sprite(null, 0.48); bubble.position.y = 1.55; bubble.visible = false; root.add(bubble);
-  const tag = sprite(null, 0.22); tag.position.y = 1.28; tag.visible = false; root.add(tag);
-  return { root, inner, head, legs, arms, face: faceMat, eye: eye || EYE_COLORS[0], faceKind: 'normal', blink: Math.random() * 4, basket, carry, bubble, tag, angle: 0 };
-}
-
-// Character-creator look -> builder options.
+// Look options (from the creator, or generated for customers / staff) -> drawing options.
 export function lookSpec(L, color) {
   L = L || {};
   const apron = L.apron || color || '#ff8fab';
-  return { body: L.shirt || '#fff7ee', skin: SKIN[L.skin ?? 0] || SKIN[0], player: true, apron, hair: L.hair ?? 0,
-    hairColor: L.hairColor || '#5b3a29', eye: L.eye || EYE_COLORS[1], acc: L.acc || 'clip', cap: L.acc === 'cap' ? apron : null };
+  const o = { skin: SKIN[L.skin ?? 0] || SKIN[0], hair: L.hair ?? 0, hairColor: L.hairColor || '#5b3a29', eye: L.eye || EYE_COLORS[1],
+    shirt: L.shirt || '#fff7ee', apron, acc: L.acc || 'clip', cap: L.acc === 'cap' ? apron : null };
+  o.key = JSON.stringify(o);
+  return o;
+}
+function customerLook(c) {
+  const n = c.look;
+  const o = { skin: SKIN[n % SKIN.length], hair: (n * 7) % 6, hairColor: HAIR_COLORS[(n * 3) % HAIR_COLORS.length], eye: EYE_COLORS[n % EYE_COLORS.length],
+    shirt: new THREE.Color().setHSL(n / 360, 0.55, 0.78).getStyle(), apron: null,
+    acc: n % 5 === 0 ? 'glasses' : n % 7 === 0 ? 'bow' : n % 11 === 0 ? 'clip' : null, cap: n % 9 === 0 ? new THREE.Color().setHSL(((n + 120) % 360) / 360, 0.5, 0.6).getStyle() : null };
+  o.key = JSON.stringify(o);
+  return o;
+}
+function staffLook(role) {
+  const st = D.STAFF[role], ri = Object.keys(D.STAFF).indexOf(role);
+  const o = { skin: SKIN[(ri * 2) % SKIN.length], hair: ri + 1, hairColor: HAIR_COLORS[(ri * 2 + 1) % HAIR_COLORS.length], eye: EYE_COLORS[ri % EYE_COLORS.length],
+    shirt: '#fffaf0', apron: st.color, acc: null, cap: role === 'porter' || role === 'janitor' ? st.color : null };
+  o.key = JSON.stringify(o);
+  return o;
 }
 export { SKIN, HAIR_COLORS, EYE_COLORS };
 
-// Small spinning stage for the character creator.
-export class CharPreview {
-  constructor(canvas) {
-    this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
-    this.camera.position.set(0, 1.0, 3.3); this.camera.lookAt(0, 0.62, 0);
-    this.scene.add(new THREE.HemisphereLight('#fff6ea', '#caa27c', 2.2));
-    const sun = new THREE.DirectionalLight('#fff1dc', 1.6); sun.position.set(2, 4, 3); this.scene.add(sun);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.66, 0.08, 40), mat('#f6dcb8')); disc.position.y = -0.04; this.scene.add(disc);
-    this.spin = 0.4; this.drag = null;
-    canvas.addEventListener('pointerdown', (e) => { this.drag = e.clientX; canvas.setPointerCapture(e.pointerId); });
-    canvas.addEventListener('pointermove', (e) => { if (this.drag != null) { this.spin += (e.clientX - this.drag) * 0.01; this.drag = e.clientX; } });
-    canvas.addEventListener('pointerup', () => { this.drag = null; });
-  }
-  set(look, color) {
-    if (this.ch) this.scene.remove(this.ch.root);
-    this.ch = buildCharacter(lookSpec(look, color));
-    this.ch.bubble.visible = this.ch.tag.visible = false;
-    this.scene.add(this.ch.root);
-  }
-  render(dt) {
-    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-    if (w && (this.canvas.width !== Math.round(w * this.renderer.getPixelRatio()))) { this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
-    if (!this.ch) return;
-    if (this.drag == null) this.spin += dt * 0.5;
-    this.ch.root.rotation.y = Math.sin(this.spin) * 0.7;
-    this.ch.idle = (this.ch.idle || 0) + dt;
-    this.ch.head.rotation.z = Math.sin(this.ch.idle * 1.3) * 0.06;
-    setFace(this.ch, Math.sin(this.ch.idle * 0.7) > 0.6 ? 'happy' : 'normal', dt);
-    this.renderer.render(this.scene, this.camera);
-  }
+const SHADOW_GEO = new THREE.CircleGeometry(0.3, 20);
+const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: '#3b2a20', transparent: true, opacity: 0.18, depthWrite: false });
+function blobShadow(r = 1) {
+  const m = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT);
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.012; m.scale.setScalar(r);
+  return m;
 }
-
+function makeChar(L) {
+  const root = new THREE.Group();
+  const body = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.2 }));
+  body.center.set(0.5, 0.03);
+  body.scale.set(CHAR_H * CW / CH, CHAR_H, 1);
+  root.add(body, blobShadow());
+  const bubble = sprite(null, 0.48); bubble.position.y = 1.62; bubble.visible = false; root.add(bubble);
+  const tag = sprite(null, 0.22); tag.position.y = 1.4; tag.visible = false; root.add(tag);
+  return { root, body, L, bubble, tag, angle: 0, view: 'front', frame: 0, face: 'normal', blink: Math.random() * 4, walk: 0, carry: false, basket: false };
+}
 function setFace(ch, kind, dt) {
   ch.blink -= dt;
-  if (ch.blink < 0) { if (ch.blink < -0.13) ch.blink = 2.5 + Math.random() * 3; }
-  const k = ch.blink < 0 && kind !== 'happy' ? 'blink' : kind;
-  if (k !== ch.faceKind) { ch.faceKind = k; ch.face.map = faceTex(ch.eye, k); ch.face.needsUpdate = true; }
+  if (ch.blink < -0.13) ch.blink = 2.5 + Math.random() * 3;
+  ch.face = ch.blink < 0 && kind !== 'happy' ? 'blink' : kind;
+}
+// Pick the drawing that matches where the character faces, relative to the camera.
+function facingView(angle, camPos, camLook) {
+  const dx = camLook.x - camPos.x, dz = camLook.z - camPos.z, l = Math.hypot(dx, dz) || 1;
+  const fx = Math.sin(angle), fz = Math.cos(angle);
+  const toCam = -(fx * dx + fz * dz) / l;          // facing the camera
+  const right = (fx * -dz + fz * dx) / l;          // facing screen-right
+  if (toCam > 0.45) return 'front';
+  if (toCam < -0.55) return 'back';
+  return right > 0 ? 'right' : 'left';
 }
 
+// Character preview for the creator: the same drawings on a plain 2D canvas.
+export class CharPreview {
+  constructor(canvas) {
+    this.canvas = canvas; this.g = canvas.getContext('2d');
+    this.spin = 0; this.t = 0; this.drag = null; this.blink = 2;
+    canvas.addEventListener('pointerdown', (e) => { this.drag = e.clientX; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointermove', (e) => { if (this.drag != null) { this.spin += (e.clientX - this.drag) * 0.012; this.drag = e.clientX; } });
+    canvas.addEventListener('pointerup', () => { this.drag = null; this.spin = Math.round(this.spin / (Math.PI / 2)) * (Math.PI / 2); });
+  }
+  set(look, color) { this.L = lookSpec(look, color); }
+  render(dt) {
+    const c = this.canvas, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
+    if (!w || !h || !this.L) return;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    this.t += dt; this.blink -= dt; if (this.blink < -0.13) this.blink = 2.5 + Math.random() * 3;
+    const g = this.g;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
+    // pedestal
+    g.fillStyle = '#f6dcb8'; g.beginPath(); g.ellipse(w / 2, h * 0.86, w * 0.3, h * 0.06, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(90,61,46,.18)'; g.beginPath(); g.ellipse(w / 2, h * 0.86, w * 0.14, h * 0.025, 0, 0, Math.PI * 2); g.fill();
+    const a = ((this.spin % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const view = a < Math.PI / 4 || a > Math.PI * 7 / 4 ? 'front' : a < Math.PI * 3 / 4 ? 'right' : a < Math.PI * 5 / 4 ? 'back' : 'left';
+    const s = Math.min(w / CW, (h * 0.86) / CH) * 0.92;
+    g.translate(w / 2 - (CW * s) / 2, h * 0.86 - CH * s + Math.sin(this.t * 2.4) * 2 * dpr);
+    g.scale(s, s);
+    if (view === 'left') { g.translate(CW, 0); g.scale(-1, 1); }
+    const face = this.blink < 0 ? 'blink' : Math.sin(this.t * 0.7) > 0.6 ? 'happy' : 'normal';
+    drawChibi(g, this.L, view === 'front' ? 'front' : view === 'back' ? 'back' : 'side', 0, face);
+  }
+}
+
+// The shop cat as a sprite: sits, naps or trots.
 function buildCat() {
   const root = new THREE.Group();
-  const inner = new THREE.Group(); root.add(inner);
-  const fur = '#f2a65a', dark = '#d9843a';
-  const body = ball(0.16, fur, 0, 0.17, 0); body.scale.set(0.95, 0.85, 1.45); inner.add(body);
-  const head = new THREE.Group(); head.position.set(0, 0.3, 0.22); inner.add(head);
-  head.add(ball(0.12, fur, 0, 0, 0));
-  for (const sx of [-1, 1]) head.add(mesh(new THREE.ConeGeometry(0.045, 0.09, 8), dark, sx * 0.065, 0.11, 0));
-  for (const sx of [-1, 1]) head.add(ball(0.016, '#3b2a20', sx * 0.045, 0.02, 0.105));
-  head.add(ball(0.015, '#ff9aa8', 0, -0.015, 0.115));
-  const tail = cyl(0.025, 0.03, 0.3, dark, 0, 0.3, -0.25); tail.rotation.x = -0.6; inner.add(tail);
-  for (const [x, z] of [[-0.07, 0.12], [0.07, 0.12], [-0.07, -0.12], [0.07, -0.12]]) inner.add(cyl(0.03, 0.03, 0.1, fur, x, 0.05, z));
-  return { root, inner, head, tail, angle: 0 };
+  const body = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.2 }));
+  body.center.set(0.5, 0.06); body.scale.set(0.62, 0.62, 1);
+  root.add(body, blobShadow(0.8));
+  return { root, body, angle: 0 };
 }
 
 // ---------------------------------------------------------------- world
@@ -567,13 +474,7 @@ export class World {
     });
     const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(W + 40, 10.4), new THREE.MeshBasicMaterial({ map: town }));
     backdrop.position.set(W / 2, 5.2, -12.4); S.add(backdrop);
-    const tree = (x, z, s = 1) => {
-      const t = new THREE.Group();
-      t.add(cyl(0.09, 0.12, 1.3, '#9a6a4a', 0, 0.65, 0));
-      for (const [dx, dy, r] of [[0, 1.6, 0.55], [-0.35, 1.35, 0.4], [0.35, 1.4, 0.42], [0, 2.0, 0.38]]) t.add(ball(r, '#7cc47a', dx, dy, 0));
-      t.add(cyl(0.45, 0.45, 0.06, '#b9a27f', 0, 0.03, 0));
-      t.position.set(x, 0, z); t.scale.setScalar(s); S.add(t);
-    };
+    const tree = (x, z, s = 1) => { const t = propSprite('tree', 2.8 * s, 2.1 * s); t.add(cyl(0.45, 0.45, 0.06, '#b9a27f', 0, 0.03, 0)); t.position.set(x, 0, z); S.add(t); };
     const lamp = (x, z) => {
       const l = new THREE.Group();
       l.add(cyl(0.05, 0.07, 2.6, '#4f6b64', 0, 1.3, 0));
@@ -593,8 +494,8 @@ export class World {
       const p = new THREE.Group();
       p.add(box(1.6, 0.42, 0.42, '#c58f5a', 0, 0.21, 0));
       p.add(box(1.5, 0.06, 0.34, '#7a5a3a', 0, 0.42, 0));
-      ['#ff8fab', '#ffd166', '#fffaf0', '#b39cd0', '#ff7a7a', '#ffd166'].forEach((c, i) => p.add(ball(0.11, c, -0.6 + i * 0.24, 0.55, (i % 2) * 0.08 - 0.04)));
-      for (let i = 0; i < 7; i++) p.add(ball(0.1, '#7cc47a', -0.66 + i * 0.22, 0.47, 0.1));
+      const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: propTex('planterFlowers'), transparent: true, alphaTest: 0.2 }));
+      fl.center.set(0.5, 0.18); fl.scale.set(1.6, 2.1, 1); fl.position.y = 0.4; p.add(fl);
       p.position.set(x, 0, 0.35); S.add(p);
     };
     planter(4); planter(14);
@@ -621,16 +522,20 @@ export class World {
     };
     S.add(box(W - 1.4, 0.55, 0.3, kickC, W / 2, 0.275, 0.85));               // kick plate
     S.add(box(W - 1.4, 0.08, 0.34, frameC, W / 2, 0.55, 0.85));
-    glass(0.75, 7.1); glass(10.6, W - 0.75);
-    S.add(box(0.9, 2.5, 0.3, fasciaC, 7.55, 1.25, 0.85));                    // pillar with the light switch
-    S.add(box(0.6, 2.5, 0.3, fasciaC, 10.3, 1.25, 0.85));
+    glass(0.75, 7.95); glass(10.05, W - 0.75);
+    S.add(box(0.36, 0.56, 0.06, fasciaC, D.LIGHT_SWITCH.x + 0.5, 1.25, 0.95));   // small panel holding the light switch
     S.add(box(W - 1.4, WALL_H - 2.5, 0.3, fasciaC, W / 2, 2.5 + (WALL_H - 2.5) / 2, 0.85)); // fascia band
     S.add(box(W - 1.4, 0.08, 0.36, frameC, W / 2, 2.5, 0.85));
     // door frame + glass doors
-    S.add(box(0.12, 2.42, 0.34, trimC, 8.02, 1.21, 0.85), box(0.12, 2.42, 0.34, trimC, 9.98, 1.21, 0.85), box(2.1, 0.12, 0.34, trimC, 9, 2.42, 0.85));
+    S.add(box(0.1, 2.5, 0.34, trimC, 8.0, 1.25, 0.85), box(0.1, 2.5, 0.34, trimC, 10.0, 1.25, 0.85), box(2.1, 0.12, 0.34, trimC, 9, 2.44, 0.85));
+    // automatic sliding doors: clear glass with thin frames and a handle bar
     this.doors = [-1, 1].map((sx) => {
-      const d = box(0.96, 2.25, 0.04, '#cfefff', 9 + sx * 0.48, 1.13, 0.85, { transparent: true, opacity: 0.3, depthWrite: false });
-      d.castShadow = false; d.userData.home = 9 + sx * 0.48; d.userData.sx = sx; S.add(d); return d;
+      const d = new THREE.Group();
+      const pane = box(0.94, 2.3, 0.025, '#e8f8ff', 0, 1.17, 0, { transparent: true, opacity: 0.18, depthWrite: false }); pane.castShadow = false; d.add(pane);
+      for (const ex of [-0.46, 0.46]) d.add(box(0.04, 2.32, 0.05, frameC, ex, 1.17, 0));
+      d.add(box(0.94, 0.05, 0.05, frameC, 0, 2.31, 0), box(0.94, 0.08, 0.05, frameC, 0, 0.04, 0));
+      d.add(box(0.03, 0.5, 0.06, '#d8d2c8', -sx * 0.36, 1.1, 0.04));
+      d.position.set(9 + sx * 0.48, 0, 0.85); d.userData.home = 9 + sx * 0.48; d.userData.sx = sx; S.add(d); return d;
     });
     this.openSign = sprite(null, 0.3); this.openSign.position.set(9, 2.05, 1.05); S.add(this.openSign);
     // striped awning outside
@@ -738,18 +643,7 @@ export class World {
     this.lightSwitch.userData.pick = { kind: 'switch' };
     S.add(this.lightSwitch); this.pickables.push(this.lightSwitch);
     this.switchLabel = sprite(null, 0.22); this.switchLabel.position.set(LS.x + 0.5, 1.75, 1.1); S.add(this.switchLabel);
-    // Ceiling-ish lamps that glow when the lights are on
     this.lamps = [];
-    for (const x of [3.5, 6, 12.5, 15]) {
-      const z = 1.6;   // near the back wall so they never block the camera
-      const lamp = new THREE.Group();
-      lamp.add(cyl(0.01, 0.01, 0.6, '#4a3b32', 0, 3.1, 0));
-      lamp.add(mesh(new THREE.ConeGeometry(0.22, 0.2, 16, 1, true), '#ffcf8a', 0, 2.75, 0, { side: THREE.DoubleSide }));
-      const bulb = ball(0.08, '#fff3c4', 0, 2.67, 0, { emissive: '#ffd166' });
-      bulb.castShadow = false; lamp.add(bulb);
-      lamp.position.set(x, 0, z);
-      S.add(lamp); this.lamps.push(bulb);
-    }
 
     // Cat bowl
     const B = D.CAT_BOWL;
@@ -845,8 +739,8 @@ export class World {
     const lab = sprite(label(`Till ${i + 1}`), 0.24); lab.position.set(2.9, 1.95, ty + 1.2); g.add(lab);
     S.add(g);
     // staff cashier (hired)
-    const staff = buildCharacter({ body: '#fffaf0', skin: SKIN[1], apron: D.STAFF.cashier.color, cap: D.STAFF.cashier.color, hair: 3, eye: EYE_COLORS[1] });
-    staff.root.position.set(1.5, 0, ty + 1); staff.root.rotation.y = Math.PI / 2; staff.root.visible = false; S.add(staff.root);
+    const staff = makeChar(staffLook('cashier'));
+    staff.root.position.set(1.5, 0, ty + 1); staff.root.visible = false; S.add(staff.root);
     const lock = sprite(null, 0.28); lock.position.set(2.5, 1.7, ty + 1); S.add(lock);
     g.userData.pick = { kind: 'till', i };
     this.pickables.push(g);
@@ -1058,10 +952,10 @@ export class World {
     for (const c of s.customers) {
       const id = 'c' + c.id;
       alive.add(id);
-      const ch = this.getChar(id, () => ({ body: new THREE.Color().setHSL(c.look / 360, 0.5, 0.74).getStyle(), skin: SKIN[c.look % SKIN.length], hair: (c.look * 7) % 6 + Math.floor(c.look / 7) * 6, hairColor: HAIR_COLORS[(c.look * 3) % HAIR_COLORS.length], eye: EYE_COLORS[c.look % EYE_COLORS.length] }));
+      const ch = this.getChar(id, () => customerLook(c));
       this.moveChar(ch, c.x, c.y, Math.atan2(c.fx, c.fy), dt, solo);
       setFace(ch, c.state === 'leave' && c.mood >= 60 || (c.emoteT > 0 && /😊|😍|🥰|😻/.test(c.emote || '')) ? 'happy' : c.mood < 40 ? 'sad' : 'normal', dt);
-      ch.basket.visible = c.basket.length > 0 && c.state !== 'atTill' && c.state !== 'leave';
+      ch.basket = c.basket.length > 0 && c.state !== 'atTill' && c.state !== 'leave';
       let bub = null;
       if (c.emoteT > 0 && c.emote) bub = c.emote;
       else if (['toShelf', 'pick', 'toEmpty', 'waitStock'].includes(c.state) && c.list[c.idx]) bub = 'P:' + c.list[c.idx].p;
@@ -1090,11 +984,11 @@ export class World {
       const id = 'w' + role, st = D.STAFF[role];
       alive.add(id);
       const ri = Object.keys(D.STAFF).indexOf(role);
-      const ch = this.getChar(id, () => ({ body: '#fffaf0', skin: SKIN[(ri * 2) % SKIN.length], apron: st.color, cap: role === 'porter' || role === 'janitor' ? st.color : null, hair: ri + 1, hairColor: HAIR_COLORS[(ri * 2 + 1) % HAIR_COLORS.length], eye: EYE_COLORS[ri % EYE_COLORS.length] }));
+      const ch = this.getChar(id, () => staffLook(role));
       this.moveChar(ch, w.x, w.y, Math.atan2(w.fx, w.fy), dt, solo);
       setFace(ch, w.task ? 'normal' : 'happy', dt);
       ch.root.visible = role !== 'bagger' || (anyOp && view !== 'till');
-      ch.carry.visible = !!(w.carry && w.carry.length);
+      ch.carry = !!(w.carry && w.carry.length) && role === 'porter';
       setSprite(ch.tag, label(`${st.icon} ${st.name} ${'★'.repeat(w.lvl)}`, '#ffffff', new THREE.Color(st.color).multiplyScalar(0.7).getStyle()), 0.19);
       ch.tag.position.y = 1.32;
       const busy = role === 'janitor' && w.task ? '🧽' : role === 'stocker' && w.carry ? 'P:' + w.carry[0].p : null;
@@ -1117,11 +1011,13 @@ export class World {
     let da = Math.atan2(cat.fx, cat.fy) - C.angle;
     while (da > Math.PI) da -= Math.PI * 2;
     while (da < -Math.PI) da += Math.PI * 2;
-    C.angle += da * Math.min(1, dt * 8); C.root.rotation.y = C.angle;
-    C.inner.position.y = moving ? Math.abs(Math.sin(t * 14)) * 0.03 : 0;
-    C.inner.scale.y = cat.state === 'nap' && !moving ? 0.75 + Math.sin(t * 2) * 0.03 : 1;
-    C.head.position.y = cat.state === 'nap' && !moving ? 0.2 : 0.3;
-    C.tail.rotation.z = Math.sin(t * (cat.state === 'sit' ? 4 : 2)) * 0.4;
+    C.angle += da * Math.min(1, dt * 8);
+    const cv = facingView(C.angle, this.camPos, this.camLook);
+    const pose = moving ? 'walk' : cat.state === 'nap' ? 'nap' : 'sit';
+    const ctex = catTex(pose, pose === 'walk' ? cv === 'left' : false);
+    if (C.body.material.map !== ctex) { C.body.material.map = ctex; C.body.material.needsUpdate = true; }
+    C.body.position.y = moving ? Math.abs(Math.sin(t * 14)) * 0.03 : 0;
+    for (const ch of this.chars.values()) this.paintChar(ch);
 
     // Shelf view highlight
     if (view === 'shelf' && ctx.selRow != null) {
@@ -1176,7 +1072,7 @@ export class World {
     if (locked) setSprite(T.lock, label(`🔒 Till ${i + 1} · ${D.peso(D.TILLS[i].cost, false)}`, '#8a7566'), 0.26); else T.lock.visible = false;
     T.lab.visible = !locked && !focused;
     T.staff.root.visible = st.staff && !st.op;
-    if (T.staff.root.visible) T.staff.inner.position.y = Math.abs(Math.sin(this.t * 3)) * 0.02;
+    if (T.staff.root.visible) { this.moveChar(T.staff, 1.5, T.ty + 1, Math.PI / 2, dt, true); setFace(T.staff, 'happy', dt); this.paintChar(T.staff); }
 
     // belt items
     const belt = st.belt || [];
@@ -1237,7 +1133,11 @@ export class World {
       if (ghost) {
         this.ghost = ghost.kind === 'decor' ? buildDecorModel(ghost.type) : buildFixtureModel(ghost.type).group;
         this.ghostMat = new THREE.MeshBasicMaterial({ color: '#4caf7d', transparent: true, opacity: 0.45, depthWrite: false });
-        this.ghost.traverse(o => { if (o.isMesh) { o.material = this.ghostMat; o.castShadow = false; } if (o.isSprite) o.visible = false; });
+        this.ghostSprites = [];
+        this.ghost.traverse(o => {
+          if (o.isMesh) { o.material = this.ghostMat; o.castShadow = false; }
+          if (o.isSprite) { o.material = o.material.clone(); o.material.opacity = 0.65; o.material.transparent = true; this.ghostSprites.push(o); }
+        });
         this.scene.add(this.ghost);
       }
     }
@@ -1246,6 +1146,7 @@ export class World {
       this.ghost.visible = ghost.x != null;
       this.ghost.position.set(ghost.x + w / 2, 0.02, ghost.y + 0.5);
       this.ghostMat.color.set(ghost.ok ? '#4caf7d' : '#e86c6c');
+      for (const sp of this.ghostSprites) sp.material.color.set(ghost.ok ? '#c8f5dc' : '#ffc4c4');
     }
   }
 
@@ -1313,7 +1214,7 @@ export class World {
 
   getChar(id, spec) {
     let ch = this.chars.get(id);
-    if (!ch) { ch = buildCharacter(spec()); this.chars.set(id, ch); this.scene.add(ch.root); }
+    if (!ch) { ch = makeChar(spec()); this.chars.set(id, ch); this.scene.add(ch.root); }
     return ch;
   }
   smoothPos(obj, x, y, dt, instant) {
@@ -1329,23 +1230,17 @@ export class World {
     const ox = ch.root.userData.px, oy = ch.root.userData.py;
     this.smoothPos(ch.root, x, y, dt, instant);
     const moved = ox != null && Math.hypot(ch.root.userData.px - ox, ch.root.userData.py - oy) > 0.002;
-    ch.walk = moved ? (ch.walk || 0) + dt * 11 : 0;
-    ch.idle = (ch.idle || Math.random() * 6) + dt;
-    const sw = moved ? Math.sin(ch.walk) : 0;
-    ch.inner.position.y = moved ? Math.abs(Math.sin(ch.walk)) * 0.05 : 0;
-    ch.inner.rotation.z = sw * 0.04;
-    if (ch.legs) {
-      ch.legs[0].rotation.x = sw * 0.6; ch.legs[1].rotation.x = -sw * 0.6;
-      ch.arms[0].rotation.x = -sw * 0.7; ch.arms[1].rotation.x = sw * 0.7;
-      // idle: a little breathing bob and head tilt
-      ch.head.rotation.z = moved ? sw * 0.05 : Math.sin(ch.idle * 1.3) * 0.05;
-      ch.head.position.y = 0.6 + (moved ? 0 : Math.sin(ch.idle * 2.2) * 0.008);
-      if (ch.carry && ch.carry.visible) { ch.arms[0].rotation.x = ch.arms[1].rotation.x = -1.2; }
-    }
+    ch.walk = moved ? (ch.walk || 0) + dt * 9 : 0;
+    ch.frame = moved ? [1, 0, 2, 0][Math.floor(ch.walk) % 4] : 0;
     let da = angle - ch.angle;
     while (da > Math.PI) da -= Math.PI * 2;
     while (da < -Math.PI) da += Math.PI * 2;
     ch.angle += da * (1 - Math.exp(-dt * 14));
-    ch.root.rotation.y = ch.angle;
+    ch.view = facingView(ch.angle, this.camPos, this.camLook);
+  }
+  // Draw the sprite frame that matches the character's view, step and mood.
+  paintChar(ch) {
+    const tex = charTex(ch.L, ch.view, ch.frame, ch.face, ch.carry, ch.basket);
+    if (ch.body.material.map !== tex) { ch.body.material.map = tex; ch.body.material.needsUpdate = true; }
   }
 }
