@@ -1,0 +1,1248 @@
+// Game simulation. Pure JS, no DOM: runs in the browser (solo) and on the server (co-op).
+// State is plain JSON. Keys starting with "_" are internal and never sent over the network.
+import {
+  W, H, DAY_LEN, START_MONEY, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
+  STAFF_SPEED, MAX_STAFF_LVL, PESO, PAY_NOTES, peso,
+  TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX,
+  CATS, PRODUCTS, PRODUCT_BY_ID, FIXTURES, DECOR, SELL_BACK, UPGRADES, upVal, STAFF, RENT, FIXTURE_UPKEEP,
+  NEIGHBORS, HEART_XP, MAX_HEARTS, MESS, EMOTES, xpFor, starGoals, starBonus, unlocksAt,
+} from './data.js';
+import { STORY, ACHIEVEMENTS, makeDaily, dailyProgress, cozy, hearts } from './missions.js';
+
+const PLAYER_SPEED = 4.2;   // tiles / second
+const PLAYER_R = 0.28;
+const CUSTOMER_SPEED = 2.1;
+const PICK_TIME = 0.8;
+const STOCK_WAIT = 7;
+
+export const round2 = (v) => Math.round(v * 100) / 100;
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const key = (x, y) => x + ',' + y;
+const isEdit = (s) => s.phase === 'closed' || s.phase === 'after';
+
+// ---------------------------------------------------------------- creation
+
+const newStats = () => ({ sold: 0, revenue: 0, spent: 0, served: 0, happy: 0, sad: 0, exact: 0, stocked: 0, lost: 0, tips: 0,
+  perfectBags: 0, bestCombo: 0, cleaned: 0, expenses: 0, rewards: 0, bonus: 0, mailPay: 0, prepBonus: 0, gifts: 0, stars: 0, byProd: {} });
+const newLife = () => ({ served: 0, sold: 0, revenue: 0, days: 0, orders: 0, unloaded: 0, stocked: 0, exact: 0, opened: 0,
+  mail: 0, pets: 0, fed: 0, lights: 0, cleaned: 0, perfectBags: 0, bestCombo: 0, bestStreak: 0, bestStars: 0, threeStars: 0, goals: 0 });
+const emptyRows = (type) => Array.from({ length: FIXTURES[type].rows }, () => ({ p: null, n: 0 }));
+const newTill = (open) => ({ open, staff: false, op: null, line: [], cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0 });
+
+export function createGame() {
+  const prices = {}, licenses = {};
+  for (const p of PRODUCTS) prices[p.id] = p.price;
+  for (const [k, c] of Object.entries(CATS)) licenses[k] = !c.license;
+  const s = {
+    v: 4,
+    money: START_MONEY, rep: 4.0, day: 1, time: 0, phase: 'closed', level: 1, xp: 0, record: 0,
+    prices, licenses, zone: 0, lights: false,
+    up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])),
+    fixtures: [], decor: [], stock: [], pallet: [], deliveries: [], mess: [],
+    tills: TILLS.map((t, i) => newTill(i === 0)),
+    staff: {}, cashierLvl: 1,
+    customers: [], players: {}, missing: {}, friends: {},
+    cat: { x: CAT_BED.x + 0.5, y: CAT_BED.y + 0.5, fx: -1, fy: 0, state: 'nap', t: 20, fed: false, petted: false },
+    mail: [], combo: 0, streak: 0,
+    nextId: 1, spawnTimer: 2, messTimer: 40,
+    story: 0, daily: [], ach: {},
+    stats: newStats(), life: newLife(),
+    events: [],
+  };
+  spawnMess(s, 'litter', 6, 5);
+  s.daily = makeDaily(s);
+  return s;
+}
+
+// Prepare a saved game for play again (customers are not persisted). Fills in fields added later.
+export function restoreGame(saved) {
+  const fresh = createGame();
+  const s = Object.assign(fresh, saved);
+  s.up = Object.assign(Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), saved.up);
+  s.life = Object.assign(newLife(), saved.life);
+  s.stats = Object.assign(newStats(), saved.stats);
+  s.prices = Object.assign(createGame().prices, saved.prices);
+  s.customers = []; s.players = {}; s.events = [];
+  for (const t of s.tills) Object.assign(t, { op: null, line: [], cust: null, stage: 'idle', belt: [], bad: 0 });
+  if (saved.stocker && !s.staff.stocker) s.staff.stocker = newWorker('stocker');
+  delete s.stocker;
+  for (const w of Object.values(s.staff)) { const h = STAFF[w.role].home; if (h) { w.x = h[0] + 0.5; w.y = h[1] + 0.5; } w.task = null; w.carry = null; }
+  if (s.phase === 'open' || s.phase === 'closing') s.phase = 'after';
+  return s;
+}
+
+function newWorker(role) {
+  const h = STAFF[role].home || [6, 6];
+  return { role, lvl: 1, x: h[0] + 0.5, y: h[1] + 0.5, fx: 0, fy: 1, task: null, t: 0, carry: null, _path: [] };
+}
+const workerSpeed = (lvl) => STAFF_SPEED[Math.min(lvl, MAX_STAFF_LVL) - 1];
+
+export function addPlayer(s, id, name, color) {
+  const n = Object.keys(s.players).length;
+  s.players[id] = { id, name: String(name || 'Shopkeeper').slice(0, 14), color, x: 6.5 + n, y: 5.5, fx: 0, fy: 1, ax: 0, ay: 1, emote: null, emoteT: 0 };
+  return s.players[id];
+}
+export function removePlayer(s, id) {
+  for (const t of s.tills) if (t.op === id) t.op = null;
+  delete s.players[id];
+}
+
+function emit(s, ev) { s.events.push(ev); }
+function toast(s, player, text) { emit(s, { type: 'toast', player, text }); }
+
+// ---------------------------------------------------------------- map / grid
+
+export const fixtureTiles = (f, def = f.kind === 'decor' ? DECOR[f.type] : FIXTURES[f.type]) =>
+  Array.from({ length: def.w }, (_, i) => [f.x + i, f.y]);
+export const accessTiles = (f) => Array.from({ length: FIXTURES[f.type].w }, (_, i) => [f.x + i, f.y + 1]);
+
+// 0 = walkable, 1 = blocked. Cached per layout.
+export function grid(s) {
+  const sig = s.fixtures.map(f => f.x + ':' + f.y + ':' + f.type).join() + '|' + s.decor.map(d => d.x + ':' + d.y + ':' + d.type).join();
+  if (s._grid && s._gridSig === sig) return s._grid;
+  s._grid = buildGrid(s.fixtures, s.decor);
+  s._gridSig = sig;
+  return s._grid;
+}
+function buildGrid(fixtures, decor) {
+  const g = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (x === 0 || x === W - 1 || y === 0 || y === H - 1) g[y * W + x] = 1;
+  }
+  for (const [x, y] of DOOR) g[y * W + x] = 0;
+  g[PALLET.y * W + PALLET.x] = 1;
+  g[CAT_BOWL.y * W + CAT_BOWL.x] = 1;
+  for (const t of TILLS) for (const [x, y] of tillCounter(t)) g[y * W + x] = 1;
+  for (const f of fixtures) for (let i = 0; i < FIXTURES[f.type].w; i++) g[f.y * W + f.x + i] = 1;
+  for (const d of decor) if (!DECOR[d.type].walk) for (let i = 0; i < DECOR[d.type].w; i++) g[d.y * W + d.x + i] = 1;
+  return g;
+}
+export const walkable = (g, x, y) => x >= 0 && y >= 0 && x < W && y < H && g[y * W + x] === 0;
+
+// Check whether a fixture/decor of `type` fits at x,y. Returns {ok, why}.
+export function canPlace(s, kind, type, x, y, ignoreId) {
+  const def = kind === 'decor' ? DECOR[type] : FIXTURES[type];
+  if (!def) return { ok: false, why: 'Unknown item' };
+  const tiles = Array.from({ length: def.w }, (_, i) => [x + i, y]);
+  const others = [...s.fixtures.map(f => ({ ...f, kind: 'fixture' })), ...s.decor.map(d => ({ ...d, kind: 'decor' }))].filter(o => o.id !== ignoreId);
+  const taken = new Set(others.flatMap(o => fixtureTiles(o)).map(([a, b]) => key(a, b)));
+  for (const [tx, ty] of tiles) {
+    if (tx < 1 || ty < 1 || tx > W - 2 || ty > H - 3) return { ok: false, why: 'Out of bounds' };
+    if (tx > buildMaxX(s.zone)) return { ok: false, why: 'Expand the shop to build here 🏗️' };
+    if (RESERVED.has(key(tx, ty))) return { ok: false, why: 'Keep this spot clear' };
+    if (taken.has(key(tx, ty))) return { ok: false, why: 'Something is already here' };
+  }
+  const fixtures = s.fixtures.filter(f => f.id !== ignoreId);
+  const decor = s.decor.filter(d => d.id !== ignoreId);
+  if (kind === 'decor') decor.push({ type, x, y }); else fixtures.push({ type, x, y });
+  const g = buildGrid(fixtures, decor);
+  const reach = flood(g, DOOR[0][0], 1);
+  const must = [[PALLET.x, PALLET.y + 1], [STOCKROOM_DOOR.x, STOCKROOM_DOOR.y], [CAT_BOWL.x, CAT_BOWL.y - 1], ...TILLS.flatMap(t => t.queue)];
+  for (const [mx, my] of must) if (!reach.has(key(mx, my))) return { ok: false, why: 'That would block the way' };
+  for (const f of fixtures) if (!accessTiles(f).some(([ax, ay]) => reach.has(key(ax, ay)))) return { ok: false, why: 'Customers could not reach a shelf' };
+  return { ok: true };
+}
+function flood(g, sx, sy) {
+  const seen = new Set([key(sx, sy)]);
+  const q = [[sx, sy]];
+  for (let i = 0; i < q.length; i++) {
+    const [x, y] = q[i];
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx, ny = y + dy, k = key(nx, ny);
+      if (seen.has(k) || !walkable(g, nx, ny)) continue;
+      seen.add(k); q.push([nx, ny]);
+    }
+  }
+  return seen;
+}
+
+// ---------------------------------------------------------------- player movement
+
+export const playerSpeed = () => PLAYER_SPEED;
+
+export function movePlayer(s, p, dx, dy, dt, speed = PLAYER_SPEED) {
+  const len = Math.hypot(dx, dy);
+  if (len < 0.05) return false;
+  dx /= Math.max(1, len); dy /= Math.max(1, len);
+  const g = grid(s);
+  const blocked = (x, y) => !walkable(g, Math.floor(x), Math.floor(y));
+  const r = PLAYER_R;
+  const box = (x, y) => blocked(x - r, y - r) || blocked(x + r, y - r) || blocked(x - r, y + r) || blocked(x + r, y + r);
+  // If something was built on top of you, you can always walk out.
+  const trapped = box(p.x, p.y);
+  const hits = trapped ? () => false : box;
+  const st = speed * dt;
+  const nx = p.x + dx * st; if (!hits(nx, p.y)) p.x = nx;
+  const ny = p.y + dy * st; if (!hits(p.x, ny)) p.y = ny;
+  const l = Math.hypot(dx, dy);
+  p.ax = Math.round(dx / l * 100) / 100; p.ay = Math.round(dy / l * 100) / 100;
+  if (Math.abs(dx) >= Math.abs(dy)) { p.fx = Math.sign(dx); p.fy = 0; } else { p.fx = 0; p.fy = Math.sign(dy); }
+  return true;
+}
+
+// ---------------------------------------------------------------- stockroom helpers
+
+export const stockCount = (s, p) => s.stock.reduce((a, b) => a + (b.p === p ? b.n : 0), 0);
+export const storageCap = (s) => upVal(s, 'storage');
+export const boxesUsed = (s) => s.stock.length + s.pallet.length + s.deliveries.length + ((s.staff && s.staff.porter && s.staff.porter.carry) || []).length;
+export const onShelf = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? r.n : 0), 0), 0);
+export const shelfCapFor = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? FIXTURES[f.type].cap : 0), 0), 0);
+export const incoming = (s, id) => s.pallet.concat(s.deliveries, (s.staff && s.staff.porter && s.staff.porter.carry) || []).reduce((a, b) => a + (b.p === id ? b.n : 0), 0);
+
+function takeStock(s, p, n) {
+  let got = 0;
+  const boxes = s.stock.filter(b => b.p === p).sort((a, b) => a.n - b.n);
+  for (const b of boxes) {
+    const t = Math.min(b.n, n - got);
+    b.n -= t; got += t;
+    if (got >= n) break;
+  }
+  s.stock = s.stock.filter(b => b.n > 0);
+  return got;
+}
+function boxesNeeded(s, p, n) {
+  const pcs = PRODUCT_BY_ID[p].pcs;
+  const room = s.stock.filter(b => b.p === p).reduce((a, b) => a + (pcs - b.n), 0);
+  return Math.max(0, Math.ceil((n - room) / pcs));
+}
+function addStock(s, p, n) {
+  const pcs = PRODUCT_BY_ID[p].pcs;
+  for (const b of s.stock) if (b.p === p && b.n < pcs && n > 0) { const t = Math.min(pcs - b.n, n); b.n += t; n -= t; }
+  while (n > 0) { const t = Math.min(pcs, n); s.stock.push({ p, n: t }); n -= t; }
+}
+
+export const available = (s, prod) => s.licenses[prod.cat] && s.level >= prod.lvl;
+export const fits = (f, prod) => FIXTURES[f.type].cats.includes(prod.cat);
+
+function spend(s, pid, cost) {
+  if (s.money < cost - 1e-9) { toast(s, pid, 'Not enough money'); return false; }
+  s.money = round2(s.money - cost);
+  return true;
+}
+
+// ---------------------------------------------------------------- morning prep
+
+// The checklist shown while the shop is closed. Finishing it before opening grows your streak.
+export function prepList(s) {
+  const labelled = s.fixtures.flatMap(f => f.rows).filter(r => r.p);
+  return [
+    { k: 'lights', icon: '💡', text: 'Turn on the lights', done: !!s.lights },
+    { k: 'clean', icon: '🧹', text: s.mess.length ? `Tidy up (${s.mess.length} left)` : 'Tidy up', done: s.mess.length === 0 },
+    { k: 'cat', icon: '🐱', text: `Feed ${CAT_NAME}`, done: !!s.cat.fed },
+    { k: 'stock', icon: '🧺', text: labelled.length ? `Stock every row (${labelled.filter(r => r.n > 0).length}/${labelled.length})` : 'Stock a shelf', done: labelled.length > 0 && labelled.every(r => r.n > 0) },
+  ];
+}
+
+function spawnMess(s, type, x, y) {
+  if (s.mess.some(m => m.x === x && m.y === y)) return;
+  s.mess.push({ id: s.nextId++, type, x, y, hp: MESS[type].hp });
+}
+function randomMessSpot(s) {
+  const g = grid(s);
+  for (let i = 0; i < 30; i++) {
+    const x = 1 + Math.floor(Math.random() * (W - 2)), y = 2 + Math.floor(Math.random() * (H - 4));
+    if (walkable(g, x, y) && !RESERVED.has(key(x, y))) return [x, y];
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- commands
+
+export function command(s, pid, cmd) {
+  const p = s.players[pid];
+  if (!p || !cmd || typeof cmd !== 'object') return;
+  const F = (id) => s.fixtures.find(f => f.id === Number(id));
+  const T = (i) => s.tills[Number(i)];
+  switch (cmd.c) {
+    case 'emote':
+      if (EMOTES.includes(cmd.e)) { p.emote = cmd.e; p.emoteT = 2.5; }
+      break;
+
+    // ---- day flow
+    case 'open': {
+      if (s.phase !== 'closed') return;
+      if (!s.lights) return toast(s, pid, 'Turn on the lights first 💡 (switch by the door)');
+      const list = prepList(s);
+      if (list.every(i => i.done)) {
+        s.streak++;
+        s.life.bestStreak = Math.max(s.life.bestStreak, s.streak);
+        const bonus = (5 + s.level * 3 + Math.min(s.streak, 10) * 2) * PESO;
+        s.money = round2(s.money + bonus); s.stats.prepBonus = bonus;
+        addXp(s, 5 + s.streak);
+        emit(s, { type: 'prep', text: `✅ Perfect prep! +${peso(bonus, false)} · 🔥 ${s.streak}-day streak` });
+      } else if (s.streak) {
+        emit(s, { type: 'toast', text: `Prep streak lost (was ${s.streak}) · finish the checklist before opening` });
+        s.streak = 0;
+      }
+      s.phase = 'open'; s.time = 0; s.spawnTimer = 1.5; s.life.opened++; s.combo = 0;
+      emit(s, { type: 'open', text: `Day ${s.day}: the shop is open!` });
+      break;
+    }
+    case 'endDay': if (s.phase === 'after') endDay(s); break;
+    case 'nextDay': if (s.phase === 'summary') nextDay(s); break;
+    case 'lights':
+      s.lights = !s.lights;
+      if (s.lights) s.life.lights++;
+      emit(s, { type: 'lights', on: s.lights });
+      break;
+
+    // ---- wholesaler & stockroom
+    case 'order': {
+      const items = Object.entries(cmd.items || {})
+        .map(([id, q]) => [PRODUCT_BY_ID[id], Math.max(0, Math.min(40, Math.floor(Number(q) || 0)))])
+        .filter(([prod, q]) => prod && q > 0 && available(s, prod));
+      if (!items.length) return;
+      const boxes = items.reduce((a, [, q]) => a + q, 0);
+      if (boxesUsed(s) + boxes > storageCap(s)) return toast(s, pid, `The stockroom only has room for ${storageCap(s) - boxesUsed(s)} more boxes`);
+      const cost = round2(items.reduce((a, [prod, q]) => a + prod.box * q, 0));
+      if (!spend(s, pid, cost)) return;
+      s.stats.spent = round2(s.stats.spent + cost);
+      let k = 0;
+      for (const [prod, q] of items) for (let i = 0; i < q; i++) s.deliveries.push({ p: prod.id, n: prod.pcs, t: upVal(s, 'express') + (k++) * 0.15 });
+      s.life.orders++;
+      emit(s, { type: 'order', player: pid, text: `Ordered ${boxes} box${boxes > 1 ? 'es' : ''} 🚚 arriving in ${upVal(s, 'express')}s` });
+      break;
+    }
+    case 'license': {
+      const c = CATS[cmd.k];
+      if (!c || !c.license || s.licenses[cmd.k]) return;
+      if (s.level < c.license.lvl) return toast(s, pid, `Reach level ${c.license.lvl} first`);
+      if (!spend(s, pid, c.license.cost)) return;
+      s.licenses[cmd.k] = true;
+      emit(s, { type: 'unlock', text: `${c.icon} ${c.name} license! New products at the wholesaler.` });
+      break;
+    }
+    case 'unload': {
+      if (!s.pallet.length) return;
+      const n = s.pallet.length;
+      s.stock.push(...s.pallet);
+      s.pallet = [];
+      s.life.unloaded++;
+      emit(s, { type: 'unload', player: pid, text: `${n} box${n > 1 ? 'es' : ''} moved to the stockroom` });
+      break;
+    }
+
+    // ---- shelves (cmd.n: how many to put up; the client sends 1 at a time while you hold)
+    case 'fill': {
+      const f = F(cmd.f), row = f && f.rows[Number(cmd.r)];
+      if (!row) return;
+      const prodId = row.p && (row.n > 0 || !cmd.p) ? row.p : cmd.p;
+      const prod = PRODUCT_BY_ID[prodId];
+      if (!prod) {
+        const fitting = [...new Set(s.stock.map(b => b.p))].filter(id => fits(f, PRODUCT_BY_ID[id]));
+        if (!fitting.length) return shelfMsg(s, pid, 'No boxes in the stockroom fit this shelf', `${FIXTURES[f.type].name}: ${FIXTURES[f.type].cats.map(c => CATS[c].name).join(', ')}`);
+        return;
+      }
+      if (!fits(f, prod)) return shelfMsg(s, pid, `${prod.name} doesn't go on a ${FIXTURES[f.type].name.toLowerCase()}`, `It needs a fixture for ${CATS[prod.cat].name.toLowerCase()}`);
+      const cap = FIXTURES[f.type].cap;
+      if (row.n >= cap) return emit(s, { type: 'rowFull', player: pid });
+      if (!stockCount(s, prod.id)) return shelfMsg(s, pid, `No ${prod.name} left in the stockroom`, 'Order more from the wholesaler');
+      const want = Math.max(1, Math.min(cap - row.n, Math.floor(Number(cmd.n) || cap)));
+      const amt = takeStock(s, prod.id, want);
+      row.p = prod.id; row.n += amt;
+      s.stats.stocked += amt; s.life.stocked += amt;
+      emit(s, { type: 'stock', f: f.id, r: Number(cmd.r), n: row.n, cap, player: pid, text: `+${amt}` });
+      break;
+    }
+    case 'takeBack': {
+      const f = F(cmd.f), row = f && f.rows[Number(cmd.r)];
+      if (!row || !row.p) return;
+      if (row.n > 0) {
+        if (s.stock.length + s.pallet.length + boxesNeeded(s, row.p, row.n) > storageCap(s)) return shelfMsg(s, pid, 'The stockroom is full');
+        addStock(s, row.p, row.n);
+        emit(s, { type: 'takeBack', player: pid });
+      }
+      row.p = null; row.n = 0;
+      break;
+    }
+    case 'price': {
+      const prod = PRODUCT_BY_ID[cmd.p];
+      const v = Number(cmd.v);
+      if (!prod || !Number.isFinite(v)) return;
+      s.prices[prod.id] = round2(Math.min(prod.price * 3, Math.max(1, Math.round(v * 4) / 4)));
+      break;
+    }
+
+    // ---- tidying & the cat
+    case 'clean': {
+      const m = s.mess.find(m => m.id === Number(cmd.id));
+      if (!m || Math.hypot(m.x + 0.5 - p.x, m.y + 0.5 - p.y) > 2.2) return;
+      m.hp--;
+      emit(s, { type: 'scrub', x: m.x + 0.5, y: m.y + 0.5 });
+      if (m.hp <= 0) {
+        s.mess = s.mess.filter(o => o !== m);
+        s.stats.cleaned++; s.life.cleaned++;
+        addXp(s, 1);
+        emit(s, { type: 'clean', x: m.x + 0.5, y: m.y + 0.5, text: '✨' });
+      }
+      break;
+    }
+    case 'feed': {
+      const cat = s.cat;
+      if (cat.fed) return toast(s, pid, `${CAT_NAME} is full 😺`);
+      if (!spend(s, pid, CAT_FOOD_COST)) return;
+      cat.fed = true; s.life.fed++;
+      cat.state = 'sit'; cat.t = 5; cat._path = [];
+      emit(s, { type: 'pet', x: CAT_BOWL.x + 0.5, y: CAT_BOWL.y + 0.5, text: '😻' });
+      break;
+    }
+    case 'pet': {
+      const cat = s.cat;
+      if (Math.hypot(cat.x - p.x, cat.y - p.y) > 2.2) return;
+      cat.state = 'sit'; cat.t = 4; cat._path = [];
+      if (!cat.petted) { cat.petted = true; addXp(s, 2); }
+      s.life.pets++;
+      emit(s, { type: 'pet', x: cat.x, y: cat.y, text: '💕' });
+      break;
+    }
+
+    // ---- tills
+    case 'tillJoin': {
+      const t = T(cmd.i);
+      if (!t || !t.open) return;
+      if (t.op && t.op !== pid && s.players[t.op]) return toast(s, pid, `${s.players[t.op].name} is already on this till`);
+      for (const o of s.tills) if (o.op === pid) o.op = null;
+      t.op = pid;
+      const c = tillCashier(TILLS[Number(cmd.i)]);
+      p.x = c.x; p.y = c.y; p.fx = 1; p.fy = 0; p.ax = 1; p.ay = 0;
+      break;
+    }
+    case 'tillLeave': for (const t of s.tills) if (t.op === pid) t.op = null; break;
+    case 'scan': {
+      const t = T(cmd.i);
+      if (!t || t.stage !== 'scan') return;
+      const it = t.belt[Number(cmd.k)];
+      if (it && !it.sc) scan(s, t, it);
+      break;
+    }
+    case 'scanAll': {
+      const t = T(cmd.i);
+      if (!t || t.stage !== 'scan' || !upVal(s, 'scanner')) return;
+      for (const it of t.belt) if (!it.sc && t.stage === 'scan') scan(s, t, it);
+      break;
+    }
+    case 'bag': {
+      const t = T(cmd.i);
+      if (!t || t.stage !== 'bag') return;
+      const it = t.belt[Number(cmd.k)];
+      if (it && it.sc && !it.bg) bagItem(s, t, it);
+      break;
+    }
+    case 'card': { const t = T(cmd.i); if (t && t.stage === 'pay' && t.method === 'card') finish(s, Number(cmd.i), pid); break; }
+    case 'cash': {
+      const t = T(cmd.i);
+      if (!t || t.stage !== 'pay' || t.method !== 'cash') return;
+      t.stage = 'change'; t.gave = 0;
+      if (t.given - t.total < 0.005) finish(s, Number(cmd.i), pid);
+      break;
+    }
+    case 'change': {
+      const t = T(cmd.i), v = round2(Number(cmd.v));
+      if (!t || t.stage !== 'change' || !Number.isFinite(v) || v < 0 || v > 5000) return;
+      t.gave = round2(t.gave + v);
+      const due = round2(t.given - t.total);
+      const c = s.customers.find(c => c.id === t.cust);
+      if (t.gave < due - 0.005) {
+        if (c) { c.mood -= 6; cEmote(c, '🤨'); }
+        toast(s, pid, `"I'm still owed ${peso(due - t.gave)} po!"`);
+        return;
+      }
+      finish(s, Number(cmd.i), pid);
+      break;
+    }
+
+    // ---- edit mode
+    case 'place': {
+      if (!isEdit(s)) return toast(s, pid, 'Close the shop to rearrange it');
+      const kind = cmd.kind === 'decor' ? 'decor' : 'fixture';
+      const def = kind === 'decor' ? DECOR[cmd.type] : FIXTURES[cmd.type];
+      if (!def) return;
+      if (s.level < def.lvl) return toast(s, pid, `Reach level ${def.lvl} first`);
+      if (def.license && !s.licenses[def.license]) return toast(s, pid, `Needs the ${CATS[def.license].name} license`);
+      const x = Math.floor(cmd.x), y = Math.floor(cmd.y);
+      const ok = canPlace(s, kind, cmd.type, x, y);
+      if (!ok.ok) return toast(s, pid, ok.why);
+      if (!spend(s, pid, def.cost)) return;
+      if (kind === 'decor') s.decor.push({ id: s.nextId++, type: cmd.type, x, y });
+      else s.fixtures.push({ id: s.nextId++, type: cmd.type, x, y, rows: emptyRows(cmd.type) });
+      emit(s, { type: 'place', text: `${def.name} placed!` });
+      break;
+    }
+    case 'move': {
+      if (!isEdit(s)) return;
+      const kind = cmd.kind === 'decor' ? 'decor' : 'fixture';
+      const o = (kind === 'decor' ? s.decor : s.fixtures).find(o => o.id === Number(cmd.id));
+      if (!o) return;
+      const x = Math.floor(cmd.x), y = Math.floor(cmd.y);
+      const ok = canPlace(s, kind, o.type, x, y, o.id);
+      if (!ok.ok) return toast(s, pid, ok.why);
+      o.x = x; o.y = y;
+      emit(s, { type: 'place' });
+      break;
+    }
+    case 'sell': {
+      if (!isEdit(s)) return;
+      if (cmd.kind === 'decor') {
+        const d = s.decor.find(o => o.id === Number(cmd.id));
+        if (!d) return;
+        s.decor = s.decor.filter(o => o !== d);
+        s.money = round2(s.money + DECOR[d.type].cost * SELL_BACK);
+      } else {
+        const f = F(cmd.id);
+        if (!f) return;
+        const need = f.rows.reduce((a, r) => a + (r.n ? boxesNeeded(s, r.p, r.n) : 0), 0);
+        if (s.stock.length + s.pallet.length + need > storageCap(s)) return toast(s, pid, 'No room in the stockroom for the items on it');
+        for (const r of f.rows) if (r.n) addStock(s, r.p, r.n);
+        s.fixtures = s.fixtures.filter(o => o !== f);
+        s.money = round2(s.money + FIXTURES[f.type].cost * SELL_BACK);
+      }
+      emit(s, { type: 'sell', player: pid, text: 'Sold for half price' });
+      break;
+    }
+    case 'expand': {
+      const e = EXPANSIONS[s.zone];
+      if (!e || !isEdit(s)) return;
+      if (s.level < e.lvl) return toast(s, pid, `Reach level ${e.lvl} first`);
+      if (!spend(s, pid, e.cost)) return;
+      s.zone++;
+      emit(s, { type: 'unlock', text: `🏗️ ${e.name} is yours! More room to build.` });
+      break;
+    }
+    case 'upgrade': {
+      const u = UPGRADES[cmd.k];
+      if (!u) return;
+      const tier = s.up[cmd.k];
+      if (tier >= u.costs.length) return;
+      if (s.level < u.need[tier]) return toast(s, pid, `Reach level ${u.need[tier]} first`);
+      if (!spend(s, pid, u.costs[tier])) return;
+      s.up[cmd.k] = tier + 1;
+      emit(s, { type: 'unlock', text: `${u.icon} ${u.name} upgraded!` });
+      break;
+    }
+    case 'buyTill': {
+      const i = Number(cmd.i), t = T(i);
+      if (!t || t.open) return;
+      if (s.level < TILLS[i].lvl) return toast(s, pid, `Reach level ${TILLS[i].lvl} first`);
+      if (!spend(s, pid, TILLS[i].cost)) return;
+      t.open = true;
+      emit(s, { type: 'unlock', text: `Till ${i + 1} is open! 🧾` });
+      break;
+    }
+    case 'hire': {
+      const st = STAFF[cmd.role];
+      if (!st) return;
+      if (s.level < st.lvl) return toast(s, pid, `Reach level ${st.lvl} first`);
+      if (cmd.role === 'cashier') {
+        const t = T(cmd.i);
+        if (!t || !t.open || t.staff) return;
+        if (!spend(s, pid, st.cost)) return;
+        t.staff = true;
+      } else {
+        if (s.staff[cmd.role]) return;
+        if (!spend(s, pid, st.cost)) return;
+        s.staff[cmd.role] = newWorker(cmd.role);
+      }
+      emit(s, { type: 'hired', text: `${st.icon} ${st.name} hired! They start right away.` });
+      break;
+    }
+    case 'train': {
+      const st = STAFF[cmd.role];
+      if (!st) return;
+      const lvl = cmd.role === 'cashier' ? s.cashierLvl : s.staff[cmd.role] && s.staff[cmd.role].lvl;
+      if (!lvl || lvl >= MAX_STAFF_LVL) return;
+      if (cmd.role === 'cashier' && !s.tills.some(t => t.staff)) return;
+      if (!spend(s, pid, st.train[lvl - 1])) return;
+      if (cmd.role === 'cashier') s.cashierLvl++; else s.staff[cmd.role].lvl++;
+      emit(s, { type: 'hired', text: `🎓 ${st.name} trained to ${'★'.repeat(lvl + 1)}: they work faster now!` });
+      break;
+    }
+    case 'fire': {
+      const st = STAFF[cmd.role];
+      if (!st) return;
+      if (cmd.role === 'cashier') { const t = T(cmd.i); if (t) t.staff = false; }
+      else {
+        const w = s.staff[cmd.role];
+        if (!w) return;
+        if (w.carry && cmd.role === 'porter') s.stock.push(...w.carry);
+        delete s.staff[cmd.role];
+      }
+      emit(s, { type: 'toast', player: pid, text: `${st.icon} ${st.name} has the rest of the week off. Re-hire any time.` });
+      break;
+    }
+
+    // ---- mail
+    case 'setAside': {
+      const m = s.mail.find(m => m.id === Number(cmd.id));
+      if (!m || m.state !== 'new') return;
+      if (stockCount(s, m.p) < m.n) return toast(s, pid, `You need ${m.n} ${PRODUCT_BY_ID[m.p].name} in the stockroom`);
+      takeStock(s, m.p, m.n);
+      m.state = 'ready';
+      emit(s, { type: 'mail', text: `Set aside for ${m.who}. They'll pick it up tonight 💌` });
+      break;
+    }
+  }
+}
+
+function shelfMsg(s, player, text, sub) { emit(s, { type: 'shelfMsg', player, text, sub }); }
+
+// ---------------------------------------------------------------- pathfinding
+
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+export function bfs(g, sx, sy, goals) {
+  if (goals.has(key(sx, sy))) return [];
+  const prev = new Map([[key(sx, sy), null]]);
+  const q = [[sx, sy]];
+  for (let qi = 0; qi < q.length; qi++) {
+    const [x, y] = q[qi];
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx, ny = y + dy, k = key(nx, ny);
+      if (prev.has(k) || !walkable(g, nx, ny)) continue;
+      prev.set(k, key(x, y));
+      if (goals.has(k)) {
+        const path = [];
+        let cur = k;
+        while (cur && cur !== key(sx, sy)) { path.push(cur.split(',').map(Number)); cur = prev.get(cur); }
+        return path.reverse();
+      }
+      q.push([nx, ny]);
+    }
+  }
+  return null;
+}
+
+function walkTo(s, c, goals) {
+  const path = bfs(grid(s), Math.floor(c.x), Math.floor(c.y), goals);
+  c._path = path || [];
+  return !!path;
+}
+
+function moveAlong(c, dt, speed = CUSTOMER_SPEED) {
+  if (!c._path || c._path.length === 0) return true;
+  let budget = speed * dt;
+  while (budget > 0 && c._path.length) {
+    const [tx, ty] = c._path[0];
+    const gx = tx + 0.5, gy = ty + 0.5;
+    const dx = gx - c.x, dy = gy - c.y, d = Math.hypot(dx, dy);
+    if (d > 0.001) { if (Math.abs(dx) > Math.abs(dy)) { c.fx = Math.sign(dx); c.fy = 0; } else { c.fx = 0; c.fy = Math.sign(dy); } }
+    if (d <= budget) { c.x = gx; c.y = gy; budget -= d; c._path.shift(); }
+    else { c.x += dx / d * budget; c.y += dy / d * budget; budget = 0; }
+  }
+  return c._path.length === 0;
+}
+
+// ---------------------------------------------------------------- customers
+
+function spawnCustomer(s) {
+  const shown = [...new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter(Boolean))];
+  if (!shown.length) return;
+  const extra = PRODUCTS.filter(p => available(s, p) && !shown.includes(p.id)).map(p => p.id);
+  // Sometimes a regular neighbour drops by; they love one aisle in particular.
+  let reg = null;
+  if (Math.random() < 0.3) {
+    const here = new Set(s.customers.map(c => c.reg));
+    const free = NEIGHBORS.filter(n => !here.has(n.name));
+    if (free.length) reg = pick(free);
+  }
+  const count = 1 + Math.floor(Math.random() * 3) + (s.level >= 5 ? 1 : 0);
+  const list = [];
+  if (reg) {
+    const favs = shown.filter(id => PRODUCT_BY_ID[id].cat === reg.fav);
+    if (favs.length) list.push({ p: pick(favs), q: 2 });
+  }
+  for (let i = list.length; i < count; i++) {
+    const from = (Math.random() < 0.12 && extra.length) ? extra : shown;
+    const p = pick(from);
+    if (!list.some(l => l.p === p)) list.push({ p, q: Math.random() < 0.7 ? 1 : 2 });
+  }
+  const [dx, dy] = pick(DOOR);
+  const cz = cozy(s);
+  s.customers.push({
+    id: s.nextId++, x: dx + 0.5, y: dy + 0.5, fx: 0, fy: 1,
+    look: reg ? reg.hue : Math.floor(Math.random() * 360), hat: reg ? 1 + (reg.hue % 3) : Math.floor(Math.random() * 4),
+    reg: reg ? reg.name : null,
+    list, idx: 0, basket: [], mood: Math.min(100, 75 + cz + (reg ? 5 : 0)), state: 'decide', timer: 0, wait: 0, till: -1,
+    thrift: rand(1.0, 1.35) * (1 + Math.min(cz, 40) * 0.004), emote: null, emoteT: 0,
+    _path: [], _fix: -1, _seen: [],
+  });
+  emit(s, { type: 'enter' });
+}
+
+function cEmote(c, e) { c.emote = e; c.emoteT = 1.8; }
+
+function fixturesWith(s, p, needStock) {
+  return s.fixtures.filter(f => f.rows.some(r => r.p === p && (!needStock || r.n > 0)));
+}
+function nearestFixture(c, list) {
+  let best = null, bd = Infinity;
+  for (const f of list) {
+    const d = Math.abs(f.x + FIXTURES[f.type].w / 2 - c.x) + Math.abs(f.y + 1 - c.y);
+    if (d < bd) { bd = d; best = f; }
+  }
+  return best;
+}
+function goToFixture(s, c, f, state) {
+  c._fix = f.id; c.state = state;
+  if (!walkTo(s, c, new Set(accessTiles(f).map(([x, y]) => key(x, y))))) { c.idx++; c.state = 'decide'; }
+}
+
+function chooseNext(s, c) {
+  if (c.idx >= c.list.length) return goCheckout(s, c);
+  const { p } = c.list[c.idx];
+  const stocked = fixturesWith(s, p, true);
+  if (stocked.length) return goToFixture(s, c, nearestFixture(c, stocked), 'toShelf');
+  const labelled = fixturesWith(s, p, false);
+  if (labelled.length) { c.timer = 0; return goToFixture(s, c, nearestFixture(c, labelled), 'toEmpty'); }
+  s.missing[p] = (s.missing[p] || 0) + 1;
+  c.mood -= 10; cEmote(c, '❓'); c.idx++;
+}
+
+function takeFromShelf(s, c) {
+  const item = c.list[c.idx];
+  const f = s.fixtures.find(f => f.id === c._fix);
+  const row = f && f.rows.find(r => r.p === item.p && r.n > 0);
+  if (!row) return false;
+  const prod = PRODUCT_BY_ID[item.p];
+  const price = s.prices[item.p];
+  const maxPay = prod.price * c.thrift * (0.9 + s.rep * 0.04);
+  if (price > maxPay) { c.mood -= 8; cEmote(c, '💸'); return true; }
+  const q = Math.min(item.q, row.n);
+  row.n -= q;
+  for (let i = 0; i < q; i++) c.basket.push({ p: item.p, price });
+  if (price < prod.price * 0.9) { cEmote(c, '😍'); c.mood += 5; }
+  return true;
+}
+
+function goCheckout(s, c) {
+  if (c.basket.length === 0) { c.mood -= 15; return leave(s, c, '😞'); }
+  let best = -1;
+  const load = (t) => t.line.length - (t.op || t.staff ? 0.5 : 0);
+  s.tills.forEach((t, i) => { if (t.open && (best < 0 || load(t) < load(s.tills[best]))) best = i; });
+  c.till = best;
+  s.tills[best].line.push(c.id);
+  c.state = 'queue'; c.wait = 0; c._qpos = -1;
+}
+
+function leave(s, c, emote) {
+  if (c.till >= 0) {
+    const t = s.tills[c.till];
+    t.line = t.line.filter(id => id !== c.id);
+    if (t.cust === c.id) resetTill(t);
+    c.till = -1;
+  }
+  if (emote) cEmote(c, emote);
+  if (!c.rated) {
+    c.rated = true;
+    const stars = c.mood >= 80 ? 5 : c.mood >= 60 ? 4 : c.mood >= 40 ? 3 : c.mood >= 20 ? 2 : 1;
+    s.rep = Math.max(1, Math.min(5, s.rep + (stars - s.rep) * 0.05));
+    if (stars <= 2) { s.stats.sad++; s.combo = 0; }
+  }
+  c.state = 'leave';
+  walkTo(s, c, new Set(DOOR.map(([x, y]) => key(x, y))));
+}
+
+function updateCustomer(s, c, dt) {
+  if (c.emoteT > 0) c.emoteT -= dt;
+  for (const m of s.mess) {
+    if (!c._seen.includes(m.id) && Math.abs(m.x + 0.5 - c.x) < 1.2 && Math.abs(m.y + 0.5 - c.y) < 1.2) {
+      c._seen.push(m.id); c.mood -= 5; cEmote(c, '🤢');
+    }
+  }
+  switch (c.state) {
+    case 'decide': chooseNext(s, c); break;
+    case 'toShelf':
+      if (moveAlong(c, dt)) { c.state = 'pick'; c.timer = PICK_TIME; c.fx = 0; c.fy = -1; }
+      break;
+    case 'pick':
+      c.timer -= dt;
+      if (c.timer <= 0) {
+        if (!takeFromShelf(s, c)) { c.state = 'decide'; break; }
+        c.idx++; c.state = 'decide';
+      }
+      break;
+    case 'toEmpty':
+      if (moveAlong(c, dt)) { c.state = 'waitStock'; c.timer = 0; c.fx = 0; c.fy = -1; cEmote(c, '⏳'); }
+      break;
+    case 'waitStock': {
+      c.timer += dt;
+      const { p } = c.list[c.idx];
+      const f = s.fixtures.find(f => f.id === c._fix);
+      if (f && f.rows.some(r => r.p === p && r.n > 0)) { c.state = 'pick'; c.timer = PICK_TIME; }
+      else if (fixturesWith(s, p, true).length) c.state = 'decide';
+      else if (c.timer > STOCK_WAIT || !f) { s.missing[p] = (s.missing[p] || 0) + 1; c.mood -= 12; cEmote(c, '😕'); c.idx++; c.state = 'decide'; }
+      break;
+    }
+    case 'queue':
+    case 'atTill': {
+      const t = s.tills[c.till];
+      const pos = t.line.indexOf(c.id);
+      const spots = TILLS[c.till].queue;
+      if (pos !== c._qpos) {
+        c._qpos = pos;
+        const [qx, qy] = spots[Math.min(pos, spots.length - 1)];
+        walkTo(s, c, new Set([key(qx, qy)]));
+        c.state = 'queue';
+      }
+      const arrived = moveAlong(c, dt);
+      if (arrived && pos === 0 && c.state === 'queue') { c.state = 'atTill'; c.fx = -1; c.fy = 0; }
+      c.wait += dt;
+      const served = t.op || t.staff;
+      if (c.wait > 25) c.mood -= 1.2 * dt;
+      if (c.state === 'atTill' && !served && c.wait > 8) c.mood -= 2.5 * dt;
+      if (c.mood <= 0) leave(s, c, '😠');
+      break;
+    }
+    case 'leave':
+      if (moveAlong(c, dt)) c.state = 'gone';
+      break;
+  }
+}
+
+// ---------------------------------------------------------------- tills: scan → bag → pay
+
+function resetTill(t) {
+  Object.assign(t, { cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0 });
+}
+
+function scan(s, t, it) {
+  it.sc = 1;
+  t.total = round2(t.total + it.price);
+  t.t = 0;
+  emit(s, { type: 'beep' });
+  if (t.belt.every(b => b.sc)) { t.stage = 'bag'; t.bad = 0; }
+}
+
+// Heavy goods go in first; putting something heavier on top of a lighter item is a mistake,
+// and on top of something fragile it squishes it.
+function bagItem(s, t, it) {
+  const last = t.belt.filter(b => b.bg).sort((a, b) => a.bg - b.bg).pop();
+  it.bg = (last ? last.bg : 0) + 1;
+  const c = s.customers.find(c => c.id === t.cust);
+  if (last && PRODUCT_BY_ID[it.p].wt > PRODUCT_BY_ID[last.p].wt) {
+    t.bad++;
+    if (PRODUCT_BY_ID[last.p].wt === 1) {
+      if (c) { c.mood -= 8; cEmote(c, '😱'); }
+      emit(s, { type: 'squish', text: `Oops! The ${PRODUCT_BY_ID[last.p].icon} got squished` });
+    } else if (c) c.mood -= 3;
+  } else emit(s, { type: 'bagged' });
+  if (t.belt.every(b => b.bg)) {
+    if (!t.bad && t.belt.length >= 2) {
+      s.stats.perfectBags++; s.life.perfectBags++;
+      if (c) { c.mood += 6; cEmote(c, '🥰'); }
+      emit(s, { type: 'perfectBag', text: '🛍️ Perfect bag!' });
+    }
+    toPay(t);
+  }
+}
+
+function toPay(t) {
+  t.stage = 'pay'; t.t = 0;
+  t.method = Math.random() < 0.55 ? 'card' : 'cash';
+  if (t.method === 'cash') {
+    const notes = PAY_NOTES;
+    const r = Math.random();
+    t.given = r < 0.3 ? Math.ceil(t.total + 0.001) : notes.find(n => n >= t.total + (r < 0.8 ? 0.01 : 6 * PESO)) || 1000;
+    if (t.given < t.total) t.given = Math.ceil(t.total);
+  }
+}
+
+function finish(s, i, pid) {
+  const t = s.tills[i];
+  const c = s.customers.find(c => c.id === t.cust);
+  const total = t.total;
+  let received = total, exact = false;
+  if (t.method === 'cash') {
+    const due = round2(t.given - total);
+    received = round2(t.given - t.gave);
+    exact = !!pid && Math.abs(t.gave - due) < 0.005 && due > 0;
+    if (t.gave - due > 0.005) { s.stats.lost = round2(s.stats.lost + t.gave - due); if (c) cEmote(c, '🤑'); }
+  }
+  const items = t.belt.length;
+  if (exact) { s.stats.exact++; s.life.exact++; if (c) c.mood += 8; }
+  const happy = !!c && c.mood >= 70;
+  // Happy customers in a row build a combo; the combo grows the tips.
+  if (happy) s.combo++; else s.combo = 0;
+  s.stats.bestCombo = Math.max(s.stats.bestCombo, s.combo);
+  s.life.bestCombo = Math.max(s.life.bestCombo, s.combo);
+  let tip = 0;
+  if (happy) tip = Math.round((0.25 * PESO + total * 0.06) * (1 + Math.min(s.combo, 10) * 0.1) + (exact ? 0.25 * PESO : 0) + (!t.bad && items >= 2 ? 0.25 * PESO : 0));
+  s.money = round2(s.money + received + tip);
+  s.stats.tips = round2(s.stats.tips + tip);
+  s.stats.revenue = round2(s.stats.revenue + total);
+  s.life.revenue = round2(s.life.revenue + total);
+  s.stats.sold += items; s.life.sold += items;
+  s.stats.served++; s.life.served++;
+  for (const b of t.belt) s.stats.byProd[b.p] = (s.stats.byProd[b.p] || 0) + 1;
+  let xp = items + (exact ? 2 : 0) + (happy ? 1 : 0) + Math.min(s.combo, 5);
+  if (happy) s.stats.happy++;
+  if (c) {
+    emit(s, { type: 'cash', x: c.x, y: c.y, text: `+${peso(received)}`, tip, combo: happy ? s.combo : 0, till: i, exact });
+    if (c.reg && happy) befriend(s, c.reg);
+  }
+  addXp(s, xp);
+  t.line = t.line.filter(id => id !== t.cust);
+  resetTill(t);
+  if (c) { c.till = -1; leave(s, c, happy ? '😊' : c.mood >= 40 ? '🙂' : '😒'); }
+}
+
+function befriend(s, name) {
+  const before = hearts(s, name);
+  s.friends[name] = (s.friends[name] || 0) + 1;
+  const after = hearts(s, name);
+  if (after > before) {
+    const gift = 10 * PESO * after;
+    s.money = round2(s.money + gift); s.stats.gifts = round2(s.stats.gifts + gift);
+    addXp(s, 5 * after);
+    emit(s, { type: 'friend', text: `💛 ${name} is now a ${after}♥ friend and left you a ${peso(gift, false)} gift!` });
+  }
+}
+
+function updateTill(s, i, dt) {
+  const t = s.tills[i];
+  if (!t.open) return;
+  if (t.op && !s.players[t.op]) t.op = null;
+  if (!t.cust) {
+    const c = s.customers.find(c => c.id === t.line[0]);
+    if (c && c.state === 'atTill') {
+      resetTill(t);
+      t.cust = c.id; t.stage = 'belt';
+      t.belt = c.basket.map(b => ({ p: b.p, price: b.price, sc: 0, bg: 0 })).sort(() => Math.random() - 0.5);
+    }
+    return;
+  }
+  if (!s.customers.some(c => c.id === t.cust)) return resetTill(t);
+  t.t += dt;
+  if (t.stage === 'belt' && t.t > 0.8) { t.stage = 'scan'; t.t = 0; }
+  const heaviest = () => t.belt.filter(b => !b.bg).sort((a, b) => PRODUCT_BY_ID[b.p].wt - PRODUCT_BY_ID[a.p].wt)[0];
+  // A hired bagger packs for you while you work the till.
+  const bagger = s.staff.bagger;
+  if (t.op && bagger && t.stage === 'bag' && t.t > 0.4 / workerSpeed(bagger.lvl)) { const it = heaviest(); if (it) { bagItem(s, t, it); t.t = 0; } }
+  if (t.op || !t.staff) return;
+  // The hired cashier works on their own and always bags neatly.
+  const sp = workerSpeed(s.cashierLvl);
+  if (t.stage === 'scan' && t.t > 0.6 / sp) { const it = t.belt.find(b => !b.sc); if (it) scan(s, t, it); }
+  else if (t.stage === 'bag' && t.t > 0.5 / sp) {
+    const it = heaviest();
+    if (it) { bagItem(s, t, it); t.t = 0; }
+  } else if ((t.stage === 'pay' || t.stage === 'change') && t.t > 1.2 / sp) {
+    if (t.method === 'cash') t.gave = round2(t.given - t.total);
+    finish(s, i, null);
+  }
+}
+
+// ---------------------------------------------------------------- stocker, cat, mess
+
+// ---- staff: each worker walks to a job and does it a bit at a time
+function goalsNear(s, x, y) {
+  const g = grid(s), out = new Set();
+  for (const [dx, dy] of [[0, 0], ...DIRS]) if (walkable(g, x + dx, y + dy)) out.add(key(x + dx, y + dy));
+  return out;
+}
+function sendWorker(s, w, task, goals) {
+  w.task = task; w.t = 0;
+  if (!walkTo(s, w, goals)) { w.task = null; w._wait = 2; }
+}
+function goHome(s, w) {
+  const h = STAFF[w.role].home;
+  if (!h || w._home) return;
+  if (Math.hypot(w.x - h[0] - 0.5, w.y - h[1] - 0.5) < 0.3) return;
+  w._home = true;
+  walkTo(s, w, goalsNear(s, h[0], h[1]));
+}
+
+const WORKERS = {
+  janitor(s, w, dt, sp) {
+    if (!w.task) {
+      let best = null, bd = Infinity;
+      for (const m of s.mess) { const d = Math.abs(m.x - w.x) + Math.abs(m.y - w.y); if (d < bd) { bd = d; best = m; } }
+      if (best) return sendWorker(s, w, { k: 'mess', id: best.id }, goalsNear(s, best.x, best.y));
+      return goHome(s, w);
+    }
+    const m = s.mess.find(m => m.id === w.task.id);
+    if (!m) { w.task = null; return; }
+    if (!moveAlong(w, dt, 2 * sp)) return;
+    w.t += dt;
+    if (w.t > 0.55 / sp) {
+      w.t = 0; m.hp--;
+      emit(s, { type: 'scrub', x: m.x + 0.5, y: m.y + 0.5, quiet: true });
+      if (m.hp <= 0) {
+        s.mess = s.mess.filter(o => o !== m);
+        s.stats.cleaned++; s.life.cleaned++;
+        emit(s, { type: 'clean', x: m.x + 0.5, y: m.y + 0.5, text: '✨' });
+        w.task = null;
+      }
+    }
+  },
+  porter(s, w, dt, sp) {
+    if (!w.task) {
+      if (s.pallet.length) return sendWorker(s, w, { k: 'pick' }, goalsNear(s, PALLET.x, PALLET.y + 1));
+      return goHome(s, w);
+    }
+    if (!moveAlong(w, dt, 2 * sp)) return;
+    if (w.task.k === 'pick') {
+      w.carry = s.pallet.splice(0, 2 * w.lvl);
+      if (!w.carry.length) { w.carry = null; w.task = null; return; }
+      sendWorker(s, w, { k: 'drop' }, goalsNear(s, STOCKROOM_DOOR.x, STOCKROOM_DOOR.y));
+    } else {
+      if (w.carry) { s.stock.push(...w.carry); s.life.unloaded++; emit(s, { type: 'stored', x: w.x, y: w.y, text: `📦 +${w.carry.length}` }); }
+      w.carry = null; w.task = null;
+    }
+  },
+  stocker(s, w, dt, sp) {
+    if (!w.task) {
+      let best = null, br = 0.6;
+      for (const f of s.fixtures) {
+        const cap = FIXTURES[f.type].cap;
+        f.rows.forEach((row, r) => { if (row.p && row.n / cap < br && stockCount(s, row.p) > 0) { br = row.n / cap; best = [f, r]; } });
+      }
+      if (best) return sendWorker(s, w, { k: 'stock', f: best[0].id, r: best[1] }, new Set(accessTiles(best[0]).map(([x, y]) => key(x, y))));
+      w.carry = null;
+      return goHome(s, w);
+    }
+    const f = s.fixtures.find(f => f.id === w.task.f), row = f && f.rows[w.task.r];
+    if (!row || !row.p) { w.task = null; return; }
+    w.carry = [{ p: row.p }];
+    if (!moveAlong(w, dt, 2 * sp)) return;
+    w.fx = 0; w.fy = -1;
+    w.t += dt;
+    const cap = FIXTURES[f.type].cap;
+    while (w.t > 0.3 / sp) {
+      w.t -= 0.3 / sp;
+      if (row.n >= cap || !takeStock(s, row.p, 1)) { w.task = null; w.carry = null; emit(s, { type: 'stock', f: f.id, r: w.task ? w.task.r : 0, text: '✓', worker: true }); return; }
+      row.n++; s.stats.stocked++; s.life.stocked++;
+    }
+  },
+  opener(s, w, dt, sp) {
+    if (s.phase !== 'closed') { w.task = null; return goHome(s, w); }
+    if (!w.task) {
+      if (!s.lights) return sendWorker(s, w, { k: 'lights' }, goalsNear(s, LIGHT_SWITCH.x, LIGHT_SWITCH.y));
+      if (!s.cat.fed && s.money >= CAT_FOOD_COST) return sendWorker(s, w, { k: 'feed' }, goalsNear(s, CAT_BOWL.x, CAT_BOWL.y - 1));
+      return goHome(s, w);
+    }
+    if (!moveAlong(w, dt, 2 * sp)) return;
+    if (w.task.k === 'lights' && !s.lights) { s.lights = true; s.life.lights++; emit(s, { type: 'lights', on: true }); }
+    if (w.task.k === 'feed' && !s.cat.fed && s.money >= CAT_FOOD_COST) {
+      s.money = round2(s.money - CAT_FOOD_COST); s.cat.fed = true; s.life.fed++;
+      emit(s, { type: 'pet', x: CAT_BOWL.x + 0.5, y: CAT_BOWL.y + 0.5, text: '😻' });
+    }
+    w.task = null;
+  },
+  buyer(s, w, dt, sp) {
+    goHome(s, w);
+    moveAlong(w, dt, 2);
+    w.t += dt;
+    if (w.t < 8 / sp) return;
+    w.t = 0;
+    // Keep each product on display covered by its shelf space plus a few boxes in the back.
+    const reserve = 60 * PESO;
+    const items = {};
+    let boxes = 0, cost = 0;
+    for (const id of new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter(Boolean))) {
+      const prod = PRODUCT_BY_ID[id];
+      if (!available(s, prod)) continue;
+      const target = shelfCapFor(s, id) + prod.pcs * w.lvl;
+      const have = onShelf(s, id) + stockCount(s, id) + incoming(s, id);
+      if (have > target * 0.6) continue;
+      let q = Math.ceil((target - have) / prod.pcs);
+      while (q > 0 && (boxesUsed(s) + boxes + q > storageCap(s) || s.money - cost - prod.box * q < reserve)) q--;
+      if (q > 0) { items[id] = q; boxes += q; cost += prod.box * q; }
+    }
+    if (!boxes) return;
+    s.money = round2(s.money - cost); s.stats.spent = round2(s.stats.spent + cost);
+    let k = 0;
+    for (const [id, q] of Object.entries(items)) for (let i = 0; i < q; i++) s.deliveries.push({ p: id, n: PRODUCT_BY_ID[id].pcs, t: upVal(s, 'express') + (k++) * 0.15 });
+    s.life.orders++;
+    emit(s, { type: 'toast', text: `📋 Buyer ordered ${boxes} box${boxes > 1 ? 'es' : ''} (${peso(cost)})` });
+  },
+  bagger(s, w) {
+    // Stands next to whichever till a player is working.
+    const i = s.tills.findIndex(t => t.op);
+    const ty = TILLS[Math.max(0, i)].y;
+    w.x = 1.5; w.y = ty + 0.25; w.fx = 1; w.fy = 0;
+  },
+};
+
+function updateWorkers(s, dt) {
+  for (const w of Object.values(s.staff)) {
+    if (w._wait > 0) { w._wait -= dt; continue; }
+    const before = w.task;
+    WORKERS[w.role](s, w, dt, workerSpeed(w.lvl));
+    if (w._home && w.task) w._home = false;
+    if (w._home && !w.task && !before) { moveAlong(w, dt, 1.5); if (!w._path.length) w._home = false; }
+  }
+}
+
+function updateCat(s, dt) {
+  const cat = s.cat;
+  cat.t -= dt;
+  if (cat._path && cat._path.length) { moveAlong(cat, dt, 1.3); return; }
+  if (cat.state === 'walk') { cat.state = Math.random() < 0.3 ? 'nap' : 'sit'; cat.t = rand(4, 12); }
+  if (cat.t > 0) return;
+  const g = grid(s);
+  // A hungry cat hangs around its bowl.
+  const goHome = !cat.fed || Math.random() < 0.25;
+  const tx = goHome ? CAT_BED.x : Math.floor(rand(1, W - 1)), ty = goHome ? CAT_BED.y : Math.floor(rand(2, H - 1));
+  if (walkable(g, tx, ty)) {
+    const path = bfs(g, Math.floor(cat.x), Math.floor(cat.y), new Set([key(tx, ty)]));
+    if (path && path.length < 16) { cat._path = path; cat.state = 'walk'; return; }
+  }
+  cat.t = 1;
+}
+
+function updateMess(s, dt) {
+  if (s.phase !== 'open') return;
+  s.messTimer -= dt;
+  if (s.messTimer > 0) return;
+  s.messTimer = rand(35, 65);
+  const shoppers = s.customers.filter(c => c.state === 'toShelf' || c.state === 'pick' || c.state === 'queue');
+  if (!shoppers.length || s.mess.length >= 5) return;
+  const c = pick(shoppers);
+  const x = Math.floor(c.x), y = Math.floor(c.y);
+  if (!RESERVED.has(key(x, y)) && walkable(grid(s), x, y)) {
+    spawnMess(s, pick(['spill', 'litter', 'mud']), x, y);
+    cEmote(c, '😳');
+    emit(s, { type: 'spill' });
+  }
+}
+
+// ---------------------------------------------------------------- days, xp, missions
+
+function addXp(s, n) {
+  s.xp += n;
+  while (s.xp >= xpFor(s.level + 1)) {
+    s.level++;
+    emit(s, { type: 'levelUp', level: s.level, unlocks: unlocksAt(s.level), text: `Level ${s.level}!` });
+  }
+}
+
+function reward(s, money, xp) {
+  s.money = round2(s.money + money);
+  s.stats.rewards = round2(s.stats.rewards + money);
+  addXp(s, xp);
+}
+
+export const dailyWages = (s) => s.tills.filter(t => t.staff).length * STAFF.cashier.wage
+  + Object.keys(s.staff).reduce((a, r) => a + STAFF[r].wage, 0);
+
+function endDay(s) {
+  const st = s.stats;
+  st.stars = starGoals(s.level).filter(n => st.served >= n).length;
+  st.bonus = st.stars * starBonus(s.level);
+  let mailPay = 0;
+  for (const m of s.mail) {
+    if (m.state === 'ready') { m.state = 'done'; mailPay += m.reward; s.life.mail++; addXp(s, 10); }
+    else if (m.state === 'new' && s.day >= m.until) m.state = 'expired';
+  }
+  st.mailPay = round2(mailPay);
+  const wages = dailyWages(s);
+  st.expenses = RENT + FIXTURE_UPKEEP * s.fixtures.length + wages;
+  s.money = round2(s.money + st.bonus + mailPay - st.expenses);
+  st.newRecord = st.served > s.record && st.served > 0;
+  st.wages = wages;
+  s.record = Math.max(s.record, st.served);
+  s.life.days++;
+  s.life.bestStars = Math.max(s.life.bestStars, st.stars);
+  if (st.stars === 3) s.life.threeStars++;
+  s.phase = 'summary';
+  emit(s, { type: 'dayEnd' });
+}
+
+function nextDay(s) {
+  const served = s.stats.served;
+  s.day++; s.time = 0; s.phase = 'closed';
+  s.stats = newStats(); s.missing = {}; s.combo = 0;
+  s.lights = false;
+  s.cat.fed = false; s.cat.petted = false;
+  s.daily = makeDaily(s);
+  // A busy day leaves a bit of a mess behind.
+  const messes = 1 + Math.min(3, Math.floor(served / 8));
+  for (let i = 0; i < messes; i++) { const spot = randomMessSpot(s); if (spot) spawnMess(s, pick(['spill', 'litter', 'mud']), ...spot); }
+  s.mail = s.mail.filter(m => m.state === 'new' || m.state === 'ready');
+  const avail = PRODUCTS.filter(p => available(s, p));
+  if (s.mail.length < 3 && Math.random() < 0.8 && avail.length) {
+    const prod = pick(avail), n = 2 + Math.floor(Math.random() * 3);
+    const m = { id: s.nextId++, who: pick(NEIGHBORS).name, p: prod.id, n, reward: Math.round(prod.price * n * 1.5 + (5 + s.level * 2) * PESO), state: 'new', until: s.day + 1 };
+    s.mail.push(m);
+    emit(s, { type: 'mail', text: `💌 New letter from ${m.who}` });
+  }
+  emit(s, { type: 'dayStart', text: `Good morning! Day ${s.day}. Get the shop ready, then open up.` });
+}
+
+function checkMissions(s) {
+  const st = STORY[s.story];
+  if (st && (st.done ? st.done(s) : st.val(s) >= st.n)) {
+    s.story++;
+    reward(s, st.money, st.xp);
+    emit(s, { type: 'mission', text: `✅ ${st.text}  +${peso(st.money, false)}` });
+  }
+  for (const g of s.daily) {
+    if (!g.done && dailyProgress(s, g) >= g.n) {
+      g.done = true; s.life.goals++;
+      reward(s, g.money, g.xp);
+      emit(s, { type: 'mission', text: `📋 Daily goal: ${g.text}  +${peso(g.money, false)}` });
+    }
+  }
+  for (const a of ACHIEVEMENTS) {
+    if (!s.ach[a.id] && a.val(s) >= a.n) {
+      s.ach[a.id] = true;
+      reward(s, 25 * PESO, 10);
+      emit(s, { type: 'achievement', text: `🏅 ${a.icon} ${a.name}` });
+    }
+  }
+}
+
+// ---------------------------------------------------------------- main step
+
+export function step(s, dt) {
+  for (const p of Object.values(s.players)) if (p.emoteT > 0) { p.emoteT -= dt; if (p.emoteT <= 0) p.emote = null; }
+
+  if (s.phase !== 'summary') {
+    for (const d of s.deliveries) d.t -= dt;
+    const arrived = s.deliveries.filter(d => d.t <= 0);
+    if (arrived.length) {
+      s.deliveries = s.deliveries.filter(d => d.t > 0);
+      const was = s.pallet.length;
+      s.pallet.push(...arrived.map(d => ({ p: d.p, n: d.n })));
+      if (!was) emit(s, { type: 'delivery', text: '📦 Delivery at the door!' });
+    }
+  }
+
+  if (s.phase === 'open') {
+    s.time += dt;
+    const t = s.time / DAY_LEN;
+    const busy = 0.6 + 0.8 * Math.sin(Math.PI * t);
+    const interval = 10 / ((0.55 + s.rep * 0.12) * busy * (1 + cozy(s) * 0.012) * (0.8 + s.fixtures.length * 0.12));
+    const maxCustomers = Math.min(24, 3 + s.fixtures.length * 2);
+    s.spawnTimer -= dt;
+    if (s.spawnTimer <= 0) {
+      if (s.customers.length < maxCustomers) spawnCustomer(s);
+      s.spawnTimer = interval * rand(0.7, 1.3);
+    }
+    if (s.time >= DAY_LEN) {
+      s.phase = 'closing';
+      emit(s, { type: 'closing', text: 'Closing time! Serve the last customers.' });
+    }
+  } else if (s.phase === 'closing' && s.customers.length === 0) {
+    s.phase = 'after';
+    emit(s, { type: 'closed', text: 'All done for today. End the day when you are ready.' });
+  }
+
+  s.tills.forEach((t, i) => updateTill(s, i, dt));
+  if (s.phase !== 'summary') updateWorkers(s, dt);
+  updateCat(s, dt);
+  updateMess(s, dt);
+  for (const c of s.customers) updateCustomer(s, c, dt);
+  s.customers = s.customers.filter(c => c.state !== 'gone');
+
+  s._missionT = (s._missionT || 0) + dt;
+  if (s._missionT > 0.5) { s._missionT = 0; checkMissions(s); }
+}
+
+export function serialize(s, extra) {
+  return JSON.stringify(Object.assign({}, s, extra), (k, v) => {
+    if (k[0] === '_') return undefined;
+    if (typeof v === 'number' && !Number.isInteger(v)) return Math.round(v * 1000) / 1000;
+    return v;
+  });
+}

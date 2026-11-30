@@ -1,0 +1,13 @@
+{
+  "name": "sunny-aisles",
+  "version": "0.1.0",
+  "description": "A cozy supermarket game — play solo or in online co-op (up to 4 players).",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

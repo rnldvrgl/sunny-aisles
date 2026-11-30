@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Sunny Aisles</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧺</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Title screen -->
+  <section id="title" class="screen">
+    <div class="card title-card">
+      <div class="logo">🧺</div>
+      <h1>Sunny Aisles</h1>
+      <p class="tag">Run a cozy little corner shop, solo or with friends.</p>
+      <label class="field">Your name
+        <input id="name" maxlength="14" placeholder="Shopkeeper" autocomplete="off">
+      </label>
+      <div class="field">Apron color
+        <div id="colors" class="colors"></div>
+      </div>
+      <div class="buttons">
+        <button id="btn-continue" class="btn primary hidden">▶ Continue</button>
+        <button id="btn-solo" class="btn primary">🧺 New shop</button>
+        <button id="btn-create" class="btn">👥 Create co-op room</button>
+        <div class="join-row">
+          <input id="room-code" maxlength="4" placeholder="CODE" autocomplete="off">
+          <button id="btn-join" class="btn">Join</button>
+        </div>
+      </div>
+      <p id="title-error" class="error"></p>
+    </div>
+  </section>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="hud-tl">
+      <button id="btn-pause" class="round-btn" title="Pause (P)">⏸</button>
+      <div class="lvl-pill" title="Level & rating">
+        <div class="lvl-star"><span id="hud-level">1</span></div>
+        <div class="xpbar"><div id="hud-xp"></div></div>
+        <div class="rating">⭐ <span id="hud-rep">4.0</span></div>
+      </div>
+    </div>
+    <button id="goal-card" title="Missions (M)">
+      <div class="goal-icon" id="goal-icon">⭐</div>
+      <div class="goal-body">
+        <div class="goal-top"><span>Next goal</span><span id="goal-prog"></span></div>
+        <b id="goal-text"></b>
+        <div class="bar"><div id="goal-bar"></div></div>
+        <div id="goal-hint" class="goal-hint"></div>
+      </div>
+    </button>
+    <div id="checklist" class="checklist hidden"></div>
+    <div id="combo" class="combo hidden"></div>
+
+    <div id="hud-center">
+      <div class="day-row">
+        <div class="day-pill">🕗 <span id="hud-day">Day 1 · Closed</span></div>
+        <button id="btn-day" class="day-btn">☀️ Open shop</button>
+      </div>
+      <div class="cust-pill" title="Customers served today">
+        <span class="cust-ico">🧑</span><b id="hud-served">0</b>
+        <div class="cust-right">
+          <span id="hud-record">Record 0</span>
+          <div class="starbar"><div id="hud-starfill"></div><i id="st1">★</i><i id="st2">★</i><i id="st3">★</i></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="hud-tr">
+      <div class="money-pill"><span class="coin">🪙</span><span id="hud-money">$0</span></div>
+      <div id="hud-room" class="room-pill hidden" title="Share this code with friends">Room <b></b></div>
+    </div>
+
+    <nav id="side">
+      <button class="dock-btn blue" id="btn-missions"><span class="ico">📋</span><span>Missions</span></button>
+      <button class="dock-btn purple" id="btn-mail"><span class="ico">💌</span><span>Mail</span><em class="badge hidden" id="mail-badge"></em></button>
+    </nav>
+
+    <button id="door-chip" class="chip hidden">🚚 At the door!</button>
+    <nav id="dock-left">
+      <button class="dock-btn red big" id="btn-till"><span class="ico">🧾</span><span>Till</span><em class="badge hidden" id="till-badge"></em></button>
+      <button class="dock-btn yellow big" id="btn-whole"><span class="ico">🚚</span><span>Wholesaler</span><em class="badge hidden" id="whole-badge"></em></button>
+    </nav>
+    <nav id="dock-right">
+      <button class="dock-btn blue big" id="btn-staff"><span class="ico">👥</span><span>Staff</span></button>
+      <button class="dock-btn purple big" id="btn-notebook"><span class="ico">📒</span><span>Notebook</span></button>
+      <button class="dock-btn green big" id="btn-edit"><span class="ico">🔨</span><span>Edit</span></button>
+    </nav>
+  </div>
+
+  <button id="action-hint" class="hidden"></button>
+  <div id="hover-tip" class="hover-tip hidden"></div>
+  <div id="toasts"></div>
+  <div id="anchors"></div>
+
+  <!-- Shelf close-up -->
+  <div id="shelf-ui" class="view-ui hidden">
+    <div class="side-btns">
+      <button class="pill-btn yellow" id="sh-price">Price</button>
+      <button class="pill-btn green round" id="sh-fill" title="Restock from the stockroom">🧺<em>+</em></button>
+      <button class="pill-btn blue" id="sh-take">Take back</button>
+    </div>
+    <div id="sh-pop" class="pop hidden"></div>
+    <div id="sh-msg" class="msg hidden"></div>
+    <button class="back-btn" id="sh-back">Back</button>
+  </div>
+
+  <!-- Till close-up -->
+  <div id="till-ui" class="view-ui hidden">
+    <div id="till-panel" class="till-panel"></div>
+    <button class="back-btn" id="till-back">Back</button>
+  </div>
+
+  <!-- Edit mode -->
+  <div id="edit-ui" class="view-ui hidden">
+    <div id="edit-top" class="edit-top">Drag a shelf into place · on the wall or in the middle</div>
+    <div id="edit-side"></div>
+    <div id="edit-sel" class="edit-sel hidden"></div>
+    <div class="catalog-wrap">
+      <div class="edit-tabs">
+        <button class="tab active" data-etab="fixture">🗄️ Shelves</button>
+        <button class="tab" data-etab="decor">🪴 Decorate</button>
+      </div>
+      <div id="catalog"></div>
+    </div>
+    <button class="back-btn" id="edit-done">Done</button>
+  </div>
+
+  <!-- Wholesaler -->
+  <section id="whole" class="modal hidden">
+    <div class="card sheet">
+      <div class="ribbon yellow">
+        <span class="ribbon-ico">🚚</span><h2>Wholesaler</h2>
+        <button class="pill-btn purple small" id="wh-lic">Licenses</button>
+        <div class="store-pill" id="wh-store">Stockroom 0/30 boxes</div>
+        <button class="x-btn" data-close>✕</button>
+      </div>
+      <div class="tabs" id="wh-tabs"></div>
+      <div id="wh-body" class="sheet-body"></div>
+      <div class="sheet-foot" id="wh-foot">
+        <button class="pill-btn green" id="wh-missing">Add what's missing</button>
+        <div class="total"><b id="wh-total">Total $0.00</b><span id="wh-have">You have $0</span></div>
+        <button class="pill-btn grey" id="wh-order">Order</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Missions -->
+  <section id="missions" class="modal hidden">
+    <div class="card sheet">
+      <div class="ribbon blue"><span class="ribbon-ico">📋</span><h2>Missions</h2><button class="x-btn" data-close>✕</button></div>
+      <div class="tabs">
+        <button data-tab="story" class="tab active">⭐ Goals</button>
+        <button data-tab="daily" class="tab">📅 Today</button>
+        <button data-tab="ach" class="tab">🏅 Achievements</button>
+      </div>
+      <div id="missions-body" class="sheet-body"></div>
+    </div>
+  </section>
+
+  <!-- Mail -->
+  <section id="mail" class="modal hidden">
+    <div class="card sheet narrow">
+      <div class="ribbon purple"><span class="ribbon-ico">💌</span><h2>Mail</h2><button class="x-btn" data-close>✕</button></div>
+      <div id="mail-body" class="sheet-body"></div>
+    </div>
+  </section>
+
+  <!-- Notebook -->
+  <section id="notebook" class="modal hidden">
+    <div class="card sheet">
+      <div class="ribbon purple"><span class="ribbon-ico">📒</span><h2>Notebook</h2><button class="x-btn" data-close>✕</button></div>
+      <div class="tabs">
+        <button data-tab="prices" class="tab active">🏷️ Prices</button>
+        <button data-tab="friends" class="tab">💛 Neighbours</button>
+        <button data-tab="stats" class="tab">📊 Shop stats</button>
+        <button data-tab="help" class="tab">❔ How to play</button>
+      </div>
+      <div id="notebook-body" class="sheet-body"></div>
+    </div>
+  </section>
+
+  <!-- Staff -->
+  <section id="staff" class="modal hidden">
+    <div class="card sheet">
+      <div class="ribbon blue"><span class="ribbon-ico">👥</span><h2>Staff & jobs</h2><button class="x-btn" data-close>✕</button></div>
+      <div id="staff-body" class="sheet-body"></div>
+    </div>
+  </section>
+
+  <!-- Stockroom -->
+  <section id="stockroom" class="modal hidden">
+    <div class="card sheet narrow">
+      <div class="ribbon yellow"><span class="ribbon-ico">📦</span><h2>Stockroom</h2><button class="x-btn" data-close>✕</button></div>
+      <div id="stockroom-body" class="sheet-body"></div>
+    </div>
+  </section>
+
+  <!-- Pause -->
+  <section id="pause" class="modal hidden">
+    <div class="card sheet narrow center">
+      <h2>⏸ Paused</h2>
+      <div class="buttons">
+        <button class="btn primary" data-close>▶ Resume</button>
+        <button class="btn" id="btn-mute">🔊 Sound on</button>
+        <button class="btn" id="btn-howto">❔ How to play</button>
+        <button class="btn" id="btn-quit">🏠 Save & quit to title</button>
+      </div>
+      <p class="hint">Keys: WASD move · E interact · T till · B wholesaler · M missions · N notebook · G edit · Esc back</p>
+    </div>
+  </section>
+
+  <!-- Level up -->
+  <section id="levelup" class="modal hidden">
+    <div class="card summary-card levelup-card">
+      <div class="lvl-burst"><span id="lu-level">2</span></div>
+      <h2>Level up!</h2>
+      <p class="hint">New things unlocked:</p>
+      <div id="lu-list" class="lu-list"></div>
+      <button class="btn primary" data-close>Awesome!</button>
+    </div>
+  </section>
+
+  <!-- Day summary -->
+  <section id="summary" class="modal hidden">
+    <div class="sum-wrap">
+      <div class="receipt">
+        <div class="r-shop">Sunny Aisles</div>
+        <div class="r-sub">Day <span id="sum-day"></span> · till receipt</div>
+        <div class="r-cut"></div>
+        <div id="sum-stats" class="r-lines"></div>
+        <div class="r-cut"></div>
+        <div class="r-profit"><span>PROFIT</span><b id="sum-profit"></b></div>
+        <div class="r-foot"><div class="barcode"></div><div id="sum-stamp" class="stamp"></div></div>
+        <div id="sum-next" class="r-next"></div>
+      </div>
+      <div class="sum-side">
+        <div class="note yellow tape"><h3>Wanted but not found</h3><div id="sum-wanted"></div></div>
+        <div class="note mint pin"><h3>Tomorrow</h3><div id="sum-tomorrow"></div></div>
+        <div class="sum-level"><span class="lvl-tag">Level <b id="sum-level"></b></span><div class="xpbar"><div id="sum-xp"></div></div></div>
+        <button id="btn-next-day" class="pill-btn red big-btn">🌙 Sleep · next day</button>
+        <p class="sum-hint" id="sum-hint"></p>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>

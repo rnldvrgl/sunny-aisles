@@ -1,0 +1,1370 @@
+import * as D from './shared/data.js';
+import {
+  createGame, restoreGame, addPlayer, command, step, movePlayer, serialize, round2, playerSpeed,
+  grid, bfs, walkable, canPlace, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages,
+} from './shared/sim.js';
+import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from './shared/missions.js';
+import { World } from './render3d.js';
+
+const $ = (s) => document.querySelector(s);
+const SAVE_KEY = 'sunnyAisles.save.v5';
+const PREF_KEY = 'sunnyAisles.prefs.v1';
+const P = (id) => D.PRODUCT_BY_ID[id];
+const money = (v) => D.peso(v);
+const key = (x, y) => x + ',' + y;
+
+// ---------------------------------------------------------------- storage
+function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
+function saveJSON(k, v) { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* storage unavailable */ } }
+const prefs = Object.assign({ name: '', color: D.PLAYER_COLORS[0], muted: false }, loadJSON(PREF_KEY));
+const savePrefs = () => saveJSON(PREF_KEY, prefs);
+
+// ---------------------------------------------------------------- audio (tiny synth)
+let actx = null;
+function tone(freq, dur = 0.08, type = 'sine', vol = 0.12, when = 0, slide = 0) {
+  if (prefs.muted) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = actx.currentTime + when;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t0);
+    if (slide) o.frequency.linearRampToValueAtTime(freq + slide, t0 + dur);
+    g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g).connect(actx.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+  } catch { /* no audio */ }
+}
+const arp = (notes, gap = 0.09) => notes.forEach((f, i) => tone(f, 0.14, 'triangle', 0.1, i * gap));
+const SFX = {
+  beep: () => tone(1568, 0.07, 'square', 0.05),
+  cash: () => { tone(784, 0.08, 'triangle', 0.12); tone(1175, 0.16, 'triangle', 0.12, 0.08); },
+  coin: () => tone(1320 + Math.random() * 200, 0.06, 'triangle', 0.08),
+  stock: () => tone(520, 0.08, 'triangle', 0.12, 0, 160),
+  takeBack: () => tone(420, 0.1, 'triangle', 0.1, 0, -120),
+  unload: () => { tone(330, 0.1, 'sine', 0.12); tone(440, 0.1, 'sine', 0.12, 0.1); },
+  delivery: () => { tone(660, 0.1, 'sine', 0.09); tone(880, 0.12, 'sine', 0.09, 0.1); },
+  enter: () => { tone(988, 0.12, 'sine', 0.04); tone(784, 0.18, 'sine', 0.04, 0.12); },
+  pet: () => arp([880, 1175], 0.07),
+  mission: () => arp([659, 880, 1175], 0.08),
+  achievement: () => arp([523, 659, 784, 1046, 1318], 0.07),
+  levelUp: () => arp([523, 659, 784, 1046]),
+  unlock: () => arp([659, 784, 988]),
+  place: () => tone(300, 0.12, 'triangle', 0.14, 0, 80),
+  open: () => arp([523, 784, 1046], 0.12),
+  closing: () => arp([784, 659, 523], 0.14),
+  dayEnd: () => arp([659, 523, 392], 0.16),
+  mail: () => arp([988, 1318], 0.1),
+  click: () => tone(700, 0.03, 'square', 0.03),
+  scrub: () => tone(280 + Math.random() * 120, 0.05, 'triangle', 0.06),
+  clean: () => tone(1320, 0.14, 'sine', 0.07, 0, 300),
+  spill: () => tone(260, 0.22, 'sine', 0.09, 0, -160),
+  lights: () => tone(1800, 0.03, 'square', 0.05),
+  bagged: () => tone(330, 0.06, 'sine', 0.1, 0, -60),
+  squish: () => tone(160, 0.25, 'sawtooth', 0.06, 0, -80),
+  perfectBag: () => arp([784, 1046], 0.06),
+  prep: () => arp([523, 659, 784, 1046, 1318], 0.06),
+  friend: () => arp([659, 988, 1318, 1568], 0.08),
+  hired: () => arp([523, 784, 1046, 1318], 0.07),
+};
+// Stocking "tick": pitch climbs as the row fills up.
+const stockTick = (n, cap) => tone(420 + (n / cap) * 700, 0.05, 'triangle', 0.08);
+
+// ---------------------------------------------------------------- hosts
+class LocalHost {
+  constructor(saved) {
+    this.solo = true; this.me = 'me';
+    this.state = saved ? restoreGame(saved) : createGame();
+    addPlayer(this.state, 'me', prefs.name, prefs.color);
+    this.saveTimer = 0;
+  }
+  get self() { return this.state.players.me; }
+  send(cmd) { command(this.state, this.me, cmd); }
+  update(dt, paused) {
+    if (!paused) step(this.state, dt);
+    this.saveTimer += dt;
+    if (this.saveTimer > 5) { this.saveTimer = 0; this.save(); }
+    return this.state.events.splice(0);
+  }
+  save() { saveJSON(SAVE_KEY, serialize(this.state, { players: {}, customers: [], events: [] })); }
+}
+
+class NetHost {
+  constructor(mode, code, onReady, onError) {
+    this.solo = false; this.me = null; this.room = null; this.state = null; this.self = null;
+    this.events = []; this.posTimer = 0; this.lastSent = '';
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    this.ws = new WebSocket(`${proto}://${location.host}/ws`);
+    this.ws.onopen = () => this.ws.send(JSON.stringify(mode === 'create'
+      ? { t: 'create', name: prefs.name, color: prefs.color }
+      : { t: 'join', room: code, name: prefs.name, color: prefs.color }));
+    this.ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.t === 'welcome') { this.me = msg.you; this.room = msg.room; }
+      else if (msg.t === 'error') { onError(msg.text); this.ws.close(); }
+      else if (msg.t === 's') {
+        this.state = msg;
+        this.events.push(...msg.events);
+        const mine = msg.players[this.me];
+        if (mine && !this.self) {
+          this.self = { x: mine.x, y: mine.y, fx: mine.fx, fy: mine.fy, ax: mine.ax, ay: mine.ay };
+          onReady(this);
+        }
+      }
+    };
+    this.ws.onclose = () => { if (this.self) disconnected(); else onError('Could not connect to the server'); };
+  }
+  send(cmd) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'cmd', ...cmd })); }
+  update(dt) {
+    this.posTimer += dt;
+    if (this.posTimer >= 0.05 && this.self) {
+      this.posTimer = 0;
+      const p = this.self;
+      const msg = JSON.stringify({ t: 'pos', x: r3(p.x), y: r3(p.y), fx: p.fx, fy: p.fy, ax: p.ax, ay: p.ay });
+      if (msg !== this.lastSent && this.ws.readyState === 1) { this.ws.send(msg); this.lastSent = msg; }
+    }
+    return this.events.splice(0);
+  }
+}
+const r3 = (v) => Math.round(v * 1000) / 1000;
+
+let host = null, world = null;
+const S = () => host.state;
+function myView() {
+  const p = S().players[host.me];
+  if (!p) return null;
+  return host.solo ? p : { ...p, ...host.self };
+}
+
+// ---------------------------------------------------------------- title screen
+const colorsEl = $('#colors');
+D.PLAYER_COLORS.forEach((c) => {
+  const b = document.createElement('button');
+  b.style.background = c; b.title = 'Apron color';
+  b.onclick = () => { prefs.color = c; savePrefs(); renderColors(); };
+  colorsEl.appendChild(b);
+});
+function renderColors() { [...colorsEl.children].forEach((b, i) => b.classList.toggle('sel', D.PLAYER_COLORS[i] === prefs.color)); }
+renderColors();
+$('#name').value = prefs.name;
+$('#name').oninput = (e) => { prefs.name = e.target.value.trim(); savePrefs(); };
+const hasSave = () => !!loadJSON(SAVE_KEY);
+if (hasSave()) $('#btn-continue').classList.remove('hidden');
+function titleError(text) { $('#title-error').textContent = text || ''; }
+$('#btn-continue').onclick = () => startSolo(loadJSON(SAVE_KEY));
+let confirmNew = false;
+$('#btn-solo').onclick = (e) => {
+  if (hasSave() && !confirmNew) { confirmNew = true; e.target.textContent = '⚠️ Start over? Click again'; return; }
+  startSolo(null);
+};
+$('#btn-create').onclick = () => startNet('create');
+$('#btn-join').onclick = () => {
+  const code = $('#room-code').value.trim().toUpperCase();
+  if (code.length !== 4) return titleError('Enter the 4-letter room code');
+  startNet('join', code);
+};
+$('#room-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-join').click(); });
+
+function ensureWorld() {
+  if (world) return true;
+  try { world = new World($('#game')); return true; }
+  catch (err) { console.error(err); titleError('Your browser could not start 3D graphics (WebGL).'); return false; }
+}
+function startSolo(saved) {
+  if (!ensureWorld()) return;
+  host = new LocalHost(saved);
+  enterGame();
+  if (!saved) setTimeout(() => { openModal('notebook'); setTab('notebook', 'help'); }, 400);
+}
+function startNet(mode, code) {
+  if (location.protocol === 'file:') return titleError('Co-op needs the server: run "npm start" and open http://localhost:3000');
+  if (!ensureWorld()) return;
+  titleError('Connecting…');
+  new NetHost(mode, code, (ready) => {
+    host = ready; titleError(''); enterGame();
+    const pill = $('#hud-room'); pill.classList.remove('hidden'); pill.querySelector('b').textContent = ready.room;
+    if (mode === 'create') bigToast(`Room ${ready.room} created: share the code with friends!`);
+  }, (err) => titleError(err));
+}
+function enterGame() {
+  $('#title').classList.add('hidden');
+  setView('world');
+  snapCam = true;
+}
+function disconnected() { bigToast('Disconnected from the server'); setTimeout(() => location.reload(), 2500); }
+window.addEventListener('beforeunload', () => { if (host && host.solo) host.save(); });
+
+// ---------------------------------------------------------------- toasts & messages
+let lastToast = '', lastToastAt = 0;
+function toast(text, big) {
+  const now = performance.now();
+  if (text === lastToast && now - lastToastAt < 2500) return;
+  lastToast = text; lastToastAt = now;
+  const el = document.createElement('div');
+  el.className = 'toast' + (big ? ' big' : '');
+  el.textContent = text;
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3100);
+  while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
+}
+const bigToast = (t) => toast(t, true);
+
+let msgTimer = 0;
+function shelfMessage(text, sub, go) {
+  const el = $('#sh-msg');
+  el.innerHTML = `<b>${text}</b>${sub ? `<div class="sub">${sub}</div>` : ''}${go ? '<div class="go" data-go="whole">Order from the wholesaler with the 🧺 button</div>' : ''}`;
+  el.classList.remove('hidden');
+  msgTimer = 4.5;
+}
+$('#sh-msg').addEventListener('click', (e) => { if (e.target.dataset.go) openModal('whole'); });
+
+function handleEvent(ev) {
+  const mine = !ev.player || ev.player === host.me;
+  switch (ev.type) {
+    case 'toast': case 'order': case 'unload': case 'sell': if (mine && ev.text) toast(ev.text); break;
+    case 'shelfMsg':
+      if (!mine) break;
+      if (view === 'shelf') { stopHold(); shelfMessage(ev.text, ev.sub, /stockroom/i.test(ev.text)); }
+      else toast(ev.text);
+      break;
+    case 'stored': world.floatText(ev.x, ev.y, ev.text, '#9a6a12', 1.6); break;
+    case 'unlock': case 'closing': case 'closed': case 'open': case 'dayStart': case 'delivery': case 'hired':
+    case 'mission': case 'achievement': case 'mail': case 'place': case 'prep': case 'friend':
+      if (ev.text) bigToast(ev.text); break;
+    case 'levelUp': levelUpQueue.push(ev); break;
+    case 'squish': case 'perfectBag': if (view === 'till') toast(ev.text); break;
+    case 'cash':
+      world.floatText(ev.x, ev.y, ev.text, '#2f7d58');
+      if (ev.tip > 0) setTimeout(() => world.floatText(ev.x, ev.y, `+${money(ev.tip)} tip${ev.combo > 1 ? ` · 🔥×${ev.combo}` : ''}`, '#e8775a', 1.8), 350);
+      if (ev.exact && view === 'till' && viewArg === ev.till) toast('✨ Perfect change!');
+      if (ev.combo > 1) { const el = $('#combo'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+      break;
+    case 'stock': {
+      if (ev.player === host.me && ev.text === '+1') { stockTick(ev.n, ev.cap); break; }
+      const c = world.fixtureCenter(ev.f); if (c) world.floatText(c.x, c.y + 0.4, ev.text, '#9a6a12', 2.2);
+      break;
+    }
+    case 'rowFull': if (mine && view === 'shelf') { stopHold(); toast('Row full! ✨'); } break;
+    case 'clean': case 'pet': world.floatText(ev.x, ev.y, ev.text, '#e86c6c', 0.9); break;
+  }
+  if (SFX[ev.type] && !ev.quiet && !ev.worker && !(ev.type === 'stock' && ev.text === '+1')) SFX[ev.type]();
+}
+
+// ---------------------------------------------------------------- views
+let view = 'world', viewArg = null, selRow = 0, snapCam = false;
+const edit = { tab: 'fixture', armed: null, dragging: false, ghost: null, sel: null, moving: false };
+
+function setView(v, arg = null) {
+  if (view === 'till' && (v !== 'till' || arg !== viewArg)) host.send({ c: 'tillLeave' });
+  view = v; viewArg = arg;
+  $('#hud').classList.toggle('hidden', v !== 'world');
+  $('#shelf-ui').classList.toggle('hidden', v !== 'shelf');
+  $('#till-ui').classList.toggle('hidden', v !== 'till');
+  $('#edit-ui').classList.toggle('hidden', v !== 'edit');
+  $('#anchors').innerHTML = ''; anchorEls = [];
+  $('#sh-pop').classList.add('hidden'); $('#sh-msg').classList.add('hidden');
+  walk = null; keys.clear();
+  tillSig = ''; editSig = ''; changeDraft = []; draftFor = null;
+  Object.assign(edit, { armed: null, dragging: false, ghost: null, sel: null, moving: false });
+  if (v === 'till') {
+    host.send({ c: 'tillJoin', i: arg });
+    const c = D.tillCashier(D.TILLS[arg]);
+    if (host.self) Object.assign(host.self, { x: c.x, y: c.y, fx: 1, fy: 0, ax: 1, ay: 0 });
+  }
+  if (v === 'shelf') {
+    const f = S().fixtures.find(f => f.id === arg);
+    selRow = Math.max(0, f ? f.rows.findIndex(r => !r.p || r.n < D.FIXTURES[f.type].cap) : 0);
+  }
+}
+function openShelf(id) { setView('shelf', id); }
+function openTill(i) {
+  const t = S().tills[i];
+  if (!t || !t.open) return toast(`Till ${i + 1} is locked: buy it in Edit mode`);
+  if (t.op && t.op !== host.me && S().players[t.op]) return toast(`${S().players[t.op].name} is on till ${i + 1}`);
+  setView('till', i);
+}
+function bestTill() {
+  const s = S();
+  const free = s.tills.map((t, i) => ({ t, i })).filter(({ t }) => t.open && (!t.op || t.op === host.me || !s.players[t.op]));
+  if (!free.length) return 0;
+  free.sort((a, b) => (b.t.line.length - (b.t.staff ? 9 : 0)) - (a.t.line.length - (a.t.staff ? 9 : 0)));
+  return free[0].i;
+}
+function openEdit() {
+  const ph = S().phase;
+  if (ph !== 'closed' && ph !== 'after') return toast('Close the shop to rearrange it (end of day, or before opening)');
+  setView('edit');
+}
+
+// ---------------------------------------------------------------- walking & interaction
+let walk = null;
+function walkThen(goals, fn) {
+  const me = host.self;
+  const sx = Math.floor(me.x), sy = Math.floor(me.y);
+  if (goals.has(key(sx, sy))) { walk = null; if (fn) fn(); return; }
+  const path = bfs(grid(S()), sx, sy, goals);
+  if (!path) return toast("Can't get there");
+  walk = { path, fn, stuck: 0, lx: me.x, ly: me.y };
+}
+const around = (x, y, r = 1) => {
+  const g = grid(S()), out = new Set();
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (walkable(g, x + dx, y + dy)) out.add(key(x + dx, y + dy));
+  return out;
+};
+const unload = () => host.send({ c: 'unload' });
+// Tapping a mess scrubs it a few times in a row (one scrub per tick, with sound).
+function cleanAll(id) {
+  let n = 0;
+  const go = () => { const m = S().mess.find(m => m.id === id); if (!m || n++ > 5) return; host.send({ c: 'clean', id }); setTimeout(go, 220); };
+  go();
+}
+// Checklist items walk you to the right spot.
+function doChecklist(k) {
+  const s = S();
+  if (k === 'lights') walkThen(around(D.LIGHT_SWITCH.x, D.LIGHT_SWITCH.y, 1), () => { if (!S().lights) host.send({ c: 'lights' }); });
+  else if (k === 'cat') walkThen(around(D.CAT_BOWL.x, D.CAT_BOWL.y), () => host.send({ c: 'feed' }));
+  else if (k === 'clean') { const m = s.mess[0]; if (m) walkThen(around(m.x, m.y), () => cleanAll(m.id)); }
+  else if (k === 'stock') {
+    const f = s.fixtures.find(f => f.rows.some(r => r.p && r.n === 0)) || s.fixtures.find(f => f.rows.some(r => !r.p)) || s.fixtures[0];
+    if (!f) return toast('Buy a shelf first: 🔨 Edit');
+    walkThen(new Set(accessTiles(f).map(([x, y]) => key(x, y))), () => openShelf(f.id));
+  }
+}
+$('#checklist').addEventListener('click', (e) => { const it = e.target.closest('[data-k]'); if (it) doChecklist(it.dataset.k); });
+
+function nearestInteract(s, me) {
+  let best = null;
+  const consider = (d, o) => { if (!best || d < best.d) best = { d, ...o }; };
+  for (const f of s.fixtures) {
+    const w = D.FIXTURES[f.type].w;
+    const dx = Math.max(f.x - me.x, 0, me.x - (f.x + w));
+    const dy = me.y - (f.y + 1);
+    if (dx < 0.7 && dy > -0.3 && dy < 1.15) consider(dx + Math.abs(dy - 0.45), { label: `Open the ${D.FIXTURES[f.type].name.toLowerCase()}`, act: () => openShelf(f.id), x: f.x + w / 2, y: f.y + 0.5, h: 2.7 });
+  }
+  s.tills.forEach((t, i) => {
+    if (!t.open) return;
+    const ty = D.TILLS[i].y + 1;
+    const d = Math.min(Math.hypot(me.x - 1.5, me.y - ty), Math.hypot(me.x - 3.2, me.y - ty) + 0.3);
+    if (d < 1.7) consider(d, { label: `Work till ${i + 1}`, act: () => openTill(i), x: 2.5, y: ty, h: 2.0 });
+  });
+  const pl = D.PALLET;
+  if (s.pallet.length) { const d = Math.hypot(me.x - pl.x - 0.5, me.y - pl.y - 0.5); if (d < 1.8) consider(d, { label: `Bring ${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} into the stockroom`, act: unload, x: pl.x + 0.5, y: pl.y + 0.5, h: 1.9 }); }
+  const sd = D.STOCKROOM_DOOR;
+  { const d = Math.hypot(me.x - sd.x - 0.8, me.y - sd.y - 0.5); if (d < 1.4) consider(d, { label: 'Look in the stockroom', act: () => openModal('stockroom'), x: D.W - 1.1, y: sd.y + 0.5, h: 2.6 }); }
+  { const d = Math.hypot(me.x - s.cat.x, me.y - s.cat.y); if (d < 1.4) consider(d - 0.2, { label: `Pet ${D.CAT_NAME}`, act: () => host.send({ c: 'pet' }), x: s.cat.x, y: s.cat.y, h: 0.9 }); }
+  const B = D.CAT_BOWL;
+  if (!s.cat.fed) { const d = Math.hypot(me.x - B.x - 0.5, me.y - B.y - 0.5); if (d < 1.5) consider(d - 0.3, { label: `Feed ${D.CAT_NAME} (${money(D.CAT_FOOD_COST)})`, act: () => host.send({ c: 'feed' }), x: B.x + 0.5, y: B.y + 0.5, h: 0.8 }); }
+  const LS = D.LIGHT_SWITCH;
+  { const d = Math.hypot(me.x - LS.x - 0.5, me.y - LS.y - 0.6); if (d < 1.4) consider(d, { label: s.lights ? 'Turn the lights off' : 'Turn the lights on', act: () => host.send({ c: 'lights' }), x: LS.x + 0.5, y: LS.y, h: 1.9 }); }
+  for (const m of s.mess) { const d = Math.hypot(me.x - m.x - 0.5, me.y - m.y - 0.5); if (d < 1.4) consider(d - 0.4, { label: 'Clean up', act: () => host.send({ c: 'clean', id: m.id }), x: m.x + 0.5, y: m.y + 0.5, h: 0.9 }); }
+  return best;
+}
+
+function tapWorld(cx, cy) {
+  const s = S();
+  const hit = world.pick(cx, cy);
+  if (!hit) return;
+  SFX.click();
+  if (hit.kind === 'fixture') {
+    const f = s.fixtures.find(f => f.id === hit.id);
+    if (f) walkThen(new Set(accessTiles(f).map(([x, y]) => key(x, y))), () => openShelf(f.id));
+  } else if (hit.kind === 'till') openTill(hit.i);
+  else if (hit.kind === 'pallet') { if (s.pallet.length) walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); else toast('Nothing at the door. Order from the wholesaler!'); }
+  else if (hit.kind === 'stockroom') walkThen(around(D.STOCKROOM_DOOR.x, D.STOCKROOM_DOOR.y, 0), () => openModal('stockroom'));
+  else if (hit.kind === 'cat') walkThen(around(Math.floor(s.cat.x), Math.floor(s.cat.y)), () => host.send({ c: s.cat.fed ? 'pet' : 'feed' }));
+  else if (hit.kind === 'bowl') walkThen(around(D.CAT_BOWL.x, D.CAT_BOWL.y), () => host.send({ c: 'feed' }));
+  else if (hit.kind === 'switch') walkThen(around(D.LIGHT_SWITCH.x, D.LIGHT_SWITCH.y, 1), () => host.send({ c: 'lights' }));
+  else if (hit.kind === 'mess') {
+    const m = s.mess.find(m => m.id === hit.id);
+    if (m) walkThen(around(m.x, m.y), () => cleanAll(m.id));
+  }
+  else {
+    const p = hit.kind === 'floor' ? hit : world.floorAt(cx, cy);
+    if (!p) return;
+    const tx = Math.floor(p.x), ty = Math.floor(p.y);
+    const goals = walkable(grid(s), tx, ty) ? new Set([key(tx, ty)]) : around(tx, ty);
+    if (goals.size) walkThen(goals, null);
+  }
+}
+
+// ---------------------------------------------------------------- keyboard
+const keys = new Set();
+const canvas = $('#game');
+const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT';
+window.addEventListener('keydown', (e) => {
+  if (typing() || !host || !host.self) return;
+  const k = e.code;
+  if (k === 'Space' || k === 'Tab') e.preventDefault();
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  if (k === 'Escape') {
+    if (anyModal() && !isOpen('summary')) return closeModals();
+    if (view === 'edit' && (edit.armed || edit.sel)) { Object.assign(edit, { armed: null, ghost: null, sel: null, moving: false }); editSig = ''; return; }
+    if (view !== 'world') return setView('world');
+    return openModal('pause');
+  }
+  if (anyModal()) return;
+  if (k === 'KeyP') return openModal('pause');
+  if (k === 'KeyB' || k === 'KeyO') return openModal('whole');
+  if (k === 'KeyM') return openModal('missions');
+  if (k === 'KeyN') return openModal('notebook');
+  if (k === 'KeyG') return view === 'edit' ? setView('world') : openEdit();
+  if (k === 'KeyT') return view === 'till' ? setView('world') : openTill(bestTill());
+  if (view === 'till' && (k === 'Space' || k === 'KeyE')) return tillPrimary();
+  if (view === 'shelf') {
+    const f = S().fixtures.find(f => f.id === viewArg);
+    if (f && (k === 'ArrowUp' || k === 'KeyW')) selRow = Math.max(0, selRow - 1);
+    if (f && (k === 'ArrowDown' || k === 'KeyS')) selRow = Math.min(f.rows.length - 1, selRow + 1);
+    if ((k === 'KeyE' || k === 'Space') && !e.repeat) startHold();
+    if (k === 'KeyR') shelfTake();
+    return;
+  }
+  // Moving around is click / tap only: click the floor to walk, click things to use them.
+  if (view !== 'world') return;
+  const em = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(k);
+  if (em >= 0) return host.send({ c: 'emote', e: D.EMOTES[em] });
+});
+window.addEventListener('keyup', (e) => { if (e.code === 'KeyE' || e.code === 'Space') stopHold(); });
+window.addEventListener('blur', () => { keys.clear(); stopHold(); });
+
+// Hover label so you can see what a click will do.
+let hoverAt = 0;
+canvas.addEventListener('pointermove', (e) => {
+  if (!host || view !== 'world' || e.pointerType === 'touch') return;
+  const now = performance.now();
+  if (now - hoverAt < 60) return;
+  hoverAt = now;
+  const tip = $('#hover-tip'), what = hoverLabel(world.pick(e.clientX, e.clientY));
+  canvas.style.cursor = what ? 'pointer' : 'default';
+  tip.classList.toggle('hidden', !what);
+  if (what) { tip.textContent = what; tip.style.left = e.clientX + 16 + 'px'; tip.style.top = e.clientY + 18 + 'px'; }
+});
+canvas.addEventListener('pointerleave', () => $('#hover-tip').classList.add('hidden'));
+function hoverLabel(hit) {
+  if (!hit) return null;
+  const s = S();
+  switch (hit.kind) {
+    case 'fixture': { const f = s.fixtures.find(f => f.id === hit.id); return f ? `🧺 ${D.FIXTURES[f.type].name}` : null; }
+    case 'till': return s.tills[hit.i].open ? `🧾 Work till ${hit.i + 1}` : `🔒 Till ${hit.i + 1}`;
+    case 'pallet': return s.pallet.length ? `📦 Bring ${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} in` : '📦 Delivery pallet';
+    case 'stockroom': return '📦 Stockroom';
+    case 'cat': return s.cat.fed ? `💕 Pet ${D.CAT_NAME}` : `🍽️ Feed ${D.CAT_NAME}`;
+    case 'bowl': return s.cat.fed ? `${D.CAT_NAME} has eaten 😺` : `🍽️ Feed ${D.CAT_NAME} (${money(D.CAT_FOOD_COST)})`;
+    case 'switch': return s.lights ? '💡 Lights off' : '💡 Lights on';
+    case 'mess': return '🧽 Clean up';
+    default: return null;
+  }
+}
+
+// ---------------------------------------------------------------- pointer on the 3D view
+let down = null;
+canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointermove', (e) => { if (view === 'edit' && (edit.armed || edit.moving)) updateGhost(e.clientX, e.clientY); });
+canvas.addEventListener('pointerup', (e) => {
+  if (!host || !down) return;
+  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12;
+  down = null;
+  if (moved || anyModal()) return;
+  if (view === 'world') tapWorld(e.clientX, e.clientY);
+  else if (view === 'till') {
+    const t = S().tills[viewArg];
+    if (t.stage === 'scan') { const k = world.pickBelt(e.clientX, e.clientY, viewArg); if (k >= 0) host.send({ c: 'scan', i: viewArg, k }); }
+  } else if (view === 'edit') editTap(e.clientX, e.clientY);
+});
+
+// ---------------------------------------------------------------- modals
+const MODALS = ['whole', 'missions', 'mail', 'notebook', 'stockroom', 'pause', 'levelup', 'staff'];
+const isOpen = (m) => !$('#' + m).classList.contains('hidden');
+const anyModal = () => MODALS.some(isOpen) || isOpen('summary');
+function openModal(m) {
+  closeModals(); $('#' + m).classList.remove('hidden');
+  sigs[m] = ''; keys.clear(); walk = null;
+  if (m === 'whole') { whLic = false; whTab = Object.keys(missingItems(S())).length ? 'missing' : 'all'; }
+}
+function closeModals() { MODALS.forEach(m => $('#' + m).classList.add('hidden')); }
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModals));
+document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'summary') closeModals(); }));
+const sigs = {};
+const tabs = { missions: 'story', notebook: 'prices' };
+function setTab(modal, tab) {
+  tabs[modal] = tab; sigs[modal] = '';
+  document.querySelectorAll(`#${modal} .tabs .tab`).forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
+}
+['missions', 'notebook'].forEach((m) => document.querySelectorAll(`#${m} .tabs .tab`).forEach(t => t.addEventListener('click', () => setTab(m, t.dataset.tab))));
+
+$('#btn-pause').onclick = () => openModal('pause');
+$('#btn-missions').onclick = () => openModal('missions');
+$('#goal-card').onclick = () => openModal('missions');
+$('#btn-mail').onclick = () => openModal('mail');
+$('#btn-whole').onclick = () => openModal('whole');
+$('#btn-notebook').onclick = () => openModal('notebook');
+$('#btn-staff').onclick = () => openModal('staff');
+$('#btn-edit').onclick = () => openEdit();
+$('#btn-till').onclick = () => openTill(bestTill());
+$('#door-chip').onclick = () => walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload);
+$('#btn-day').onclick = () => { const ph = S().phase; if (ph === 'closed') host.send({ c: 'open' }); else if (ph === 'after') host.send({ c: 'endDay' }); };
+$('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
+function renderMute() { $('#btn-mute').textContent = prefs.muted ? '🔇 Sound off' : '🔊 Sound on'; }
+renderMute();
+$('#btn-mute').onclick = () => { prefs.muted = !prefs.muted; savePrefs(); renderMute(); };
+$('#btn-howto').onclick = () => { openModal('notebook'); setTab('notebook', 'help'); };
+$('#btn-quit').onclick = () => { if (host && host.solo) host.save(); location.href = location.pathname; };
+
+let pointerHeld = false;
+window.addEventListener('pointerdown', () => { pointerHeld = true; });
+window.addEventListener('pointerup', () => { pointerHeld = false; });
+window.addEventListener('pointercancel', () => { pointerHeld = false; });
+
+// ---------------------------------------------------------------- shared helpers for screens
+const onShelf = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? r.n : 0), 0), 0);
+const shelfCapFor = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? D.FIXTURES[f.type].cap : 0), 0), 0);
+const incoming = (s, id) => s.pallet.concat(s.deliveries).reduce((a, b) => a + (b.p === id ? b.n : 0), 0);
+
+// What the shop is running out of: product -> suggested number of boxes.
+function missingItems(s) {
+  const out = {};
+  const ids = new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter(Boolean));
+  for (const id of Object.keys(s.missing)) ids.add(id);
+  for (const m of s.mail) if (m.state === 'new') ids.add(m.p);
+  for (const id of ids) {
+    const prod = P(id);
+    if (!available(s, prod)) continue;
+    const cap = shelfCapFor(s, id), have = onShelf(s, id) + stockCount(s, id) + incoming(s, id);
+    let need = cap - have;
+    for (const m of s.mail) if (m.state === 'new' && m.p === id) need += m.n;
+    if (s.missing[id] && !cap) need = Math.max(need, prod.pcs);
+    if (need > 0 && (onShelf(s, id) < cap * 0.5 || !cap)) out[id] = Math.ceil(need / prod.pcs);
+  }
+  return out;
+}
+
+function buyChance(s, prod, price = s.prices[prod.id]) {
+  const f = (0.9 + s.rep * 0.04) * (1 + Math.min(cozy(s), 40) * 0.004);
+  const r = price / prod.price;
+  return Math.max(0, Math.min(1, (1.35 * f - r) / (0.35 * f)));
+}
+function verdict(s, prod, price = s.prices[prod.id]) {
+  const ch = buyChance(s, prod, price), r = price / prod.price;
+  if (r < 0.9) return ['cheap', 'Bargain'];
+  if (ch >= 0.95) return ['cheap', 'Fair'];
+  if (ch >= 0.4) return ['low', 'Pricey'];
+  return ['pricey', 'Too pricey'];
+}
+
+// ---------------------------------------------------------------- wholesaler
+let cart = {}, whTab = 'missing', whLic = false;
+$('#wh-lic').onclick = () => { whLic = !whLic; sigs.whole = ''; };
+$('#wh-missing').onclick = () => { cart = { ...missingItems(S()) }; sigs.whole = ''; if (!Object.keys(cart).length) toast('Nothing is missing right now 👍'); };
+$('#wh-order').onclick = () => {
+  const items = Object.fromEntries(Object.entries(cart).filter(([, q]) => q > 0));
+  if (!Object.keys(items).length) return;
+  host.send({ c: 'order', items });
+  cart = {}; sigs.whole = '';
+};
+$('#wh-tabs').addEventListener('click', (e) => { const t = e.target.closest('[data-wt]'); if (t) { whTab = t.dataset.wt; whLic = false; sigs.whole = ''; } });
+$('#wh-body').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (!b || b.disabled) return;
+  const a = b.dataset.a, id = b.dataset.p;
+  if (a === 'plus') cart[id] = (cart[id] || 0) + 1;
+  else if (a === 'minus') cart[id] = Math.max(0, (cart[id] || 0) - 1);
+  else if (a === 'lic') host.send({ c: 'license', k: b.dataset.k });
+  SFX.click(); sigs.whole = '';
+});
+
+function renderWhole() {
+  const s = S();
+  const miss = missingItems(s);
+  const sig = JSON.stringify([whTab, whLic, cart, s.money, s.level, s.licenses, s.stock, s.pallet.length, s.deliveries.length, s.fixtures.map(f => f.rows), s.mail, s.missing, s.up.storage]);
+  if (sig === sigs.whole || pointerHeld) return;
+  sigs.whole = sig;
+  const used = boxesUsed(s), cap = storageCap(s);
+  $('#wh-store').textContent = `Stockroom ${used}/${cap} boxes`;
+  const cats = Object.keys(D.CATS).filter(k => s.licenses[k]);
+  $('#wh-tabs').innerHTML = [['missing', `Missing (${Object.keys(miss).length})`], ['all', 'All'], ...cats.map(k => [k, D.CATS[k].name])]
+    .map(([k, n]) => `<button class="tab ${!whLic && whTab === k ? 'active' : ''}" data-wt="${k}">${n}</button>`).join('');
+  $('#wh-foot').classList.toggle('hidden', whLic);
+  let html = '';
+  if (whLic) {
+    html += '<div class="rows">';
+    for (const [k, c] of Object.entries(D.CATS)) {
+      if (!c.license) continue;
+      const own = s.licenses[k], lvlOk = s.level >= c.license.lvl;
+      html += `<div class="row"><div class="icon">${c.icon}</div><div class="grow"><b>${c.name} license</b>
+        <div class="meta">${D.PRODUCTS.filter(p => p.cat === k).map(p => p.icon).join(' ')} · needs a ${Object.values(D.FIXTURES).find(f => f.cats.includes(k)).name.toLowerCase()}</div></div>
+        ${own ? '<b class="pos">✓ Owned</b>' : lvlOk
+          ? `<button class="pill-btn green small" data-a="lic" data-k="${k}" ${s.money >= c.license.cost ? '' : 'disabled'}>Buy ${money(c.license.cost)}</button>`
+          : `<span class="t want">Level ${c.license.lvl}</span>`}</div>`;
+    }
+    html += '</div>';
+  } else {
+    let list = D.PRODUCTS.filter(p => available(s, p));
+    if (whTab === 'missing') list = list.filter(p => miss[p.id] || cart[p.id]);
+    else if (whTab !== 'all') list = list.filter(p => p.cat === whTab);
+    if (!list.length) html += `<p class="hint">${whTab === 'missing' ? 'Nothing is running low. 👍 Look in <b>All</b> to stock up or try new products.' : 'No products here yet.'}</p>`;
+    html += '<div class="cards">';
+    for (const p of list) {
+      const sh = onShelf(s, p.id), sc = shelfCapFor(s, p.id), st = stockCount(s, p.id), inc = incoming(s, p.id);
+      const tags = [];
+      if (sc && sh === 0) tags.push('<span class="t out">Out</span>');
+      else if (sc && sh < sc * 0.35) tags.push('<span class="t low">Low</span>');
+      if (s.missing[p.id]) tags.push(`<span class="t want">Wanted ×${s.missing[p.id]}</span>`);
+      if (s.prices[p.id] > p.price * 1.25) tags.push('<span class="t pricey">Pricey</span>');
+      const letter = s.mail.find(m => m.state === 'new' && m.p === p.id);
+      html += `<div class="pcard"><div class="i">${p.icon}</div>
+        <div><b>${p.name}</b><div class="m"><span class="cost">${money(p.box)}</span> · ${p.pcs} pcs</div></div>
+        <div><div class="m">On shelf ${sc ? `${sh}/${sc}` : '—'} · In stock ${st} pcs${inc ? ` · +${inc} coming` : ''}</div><div class="tags">${tags.join('')}</div></div>
+        ${letter ? `<div class="aside">Set aside ${letter.n} for ${letter.who}</div>` : ''}
+        <div class="qty"><button class="minus" data-a="minus" data-p="${p.id}">−</button><span>${cart[p.id] || 0}</span><button class="plus" data-a="plus" data-p="${p.id}">+</button></div></div>`;
+    }
+    html += '</div>';
+    const next = D.PRODUCTS.filter(p => s.licenses[p.cat] && p.lvl > s.level).sort((a, b) => a.lvl - b.lvl)[0];
+    if (next && (whTab === 'all' || whTab === next.cat)) html += `<p class="hint">More products at level ${next.lvl}: ${next.icon} ${next.name}…</p>`;
+  }
+  $('#wh-body').innerHTML = html;
+  const total = round2(Object.entries(cart).reduce((a, [id, q]) => a + P(id).box * q, 0));
+  const boxes = Object.values(cart).reduce((a, q) => a + q, 0);
+  $('#wh-total').textContent = `Total ${money(total)}${boxes ? ` · ${boxes} box${boxes > 1 ? 'es' : ''}` : ''}`;
+  $('#wh-have').textContent = `You have ${money(s.money)}`;
+  const ok = boxes > 0 && s.money >= total && used + boxes <= cap;
+  const ob = $('#wh-order');
+  ob.disabled = !ok; ob.className = 'pill-btn ' + (ok ? 'green' : 'grey');
+  ob.textContent = boxes && used + boxes > cap ? 'Stockroom full' : 'Order';
+}
+
+// ---------------------------------------------------------------- missions
+function renderMissions() {
+  const s = S(), tab = tabs.missions;
+  const sig = JSON.stringify([tab, s.story, s.daily, s.stats, s.ach, s.life, s.level, s.money]);
+  if (sig === sigs.missions || pointerHeld) return;
+  sigs.missions = sig;
+  let html = '';
+  if (tab === 'story') {
+    html += '<div class="rows">';
+    STORY.forEach((m, i) => {
+      if (i < s.story - 3 || i > s.story + 2) return;
+      const st = i < s.story ? 'done' : i === s.story ? 'active' : 'future';
+      const v = Math.min(m.n, m.val(s));
+      html += `<div class="row ${st}"><div class="icon">${i < s.story ? '✅' : m.icon}</div><div class="grow"><b>${st === 'future' ? '???' : m.text}</b>
+        <div class="meta">Reward ${money(m.money)}${m.xp ? ` · ${m.xp} XP` : ''}${st === 'active' ? ` · ${fmtGoal(m, v)}` : ''}</div>
+        ${st === 'active' ? `<div class="bar"><div style="width:${Math.round(v / m.n * 100)}%"></div></div>` : ''}</div></div>`;
+    });
+    html += `</div><p class="hint">${Math.min(s.story, STORY.length)}/${STORY.length} goals complete${s.story >= STORY.length ? ' · 🎉 Your shop is the pride of the town!' : ''}</p>`;
+  } else if (tab === 'daily') {
+    const goals = D.starGoals(s.level);
+    html += `<div class="section-title">Today's stars · serve customers</div><div class="rows">${goals.map((g, i) => `<div class="row ${s.stats.served >= g ? 'done' : ''}"><div class="icon">${'⭐'.repeat(i + 1)}</div><div class="grow"><b>Serve ${g} customers</b><div class="meta">${Math.min(g, s.stats.served)}/${g} · +${money(D.starBonus(s.level))} at the end of the day</div></div></div>`).join('')}</div>`;
+    html += '<div class="section-title">Daily goals</div><div class="rows">';
+    for (const g of s.daily) {
+      const v = Math.min(g.n, dailyProgress(s, g));
+      html += `<div class="row ${g.done ? 'done' : ''}"><div class="icon">${g.done ? '✅' : '📌'}</div><div class="grow"><b>${g.text}</b>
+        <div class="meta">${g.done ? 'Done!' : `${v}/${g.n}`} · +${money(g.money)}</div><div class="bar"><div style="width:${Math.round(v / g.n * 100)}%"></div></div></div></div>`;
+    }
+    html += '</div><p class="hint">New daily goals every morning.</p>';
+  } else {
+    html += '<div class="badges">';
+    for (const a of ACHIEVEMENTS) {
+      const got = !!s.ach[a.id], v = Math.min(a.n, a.val(s));
+      html += `<div class="bdg ${got ? 'got' : ''}"><div class="icon">${a.icon}</div><b>${a.name}</b><div class="meta">${a.text}</div>
+        ${got ? '<div class="meta pos">Unlocked</div>' : `<div class="bar"><div style="width:${Math.round(v / a.n * 100)}%"></div></div>`}</div>`;
+    }
+    html += `</div><p class="hint">${Object.keys(s.ach).length}/${ACHIEVEMENTS.length} · each pays ${D.peso(25 * D.PESO, false)}</p>`;
+  }
+  $('#missions-body').innerHTML = html;
+}
+const fmtGoal = (m, v) => m.fmt === 'money' ? `${money(v)} / ${money(m.n)}` : `${v}/${m.n}`;
+
+// ---------------------------------------------------------------- mail
+$('#mail-body').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (!b || b.disabled) return;
+  if (b.dataset.a === 'aside') host.send({ c: 'setAside', id: +b.dataset.id });
+  if (b.dataset.a === 'order') { cart[b.dataset.p] = Math.max(cart[b.dataset.p] || 0, 1); openModal('whole'); }
+  sigs.mail = '';
+});
+function renderMail() {
+  const s = S();
+  const sig = JSON.stringify([s.mail, s.stock]);
+  if (sig === sigs.mail || pointerHeld) return;
+  sigs.mail = sig;
+  const list = s.mail.filter(m => m.state === 'new' || m.state === 'ready');
+  let html = list.length ? '' : '<p class="hint">No letters right now. Neighbours write in the morning, so check back tomorrow! 💌</p>';
+  for (const m of list) {
+    const p = P(m.p), have = stockCount(s, m.p);
+    html += `<div class="letter"><div class="who">✉️ ${m.who}</div>
+      <p>Could you set aside <b>${m.n} × ${p.icon} ${p.name}</b> for me? I'll pick them up this evening.</p>
+      <div class="acts"><span class="meta">Reward <b class="pos">${money(m.reward)}</b> · ${m.until > s.day ? 'due tomorrow' : 'due tonight'}</span>
+      ${m.state === 'ready' ? '<b class="pos">✅ Set aside · pick-up tonight</b>'
+        : `<span><button class="small-btn" data-a="order" data-p="${m.p}">Order</button>
+           <button class="pill-btn green small" data-a="aside" data-id="${m.id}" ${have >= m.n ? '' : 'disabled'}>Set aside (${have}/${m.n})</button></span>`}</div></div>`;
+  }
+  html += '<p class="hint">Set-aside items come from the stockroom. Requests are paid when you end the day.</p>';
+  $('#mail-body').innerHTML = html;
+}
+
+// ---------------------------------------------------------------- staff
+$('#staff-body').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (!b || b.disabled) return;
+  const c = { hire: 'hire', train: 'train', fire: 'fire' }[b.dataset.a];
+  if (c) host.send({ c, role: b.dataset.role, i: b.dataset.i != null ? +b.dataset.i : undefined });
+  SFX.click(); sigs.staff = '';
+});
+function workerStatus(s, role, w) {
+  const t = w.task;
+  if (role === 'janitor') return t ? '🧽 Mopping up' : s.mess.length ? '🚶 On the way' : '☕ All clean';
+  if (role === 'porter') return w.carry ? `📦 Carrying ${w.carry.length} box${w.carry.length > 1 ? 'es' : ''}` : t ? '🚶 Fetching boxes' : '☕ Waiting for deliveries';
+  if (role === 'stocker') return t && w.carry ? `🧺 Stocking ${P(w.carry[0].p).icon}` : '☕ Shelves look good';
+  if (role === 'opener') return s.phase === 'closed' ? (t ? '☀️ Morning rounds' : '✅ Morning done') : '😴 Back tomorrow morning';
+  if (role === 'buyer') return '📋 Keeping an eye on stock';
+  if (role === 'bagger') return s.tills.some(t => t.op) ? '🛍️ Bagging at your till' : '☕ Waiting for you at the till';
+  return '';
+}
+function renderStaff() {
+  const s = S();
+  const sig = JSON.stringify([s.staff, s.tills.map(t => [t.open, t.staff]), s.cashierLvl, s.money, s.level, s.mess.length, s.phase]);
+  if (sig === sigs.staff || pointerHeld) return;
+  sigs.staff = sig;
+  const stars = (n) => `<span class="stars">${'★'.repeat(n)}<i>${'★'.repeat(D.MAX_STAFF_LVL - n)}</i></span>`;
+  const card = (role, st, hired, lvl, status, extraAttrs = '', label = st.name) => {
+    const locked = s.level < st.lvl;
+    const trainCost = hired && lvl < D.MAX_STAFF_LVL ? st.train[lvl - 1] : null;
+    return `<div class="job ${hired ? 'hired' : ''} ${locked ? 'locked' : ''}" style="--job:${st.color}">
+      <div class="job-ico">${st.icon}</div>
+      <div class="job-main"><b>${label}</b> ${hired ? stars(lvl) : ''}
+        <div class="meta">${st.desc}</div>
+        <div class="meta">${hired ? `<span class="status">${status}</span>` : ''} · ${money(st.wage)}/day wage</div></div>
+      <div class="job-acts">${locked ? `<span class="t want">Level ${st.lvl}</span>`
+        : hired ? `${trainCost != null ? `<button class="pill-btn blue small" data-a="train" data-role="${role}" ${s.money >= trainCost ? '' : 'disabled'}>🎓 Train ${money(trainCost)}</button>` : '<span class="t cheap">Fully trained</span>'}
+             <button class="small-btn" data-a="fire" data-role="${role}" ${extraAttrs}>Let go</button>`
+        : `<button class="pill-btn green small" data-a="hire" data-role="${role}" ${extraAttrs} ${s.money >= st.cost ? '' : 'disabled'}>Hire ${money(st.cost)}</button>`}</div></div>`;
+  };
+  let html = `<p class="note-line">Helpers walk around the shop and do their job on their own. Training makes them faster. Wages are paid at the end of each day (today: <b>${money(dailyWages(s))}</b>).</p><div class="jobs">`;
+  for (const [role, st] of Object.entries(D.STAFF)) {
+    if (role === 'cashier') continue;
+    const w = s.staff[role];
+    html += card(role, st, !!w, w ? w.lvl : 1, w ? workerStatus(s, role, w) : '');
+  }
+  s.tills.forEach((t, i) => {
+    if (!t.open) return;
+    html += card('cashier', D.STAFF.cashier, t.staff, s.cashierLvl, t.op ? '🙋 You are on this till' : '🧾 Serving customers', `data-i="${i}"`, `Cashier · till ${i + 1}`);
+  });
+  html += '</div>';
+  $('#staff-body').innerHTML = html;
+}
+
+// ---------------------------------------------------------------- notebook
+$('#notebook-body').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  const s = S(), id = b.dataset.p;
+  if (b.dataset.a === 'price') host.send({ c: 'price', p: id, v: round2(s.prices[id] + Number(b.dataset.d)) });
+  if (b.dataset.a === 'reset') host.send({ c: 'price', p: id, v: P(id).price });
+  sigs.notebook = '';
+});
+const HELP = `<p>Your shop starts completely empty. Follow the <b>Next goal</b> card (top left): the glowing button shows where to go.</p>
+<ol class="help-list">
+  <li><b>Build:</b> 🔨 <b>Edit</b> → drag a Wooden shelf onto the floor.</li>
+  <li><b>Order:</b> 🚚 <b>Wholesaler</b> → pick boxes → Order. They arrive on the pallet by the door: tap it to bring them in.</li>
+  <li><b>Stock by hand:</b> tap the shelf, pick a row and <b>hold 🧺</b>. Items go up one by one. Tap a price tag to set prices.</li>
+  <li><b>Morning prep:</b> turn on the 💡 lights, tidy up messes, feed ${D.CAT_NAME} 🐱 and stock every row. Finish the checklist before opening for a bonus and a 🔥 streak.</li>
+  <li><b>Till:</b> tap items to scan, then <b>pack the bag</b>: heavy at the bottom, fragile on top. Tap the card reader, or count exact change.</li>
+  <li><b>Happy customers</b> tip you, build a 🔥 combo, and regulars become friends who bring gifts.</li>
+  <li><b>Grow:</b> level up to unlock licenses (Snacks, Sweets, Drinks, Dairy…), new fixtures, decor, upgrades and shop expansions.</li>
+</ol>
+<p class="hint">Keys: WASD / arrows move · click or tap to walk · E interact · T till · B wholesaler · M missions · N notebook · G edit · Esc back.</p>`;
+function renderNotebook() {
+  const s = S(), tab = tabs.notebook;
+  const sig = JSON.stringify([tab, s.prices, s.level, s.licenses, s.rep.toFixed(2), tab === 'stats' ? [s.stats, s.life] : 0, s.fixtures.map(f => f.rows.map(r => r.p)), s.friends]);
+  if (sig === sigs.notebook || pointerHeld) return;
+  sigs.notebook = sig;
+  let html = '';
+  if (tab === 'prices') {
+    const shown = new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)));
+    const list = D.PRODUCTS.filter(p => available(s, p)).sort((a, b) => shown.has(b.id) - shown.has(a.id));
+    html += '<div class="rows">';
+    for (const p of list) {
+      const [cls, word] = verdict(s, p);
+      html += `<div class="row"><div class="icon">${p.icon}</div><div class="grow"><b>${p.name}</b>${shown.has(p.id) ? '' : ' <span class="meta">(not on a shelf)</span>'}
+        <div class="meta">Cost ${money(p.c)} · usual ${money(p.price)} · profit ${money(s.prices[p.id] - p.c)} each</div></div>
+        <span class="t ${cls}">${word} · ${Math.round(buyChance(s, p) * 100)}%</span>
+        <button class="small-btn" data-a="price" data-p="${p.id}" data-d="-1">−</button><span class="price">${money(s.prices[p.id])}</span>
+        <button class="small-btn" data-a="price" data-p="${p.id}" data-d="1">+</button>
+        <button class="small-btn" data-a="reset" data-p="${p.id}" title="Back to the usual price">↺</button></div>`;
+    }
+    html += '</div><p class="hint">The % is roughly how many customers will still buy at that price. A higher rating and a cozier shop let you charge more.</p>';
+  } else if (tab === 'stats') {
+    const st = s.stats, l = s.life;
+    html += `<div class="stats">
+      <span>Rating</span><span class="v">⭐ ${s.rep.toFixed(1)}</span>
+      <span>Cozy points</span><span class="v">🛋️ ${cozy(s)}</span>
+      <span>Today: customers / items</span><span class="v">${st.served} / ${st.sold}</span>
+      <span>Today: sales</span><span class="v pos">${money(st.revenue)}</span>
+      <span>Today: perfect change</span><span class="v">${st.exact}</span>
+      <span>Best day (customers)</span><span class="v">${s.record}</span>
+      <span>All time: customers</span><span class="v">${l.served}</span>
+      <span>All time: sales</span><span class="v pos">${money(l.revenue)}</span>
+      <span>Days run</span><span class="v">${l.days}</span>
+      <span>Daily costs</span><span class="v neg">${money(D.RENT + D.FIXTURE_UPKEEP * s.fixtures.length + dailyWages(s))}</span></div>`;
+  } else if (tab === 'friends') {
+    html += '<div class="rows">';
+    for (const n of D.NEIGHBORS) {
+      const met = s.friends[n.name] != null, h = hearts(s, n.name), xp = (s.friends[n.name] || 0) % D.HEART_XP;
+      html += `<div class="row friend-row ${met ? '' : 'future'}"><div class="icon">${met ? '🧑' : '❔'}</div><div class="grow"><b>${met ? n.name : '???'}</b>
+        <div class="meta">Loves ${D.CATS[n.fav].icon} ${D.CATS[n.fav].name.toLowerCase()}${met && h < D.MAX_HEARTS ? ` · next ♥ in ${D.HEART_XP - xp} happy visit${D.HEART_XP - xp > 1 ? 's' : ''}` : ''}</div></div>
+        <span class="hearts">${'💛'.repeat(h)}${'🤍'.repeat(D.MAX_HEARTS - h)}</span></div>`;
+    }
+    html += '</div><p class="hint">Regulars wear name tags. Make them happy at the till to earn hearts. Every new heart comes with a gift!</p>';
+  } else html = HELP;
+  $('#notebook-body').innerHTML = html;
+}
+
+// ---------------------------------------------------------------- stockroom
+$('#stockroom-body').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  if (b.dataset.a === 'whole') openModal('whole');
+  if (b.dataset.a === 'unload') { closeModals(); walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); }
+});
+function renderStockroom() {
+  const s = S();
+  const sig = JSON.stringify([s.stock, s.pallet.length, s.deliveries.length, s.up.storage]);
+  if (sig === sigs.stockroom || pointerHeld) return;
+  sigs.stockroom = sig;
+  const by = {};
+  for (const b of s.stock) { by[b.p] = by[b.p] || { boxes: 0, n: 0 }; by[b.p].boxes++; by[b.p].n += b.n; }
+  let html = `<p><b>${s.stock.length}/${storageCap(s)}</b> boxes on the shelves back here.${s.deliveries.length ? ` 🚚 ${s.deliveries.length} on the way.` : ''}</p>`;
+  if (s.pallet.length) html += `<div class="row"><div class="icon">📦</div><div class="grow"><b>${s.pallet.length} boxes are waiting at the door</b></div><button class="pill-btn yellow small" data-a="unload">Bring them in</button></div>`;
+  html += '<div class="rows" style="margin-top:8px">';
+  for (const [id, v] of Object.entries(by)) {
+    const p = P(id);
+    html += `<div class="row"><div class="icon">${p.icon}</div><div class="grow"><b>${p.name}</b><div class="meta">${D.CATS[p.cat].name} · fits: ${Object.values(D.FIXTURES).filter(f => f.cats.includes(p.cat)).map(f => f.name).join(', ')}</div></div><b>${v.n} pcs</b><span class="meta">${v.boxes} box${v.boxes > 1 ? 'es' : ''}</span></div>`;
+  }
+  if (!s.stock.length) html += '<p class="hint">Empty! Order boxes from the wholesaler.</p>';
+  html += '</div><div style="text-align:center;margin-top:12px"><button class="pill-btn yellow" data-a="whole">🚚 Open the wholesaler</button></div>';
+  $('#stockroom-body').innerHTML = html;
+}
+
+// ---------------------------------------------------------------- shelf view
+let anchorEls = [];
+$('#sh-back').onclick = () => setView('world');
+// Hold to stock: items go up one by one, faster the longer you hold.
+let hold = null;
+function startHold() { if (shelfFill(1)) hold = { t: 0, acc: 0 }; }
+function stopHold() { hold = null; }
+$('#sh-fill').addEventListener('pointerdown', (e) => { e.preventDefault(); startHold(); });
+['pointerup', 'pointerleave', 'pointercancel'].forEach(n => $('#sh-fill').addEventListener(n, stopHold));
+function tickHold(dt) {
+  if (!hold) return;
+  hold.t += dt;
+  const rate = (6 + Math.min(hold.t, 2) * 7) * D.upVal(S(), 'hands');   // items per second
+  hold.acc += dt * rate;
+  while (hold && hold.acc >= 1) { hold.acc -= 1; if (!shelfFill(1)) stopHold(); }
+}
+$('#sh-take').onclick = () => shelfTake();
+$('#sh-price').onclick = () => {
+  const row = curRow();
+  if (!row || !row.p) return shelfMessage('Pick a product for this row first', 'Restock it with the 🧺 button');
+  togglePop('price');
+};
+const curFix = () => S().fixtures.find(f => f.id === viewArg);
+const curRow = () => { const f = curFix(); return f && f.rows[selRow]; };
+let popMode = null, popSig = '';
+function togglePop(mode) { popMode = popMode === mode ? null : mode; popSig = ''; $('#sh-pop').classList.toggle('hidden', !popMode); }
+// Puts up to n items on the selected row. Returns true if something was sent.
+function shelfFill(n) {
+  const f = curFix(), row = curRow();
+  if (!row) return false;
+  const cap = D.FIXTURES[f.type].cap;
+  if (row.n >= cap) { toast('Row full! ✨'); return false; }
+  if (row.p && stockCount(S(), row.p) > 0) { host.send({ c: 'fill', f: f.id, r: selRow, p: row.p, n }); return true; }
+  if (row.p && row.n > 0) { shelfMessage(`No ${P(row.p).name} left in the stockroom`, 'Order more from the wholesaler', true); return false; }
+  const fitting = fittingStock(f);
+  if (!fitting.length) { shelfMessage('No boxes in the stockroom fit this shelf', `${D.FIXTURES[f.type].name}: ${D.FIXTURES[f.type].cats.map(c => D.CATS[c].name).join(', ')}`, true); return false; }
+  if (fitting.length === 1) { host.send({ c: 'fill', f: f.id, r: selRow, p: fitting[0], n }); return true; }
+  popMode = 'pick'; popSig = ''; $('#sh-pop').classList.remove('hidden');
+  return false;
+}
+function shelfTake() {
+  const f = curFix(), row = curRow();
+  if (!row || !row.p) return;
+  host.send({ c: 'takeBack', f: f.id, r: selRow });
+}
+function fittingStock(f) {
+  const s = S();
+  return [...new Set(s.stock.map(b => b.p))].filter(id => D.FIXTURES[f.type].cats.includes(P(id).cat));
+}
+$('#sh-pop').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  const s = S(), f = curFix(), row = curRow();
+  if (b.dataset.a === 'pick') { host.send({ c: 'fill', f: f.id, r: selRow, p: b.dataset.p, n: 1 }); popMode = null; $('#sh-pop').classList.add('hidden'); toast('Hold 🧺 to keep stocking'); }
+  if (b.dataset.a === 'price' && row?.p) host.send({ c: 'price', p: row.p, v: round2(s.prices[row.p] + Number(b.dataset.d)) });
+  if (b.dataset.a === 'reset' && row?.p) host.send({ c: 'price', p: row.p, v: P(row.p).price });
+  if (b.dataset.a === 'close') { popMode = null; $('#sh-pop').classList.add('hidden'); }
+  if (b.dataset.a === 'whole') openModal('whole');
+  popSig = '';
+});
+
+function renderShelf(dt) {
+  const s = S(), f = curFix();
+  if (!f) return setView('world');
+  const def = D.FIXTURES[f.type];
+  if (selRow >= f.rows.length) selRow = 0;
+  // price tags & counts anchored to the 3D rows
+  if (anchorEls.length !== f.rows.length) {
+    $('#anchors').innerHTML = '';
+    anchorEls = f.rows.map((_, r) => {
+      const tag = document.createElement('div'); tag.className = 'tag-el';
+      const cnt = document.createElement('div'); cnt.className = 'count-el';
+      tag.onclick = () => { if (selRow === r && f.rows[r].p) togglePop('price'); selRow = r; popSig = ''; };
+      cnt.onclick = () => { selRow = r; popSig = ''; };
+      $('#anchors').append(tag, cnt);
+      return { tag, cnt, sig: '' };
+    });
+  }
+  f.rows.forEach((row, r) => {
+    const a = world.rowAnchor(f.id, r), E = anchorEls[r];
+    if (!a) return;
+    E.tag.style.left = a.left.x + 'px'; E.tag.style.top = a.left.y + 'px';
+    E.cnt.style.left = a.right.x + 'px'; E.cnt.style.top = a.right.y + 'px';
+    const sig = `${row.p}|${row.n}|${row.p ? s.prices[row.p] : 0}|${selRow === r}`;
+    if (sig !== E.sig) {
+      E.sig = sig;
+      E.tag.className = 'tag-el' + (selRow === r ? ' sel' : '') + (row.p ? '' : ' empty');
+      E.tag.textContent = row.p ? `${P(row.p).icon} ${money(s.prices[row.p])}` : (selRow === r ? '➕ Empty row' : 'Empty');
+      E.cnt.className = 'count-el' + (!row.p ? ' hidden' : row.n === 0 ? ' out' : row.n < def.cap * 0.35 ? ' low' : '');
+      E.cnt.textContent = `${row.n}/${def.cap}`;
+    }
+  });
+  const row = f.rows[selRow];
+  $('#sh-take').disabled = !row.p;
+  $('#sh-price').disabled = !row.p;
+  if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) $('#sh-msg').classList.add('hidden'); }
+  tickHold(dt);
+  if (!row.p && !fittingStock(f).length && !msgTimer) shelfMessage('Empty row', 'Order stock from the wholesaler, then hold 🧺 here', true), msgTimer = 999;
+  if ((row.p || fittingStock(f).length) && msgTimer > 100) { msgTimer = 0; $('#sh-msg').classList.add('hidden'); }
+  // popover
+  if (popMode) {
+    const sig = popMode + JSON.stringify([row, row.p ? s.prices[row.p] : 0, s.stock, selRow]);
+    if (sig !== popSig && !pointerHeld) {
+      popSig = sig;
+      let html = '';
+      if (popMode === 'price' && row.p) {
+        const p = P(row.p), [cls, word] = verdict(s, p);
+        html = `<h3>${p.icon} ${p.name}</h3><div class="big-price">${money(s.prices[p.id])}</div>
+          <div class="row3"><button class="btn" data-a="price" data-d="-5">−₱5</button><button class="btn" data-a="price" data-d="-1">−₱1</button><button class="btn" data-a="price" data-d="1">+₱1</button><button class="btn" data-a="price" data-d="5">+₱5</button></div>
+          <p class="meta" style="text-align:center">Usual ${money(p.price)} · cost ${money(p.c)} · profit <b>${money(s.prices[p.id] - p.c)}</b></p>
+          <p style="text-align:center"><span class="t ${cls}">${word}</span> about ${Math.round(buyChance(s, p) * 100)}% of shoppers will buy</p>
+          <div class="row3"><button class="btn" data-a="reset">↺ Usual price</button><button class="btn primary" data-a="close">Done</button></div>`;
+      } else if (popMode === 'pick') {
+        const fit = fittingStock(f);
+        html = `<h3>Restock with…</h3><div class="pick">${fit.map(id => `<button data-a="pick" data-p="${id}"><span class="i">${P(id).icon}</span><span><b>${P(id).name}</b><br><span class="meta">${stockCount(s, id)} pcs in the stockroom</span></span></button>`).join('')}</div>
+          ${fit.length ? '' : '<p class="hint">Nothing in the stockroom fits here.</p>'}
+          <div class="row3"><button class="btn" data-a="whole">🚚 Wholesaler</button><button class="btn" data-a="close">Close</button></div>`;
+      }
+      $('#sh-pop').innerHTML = html;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- till view
+let tillSig = '', changeDraft = [], draftFor = null;
+$('#till-back').onclick = () => setView('world');
+function tillPrimary() {
+  const t = S().tills[viewArg];
+  if (t.stage === 'scan') { const k = t.belt.findIndex(b => !b.sc); if (k >= 0) host.send({ c: 'scan', i: viewArg, k }); }
+  else if (t.stage === 'bag') { const k = t.belt.findIndex(b => !b.bg); if (k >= 0) host.send({ c: 'bag', i: viewArg, k }); }
+  else if (t.stage === 'pay') host.send({ c: t.method === 'card' ? 'card' : 'cash', i: viewArg });
+}
+$('#till-panel').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  const s = S(), t = s.tills[viewArg], a = b.dataset.a;
+  if (a === 'card') host.send({ c: 'card', i: viewArg });
+  else if (a === 'cash') host.send({ c: 'cash', i: viewArg });
+  else if (a === 'scanall') host.send({ c: 'scanAll', i: viewArg });
+  else if (a === 'bag') host.send({ c: 'bag', i: viewArg, k: +b.dataset.k });
+  else if (a === 'd') { changeDraft.push(Number(b.dataset.v)); SFX.coin(); }
+  else if (a === 'undo') changeDraft.pop();
+  else if (a === 'clear') changeDraft = [];
+  else if (a === 'give') { host.send({ c: 'change', i: viewArg, v: round2(changeDraft.reduce((x, y) => x + y, 0)) }); changeDraft = []; }
+  else if (a === 'auto') { host.send({ c: 'change', i: viewArg, v: round2(t.given - t.total - t.gave) }); changeDraft = []; }
+  tillSig = '';
+});
+function renderTill() {
+  const s = S(), t = s.tills[viewArg];
+  if (!t || !t.open) return setView('world');
+  if (draftFor !== t.cust) { draftFor = t.cust; changeDraft = []; }
+  const draft = round2(changeDraft.reduce((a, b) => a + b, 0));
+  const scanned = t.belt.filter(b => b.sc).length;
+  const sig = JSON.stringify([t.stage, scanned, t.belt.map(b => b.bg), t.method, t.given, t.gave, t.line.length, draft, s.up.pos, s.up.scanner, t.total]);
+  if (sig === tillSig) return;
+  tillSig = sig;
+  let html = '';
+  const waiting = Math.max(0, t.line.length - (t.cust ? 1 : 0));
+  const q = waiting ? `<div class="queue-dots">${'🧑'.repeat(Math.min(6, waiting))}</div><div class="sub">${waiting} waiting in line</div>` : '';
+  if (t.stage === 'idle') {
+    html = `<h3>🧾 Till ${viewArg + 1}</h3><div class="sub">${s.phase === 'open' || s.phase === 'closing' ? 'Waiting for the next customer…' : 'The shop is closed. Open it to get customers.'}</div>${q}`;
+  } else if (t.stage === 'belt') {
+    html = `<h3>Putting items on the belt…</h3>${q}`;
+  } else if (t.stage === 'scan') {
+    html = `<h3>Scan the items</h3><div class="sub">Click each item on the belt (or press Space)</div>
+      <div class="till-total">${money(t.total)}</div><div class="sub">${scanned}/${t.belt.length} scanned</div>
+      ${s.up.scanner ? '<button class="pill-btn yellow" data-a="scanall">🔫 Scan all</button>' : ''}${q}`;
+  } else if (t.stage === 'bag') {
+    const inBag = t.belt.filter(b => b.bg).sort((a, b) => a.bg - b.bg);
+    html = `<h3>Pack the bag 🛍️</h3><div class="sub">Heavy things first · fragile things last</div>
+      <div class="bag-items">${t.belt.map((b, k) => b.bg ? '' : `<button class="w${P(b.p).wt}" data-a="bag" data-k="${k}"><span class="i">${P(b.p).icon}</span><small>${D.WT_NAME[P(b.p).wt]}</small></button>`).join('')}</div>
+      <div class="bag-stack">${inBag.map(b => `<span>${P(b.p).icon}</span>`).join('') || '<span class="sub" style="font-size:13px">empty bag</span>'}</div>${q}`;
+  } else if (t.stage === 'pay' && t.method === 'card') {
+    html = `<h3>Paying by card 💳</h3><div class="till-total">${money(t.total)}</div><button class="pill-btn blue" data-a="card">Tap the card reader</button>${q}`;
+  } else if (t.stage === 'pay') {
+    html = `<h3>Paying with cash 💵</h3><div class="till-total">${money(t.total)}</div><div>The customer hands you <b>${money(t.given)}</b></div>
+      <button class="pill-btn green" data-a="cash">Take the cash</button>${q}`;
+  } else if (t.stage === 'change') {
+    const due = round2(t.given - t.total - t.gave);
+    html = `<h3>Give change</h3>
+      <div class="change-line"><span>Total</span><span>${money(t.total)}</span></div>
+      <div class="change-line"><span>Paid</span><span>${money(t.given)}</span></div>
+      ${t.gave ? `<div class="change-line"><span>Already given</span><span>${money(t.gave)}</span></div>` : ''}
+      ${s.up.pos ? `<div class="change-line due"><span>🧮 Change due</span><span>${money(due)}</span></div>` : ''}
+      <div class="till-total">${money(draft)}</div>
+      <div class="drawer">${D.DENOMS.map(v => `<button class="${v >= 50 ? 'note' : 'coinb'}" data-a="d" data-v="${v}">${v >= 1 ? '₱' + v.toLocaleString('en-US') : Math.round(v * 100) + ' sentimo'}</button>`).join('')}</div>
+      <div class="change-actions"><button class="small-btn" data-a="undo">↶ Undo</button><button class="small-btn" data-a="clear">Clear</button>
+      ${s.up.pos ? '<button class="small-btn" data-a="auto">🧮 Auto</button>' : ''}
+      <button class="pill-btn green small" data-a="give">Give change</button></div>`;
+  }
+  $('#till-panel').innerHTML = html;
+}
+
+// ---------------------------------------------------------------- edit mode
+let editSig = '';
+$('#edit-done').onclick = () => setView('world');
+document.querySelectorAll('[data-etab]').forEach(b => b.addEventListener('click', () => {
+  edit.tab = b.dataset.etab; editSig = '';
+  document.querySelectorAll('[data-etab]').forEach(x => x.classList.toggle('active', x === b));
+}));
+function catalogLock(s, kind, type) {
+  const def = kind === 'decor' ? D.DECOR[type] : D.FIXTURES[type];
+  if (def.license && !s.licenses[def.license]) return `Needs the ${D.CATS[def.license].name} license`;
+  if (s.level < def.lvl) return `Level ${def.lvl}`;
+  return null;
+}
+function renderEdit() {
+  const s = S();
+  if (s.phase !== 'closed' && s.phase !== 'after') return setView('world');
+  const sig = JSON.stringify([edit.tab, edit.armed, edit.sel, edit.moving, s.money, s.level, s.licenses, s.up, s.tills.map(t => [t.open, t.staff]), s.fixtures.length, s.decor.length, s.zone]);
+  if (sig !== editSig && !pointerHeld) {
+    editSig = sig;
+    const kind = edit.tab;
+    const defs = kind === 'decor' ? D.DECOR : D.FIXTURES;
+    $('#catalog').innerHTML = Object.entries(defs).map(([type, d]) => {
+      const lock = catalogLock(s, kind, type);
+      const icon = kind === 'decor' ? d.icon : D.CATS[d.cats[0]].icon;
+      const armed = edit.armed && edit.armed.type === type;
+      return `<div class="cat-item ${lock ? 'locked' : ''} ${armed ? 'armed' : ''}" data-kind="${kind}" data-type="${type}">
+        ${lock ? `<div class="lock">${lock}</div>` : ''}<div class="i">${icon}</div><b>${d.name}</b>
+        <div class="c">${money(d.cost)}</div><div class="z">${kind === 'decor' ? `+${d.cozy} cozy` : `${d.rows} rows · ${d.w} wide`}</div></div>`;
+    }).join('');
+    // upgrades, tills, staff
+    const btn = (label, sub, a, attrs, ok, color) => `<button class="pill-btn ${ok ? color : 'grey'}" data-a="${a}" ${attrs}>${label}<small>${sub}</small></button>`;
+    let side = '';
+    const ex = D.EXPANSIONS[s.zone];
+    if (ex) side += s.level < ex.lvl ? btn(`${ex.icon} Expand: ${ex.name}`, `Level ${ex.lvl}`, 'none', '', false, 'yellow')
+      : btn(`${ex.icon} Expand: ${ex.name}`, `${money(ex.cost)} · more floor space`, 'expand', '', s.money >= ex.cost, 'yellow');
+    for (const [k, u] of Object.entries(D.UPGRADES)) {
+      const tier = s.up[k];
+      if (tier >= u.costs.length) { side += btn(`${u.icon} ${u.name}`, `MAX · ${u.fmt(u.levels[tier])}`, 'none', '', false, 'blue'); continue; }
+      const need = u.need[tier];
+      side += s.level < need ? btn(`${u.icon} ${u.name}`, `Level ${need}`, 'none', '', false, 'blue')
+        : btn(`${u.icon} ${u.name}`, `${money(u.costs[tier])} · ${u.fmt(u.levels[tier])} → ${u.fmt(u.levels[tier + 1])}`, 'up', `data-k="${k}"`, s.money >= u.costs[tier], 'blue');
+    }
+    s.tills.forEach((t, i) => {
+      if (!t.open) side += s.level < D.TILLS[i].lvl ? btn(`🧾 Till ${i + 1}`, `Level ${D.TILLS[i].lvl}`, 'none', '', false, 'red') : btn(`🧾 Till ${i + 1}`, money(D.TILLS[i].cost), 'till', `data-i="${i}"`, s.money >= D.TILLS[i].cost, 'red');
+    });
+    side += btn('👥 Staff & jobs', 'Hire helpers to automate the shop', 'staff', '', true, 'green');
+    $('#edit-side').innerHTML = side;
+    // selection bar
+    const selEl = $('#edit-sel');
+    if (edit.sel && !edit.moving) {
+      const list = edit.sel.kind === 'decor' ? s.decor : s.fixtures;
+      const o = list.find(o => o.id === edit.sel.id);
+      if (!o) { edit.sel = null; selEl.classList.add('hidden'); }
+      else {
+        const def = (edit.sel.kind === 'decor' ? D.DECOR : D.FIXTURES)[o.type];
+        selEl.innerHTML = `<span>${def.name}</span><button class="pill-btn blue small" data-a="move">✥ Move</button><button class="pill-btn red small" data-a="sell">Sell +${money(def.cost * D.SELL_BACK)}</button><button class="small-btn" data-a="desel">✕</button>`;
+        selEl.classList.remove('hidden');
+      }
+    } else selEl.classList.add('hidden');
+    $('#edit-top').textContent = edit.moving ? 'Tap where it should go' : edit.armed ? 'Drag or tap on the floor to place it · Esc to cancel'
+      : edit.tab === 'decor' ? 'Decorations make customers happier and willing to pay a bit more' : 'Drag a shelf into place · on the wall or in the middle';
+  }
+}
+$('#edit-side').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (!b || b.disabled) return;
+  const a = b.dataset.a;
+  if (a === 'up') host.send({ c: 'upgrade', k: b.dataset.k });
+  if (a === 'expand') host.send({ c: 'expand' });
+  if (a === 'staff') openModal('staff');
+  if (a === 'till') host.send({ c: 'buyTill', i: +b.dataset.i });
+  if (a === 'hire') host.send({ c: 'hire', role: b.dataset.role, i: +b.dataset.i });
+  editSig = '';
+});
+$('#edit-sel').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  if (b.dataset.a === 'move') edit.moving = true;
+  if (b.dataset.a === 'sell') { host.send({ c: 'sell', kind: edit.sel.kind, id: edit.sel.id }); edit.sel = null; }
+  if (b.dataset.a === 'desel') edit.sel = null;
+  edit.ghost = null; editSig = '';
+});
+// Catalog: press and drag onto the floor, or tap to arm and then tap the floor.
+$('#catalog').addEventListener('pointerdown', (e) => {
+  const it = e.target.closest('.cat-item');
+  if (!it || !host) return;
+  const lock = catalogLock(S(), it.dataset.kind, it.dataset.type);
+  if (lock) return toast(lock);
+  edit.armed = { kind: it.dataset.kind, type: it.dataset.type };
+  edit.sel = null; edit.moving = false; edit.dragging = true; edit.ghost = null; editSig = '';
+  e.preventDefault();
+});
+window.addEventListener('pointermove', (e) => { if (edit.dragging && view === 'edit') updateGhost(e.clientX, e.clientY); });
+window.addEventListener('pointerup', (e) => {
+  if (!edit.dragging) return;
+  edit.dragging = false;
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  if (el === canvas && edit.ghost) placeGhost();
+});
+function ghostTarget(cx, cy, kind, type) {
+  const f = world.floorAt(cx, cy);
+  if (!f) return null;
+  const w = (kind === 'decor' ? D.DECOR : D.FIXTURES)[type].w;
+  return { x: Math.round(f.x - w / 2), y: Math.floor(f.y) };
+}
+function updateGhost(cx, cy) {
+  const s = S();
+  let kind, type, ignore;
+  if (edit.moving && edit.sel) {
+    kind = edit.sel.kind;
+    const o = (kind === 'decor' ? s.decor : s.fixtures).find(o => o.id === edit.sel.id);
+    if (!o) return;
+    type = o.type; ignore = o.id;
+  } else if (edit.armed) ({ kind, type } = edit.armed);
+  else return;
+  const t = ghostTarget(cx, cy, kind, type);
+  if (!t) { edit.ghost = null; return; }
+  edit.ghost = { kind, type, x: t.x, y: t.y, ok: canPlace(s, kind, type, t.x, t.y, ignore).ok, ignore };
+}
+function placeGhost() {
+  const g = edit.ghost;
+  if (!g) return;
+  if (!g.ok) { const why = canPlace(S(), g.kind, g.type, g.x, g.y, g.ignore).why; return toast(why); }
+  if (edit.moving) { host.send({ c: 'move', kind: g.kind, id: edit.sel.id, x: g.x, y: g.y }); edit.moving = false; edit.ghost = null; }
+  else host.send({ c: 'place', kind: g.kind, type: g.type, x: g.x, y: g.y });
+  editSig = '';
+}
+function editTap(cx, cy) {
+  if (edit.armed || edit.moving) { updateGhost(cx, cy); placeGhost(); return; }
+  const hit = world.pick(cx, cy);
+  if (hit && (hit.kind === 'fixture' || hit.kind === 'decor')) edit.sel = { kind: hit.kind, id: hit.id };
+  else edit.sel = null;
+  editSig = '';
+}
+
+// ---------------------------------------------------------------- HUD
+const hudCache = {};
+let pulsing = null;
+const levelUpQueue = [];
+function showLevelUps() {
+  if (!levelUpQueue.length || anyModal() || view !== 'world') return;
+  const ev = levelUpQueue.shift();
+  $('#lu-level').textContent = ev.level;
+  $('#lu-list').innerHTML = (ev.unlocks.length ? ev.unlocks : ['⭐ Bigger daily goals and rewards']).map((u, i) => `<div style="animation-delay:${i * 0.08}s">${u}</div>`).join('');
+  $('#levelup').classList.remove('hidden');
+  SFX.levelUp();
+}
+function setText(sel, text) { if (hudCache[sel] !== text) { hudCache[sel] = text; $(sel).textContent = text; } }
+function setBadge(sel, n) { const el = $(sel); el.classList.toggle('hidden', !n); if (n) setText(sel, String(n)); }
+function clockText(s) {
+  const hrs = 8 + (s.time / D.DAY_LEN) * 12;
+  const h = Math.floor(hrs), m = Math.floor((hrs - h) * 6) * 10;
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+}
+function updateHUD() {
+  const s = S();
+  setText('#hud-level', String(s.level));
+  const lo = D.xpFor(s.level), hi = D.xpFor(s.level + 1);
+  $('#hud-xp').style.width = Math.round(((s.xp - lo) / (hi - lo)) * 100) + '%';
+  setText('#hud-rep', s.rep.toFixed(1));
+  setText('#hud-money', money(s.money));
+  const ph = s.phase;
+  setText('#hud-day', `Day ${s.day} · ${ph === 'open' ? clockText(s) : ph === 'closing' ? 'Closing…' : 'Closed'}`);
+  const btn = $('#btn-day');
+  const showBtn = ph === 'closed' || ph === 'after';
+  btn.classList.toggle('hidden', !showBtn);
+  $('.day-row').classList.toggle('solo', !showBtn);
+  setText('#btn-day', ph === 'closed' ? '☀️ Open shop' : '🌙 End the day');
+  btn.classList.toggle('open', ph === 'closed');
+  // customers & stars
+  const goals = D.starGoals(s.level);
+  setText('#hud-served', String(s.stats.served));
+  setText('#hud-record', `Record ${s.record}`);
+  $('#hud-starfill').style.width = Math.min(100, (s.stats.served / goals[2]) * 100) + '%';
+  goals.forEach((g, i) => { const st = $('#st' + (i + 1)); st.style.left = (g / goals[2]) * 100 + '%'; st.classList.toggle('on', s.stats.served >= g); });
+  // next goal (+ pulse the button it needs)
+  const m = STORY[s.story];
+  if (m) {
+    const v = Math.min(m.n, m.val(s));
+    setText('#goal-icon', m.icon); setText('#goal-text', m.text); setText('#goal-prog', fmtGoal(m, v));
+    setText('#goal-hint', m.hint ? '👉 ' + m.hint : '');
+    $('#goal-bar').style.width = Math.round((v / m.n) * 100) + '%';
+  } else { setText('#goal-text', 'All goals complete! 🎉'); setText('#goal-prog', ''); setText('#goal-hint', ''); $('#goal-bar').style.width = '100%'; }
+  const want = m && m.ui && !(m.fmt === 'money' && s.money < m.n) ? m.ui : null;
+  if (want !== pulsing) { if (pulsing) $(pulsing)?.classList.remove('pulse'); if (want) $(want)?.classList.add('pulse'); pulsing = want; }
+  // morning checklist (while closed) and combo (while open)
+  const cl = $('#checklist');
+  if (ph === 'closed') {
+    const list = prepList(s), sig = JSON.stringify([list, s.streak]);
+    cl.classList.remove('hidden');
+    if (cl.dataset.sig !== sig) {
+      cl.dataset.sig = sig;
+      const all = list.every(i => i.done);
+      cl.innerHTML = `<h4>☀️ Morning jobs <span>${s.streak ? `🔥 ${s.streak}` : ''}</span></h4>` +
+        list.map(i => `<div class="ci ${i.done ? 'done' : ''}" data-k="${i.k}" title="${i.text}"><span class="box">${i.done ? '✓' : ''}</span><span>${i.icon}</span><span class="tx">${i.text}</span></div>`).join('') +
+        `<div class="bonus">${all ? '✨ All set! Open the shop for your prep bonus' : 'Finish all four before opening for a bonus & streak'}</div>`;
+    }
+  } else cl.classList.add('hidden');
+  const cb = $('#combo');
+  cb.classList.toggle('hidden', !(s.combo > 1 && (ph === 'open' || ph === 'closing')));
+  setText('#combo', `🔥 Happy combo ×${s.combo}`);
+  // chips & badges
+  $('#door-chip').classList.toggle('hidden', !s.pallet.length);
+  setText('#door-chip', `🚚 ${s.pallet.length} at the door!`);
+  setBadge('#whole-badge', Object.keys(missingItems(s)).length);
+  setBadge('#mail-badge', s.mail.filter(m => m.state === 'new').length);
+  setBadge('#till-badge', s.tills.reduce((a, t) => a + (t.open && !t.staff && !t.op ? t.line.length : 0), 0));
+
+  const sum = $('#summary');
+  if (ph === 'summary') {
+    if (sum.classList.contains('hidden')) {
+      closeModals();
+      if (view !== 'world') setView('world');
+      renderReceipt(s);
+      sum.classList.remove('hidden');
+      if (host.solo) host.save();
+    }
+  } else sum.classList.add('hidden');
+}
+
+// End of day: a printed till receipt plus sticky notes for what customers missed and what's next.
+function renderReceipt(s) {
+  const st = s.stats;
+  $('#toasts').innerHTML = '';
+  const wages = st.wages || 0, rent = round2(st.expenses - wages);
+  const profit = round2(st.revenue + st.tips + st.rewards + st.bonus + st.mailPay + st.prepBonus + st.gifts - st.spent - st.expenses - st.lost);
+  const top = Object.entries(st.byProd).sort((a, b) => b[1] - a[1]);
+  const line = (label, sub, val, cls = '') => `<div class="r-line ${cls}"><span>${label}${sub ? ` <small>${sub}</small>` : ''}</span><span>${val}</span></div>`;
+  const plus = (v) => '+' + money(v), minus = (v) => money(-v);
+  $('#sum-day').textContent = s.day;
+  $('#sum-stats').innerHTML =
+    (top.length ? line(`${P(top[0][0]).icon} ${P(top[0][0]).name}`, `×${top[0][1]}`, '') + (top.length > 1 ? `<div class="r-more">+ ${top.length - 1} more kind${top.length > 2 ? 's' : ''}</div>` : '') : '<div class="r-more">A quiet day, no sales</div>') +
+    '<div class="r-cut"></div>' +
+    line('Customers', `${st.sold} items`, `${st.served}${st.newRecord ? ' <em>· New record!</em>' : ''}`) +
+    line('Shop rating', '', `★ ${s.rep.toFixed(1)}`) +
+    line('Happy combo', `${st.perfectBags} perfect bags · ${st.exact} exact change`, `🔥 ×${st.bestCombo}`) +
+    '<div class="r-cut"></div>' +
+    line('Takings', '', money(st.revenue)) +
+    (st.tips ? line('Tips', '', plus(st.tips), 'pos') : '') +
+    (st.bonus ? line('Star bonus', `${'★'.repeat(st.stars)}`, plus(st.bonus), 'pos') : '') +
+    (st.prepBonus ? line('Morning prep', `🔥 ${s.streak}-day streak`, plus(st.prepBonus), 'pos') : '') +
+    (st.gifts ? line('Gifts from friends', '', plus(st.gifts), 'pos') : '') +
+    (st.rewards + st.mailPay ? line('Goals & mail', '', plus(st.rewards + st.mailPay), 'pos') : '') +
+    line('Restocking', '', minus(st.spent), 'neg') +
+    line('Rent & upkeep', '', minus(rent), 'neg') +
+    (wages ? line('Wages', `${Object.keys(s.staff).length + s.tills.filter(t => t.staff).length} staff`, minus(wages), 'neg') : '') +
+    (st.lost ? line('Extra change', '', minus(st.lost), 'neg') : '');
+  $('#sum-profit').textContent = (profit >= 0 ? '' : '−') + money(Math.abs(profit));
+  $('#sum-profit').className = profit >= 0 ? '' : 'neg';
+  const stamp = ['QUIET DAY', 'OK DAY', 'GOOD DAY', 'LOVELY DAY!'][st.stars];
+  $('#sum-stamp').innerHTML = `<span>${stamp}</span><i>${'★'.repeat(st.stars) || '☆'}</i>`;
+  const next = STORY[s.story];
+  $('#sum-next').textContent = next ? `Next goal: ${next.text}` : 'Every goal done. What a shop!';
+  // sticky notes
+  const wanted = Object.entries(s.missing).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  $('#sum-wanted').innerHTML = wanted.length
+    ? wanted.map(([id, n]) => `<div class="n-row"><span class="n-ico">${P(id).icon}</span><span><b>${P(id).name}</b><br><small>asked for ${n} time${n > 1 ? 's' : ''} · ${D.CATS[P(id).cat].name}${s.licenses[P(id).cat] ? '' : ' (license)'}</small></span></div>`).join('')
+    : '<div class="n-row"><span class="n-ico">🌼</span><span>Everyone found what they wanted!</span></div>';
+  const tm = [];
+  for (const m of s.mail.filter(m => m.state === 'new' || m.state === 'ready')) tm.push(['💌', `${m.who} wants ${m.n} ${P(m.p).name}`]);
+  if (s.pallet.length + s.deliveries.length) tm.push(['📦', `${s.pallet.length + s.deliveries.length} boxes waiting for you`]);
+  const lowRows = s.fixtures.flatMap(f => f.rows).filter(r => r.p && r.n < D.FIXTURES.wood.cap * 0.3).length;
+  if (lowRows) tm.push(['🧺', `${lowRows} shelf row${lowRows > 1 ? 's' : ''} running low`]);
+  if (next) tm.push([next.icon, next.text]);
+  $('#sum-tomorrow').innerHTML = tm.slice(0, 4).map(([i, t]) => `<div class="n-row"><span class="n-ico">${i}</span><span>${t}</span></div>`).join('');
+  $('#sum-level').textContent = s.level;
+  const lo = D.xpFor(s.level), hi = D.xpFor(s.level + 1);
+  $('#sum-xp').style.width = Math.round(((s.xp - lo) / (hi - lo)) * 100) + '%';
+  $('#sum-hint').textContent = host.solo ? 'Saved automatically' : 'Anyone in the room can start the next day';
+}
+
+// Dev shortcut: /?solo jumps straight into a solo game (continues the save if there is one).
+if (new URLSearchParams(location.search).has('solo')) {
+  if (ensureWorld()) { host = new LocalHost(loadJSON(SAVE_KEY)); enterGame(); }
+  window.__game = { get host() { return host; }, get world() { return world; }, setView, openModal, get view() { return view; } };
+}
+
+// ---------------------------------------------------------------- main loop
+let nearAct = null;
+$('#action-hint').addEventListener('click', () => { if (nearAct) { SFX.click(); nearAct.act(); } });
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (host && host.state && host.self) {
+    const s = S();
+    const paused = host.solo && anyModal() && !isOpen('summary');
+    if (view === 'world' && !anyModal()) {
+      if (walk) {
+        const me = host.self;
+        if (!walk.path.length) { const fn = walk.fn; walk = null; if (fn) fn(); }
+        else {
+          const [tx, ty] = walk.path[0];
+          const dx = tx + 0.5 - me.x, dy = ty + 0.5 - me.y, d = Math.hypot(dx, dy);
+          if (d < 0.12) walk.path.shift();
+          else movePlayer(s, me, dx / d, dy / d, Math.min(dt, d / playerSpeed(s)), playerSpeed(s));
+          walk.stuck = Math.hypot(me.x - walk.lx, me.y - walk.ly) < 0.001 ? walk.stuck + dt : 0;
+          walk.lx = me.x; walk.ly = me.y;
+          if (walk.stuck > 0.6) walk = null;
+        }
+      }
+    }
+    const evs = host.update(dt, paused);
+    for (const ev of evs) handleEvent(ev);
+    const st = S();
+    if (view === 'world') { updateHUD(); showLevelUps(); }
+    else if (st.phase === 'summary') updateHUD();
+    if (isOpen('whole')) renderWhole();
+    if (isOpen('missions')) renderMissions();
+    if (isOpen('mail')) renderMail();
+    if (isOpen('notebook')) renderNotebook();
+    if (isOpen('stockroom')) renderStockroom();
+    if (isOpen('staff')) renderStaff();
+    if (view === 'till') renderTill();
+    if (view === 'edit') renderEdit();
+
+    const me = myView();
+    const near = view === 'world' && me && !anyModal() && !walk ? nearestInteract(st, me) : null;
+    nearAct = near;
+    const hintEl = $('#action-hint');
+    if (near) {
+      hintEl.classList.remove('hidden');
+      const html = `<span class="tap">👆</span>${near.label}`;
+      if (hintEl.innerHTML !== html) hintEl.innerHTML = html;
+    } else hintEl.classList.add('hidden');
+    const dest = walk && walk.path.length ? walk.path[walk.path.length - 1] : null;
+
+    world.update(st, { me: host.me, selfPos: me, solo: host.solo, view, viewArg, selRow, ghost: view === 'edit' ? edit.ghost : null, editSel: view === 'edit' ? edit.sel : null, hint: near, dest, snap: snapCam }, dt);
+    snapCam = false;
+    if (view === 'shelf') renderShelf(dt);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);

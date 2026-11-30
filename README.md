@@ -1,0 +1,92 @@
+# 🧺 Sunny Aisles
+
+A cozy anime-style corner-shop game for the browser, with prices in Philippine pesos (₱). Play solo, or run the shop with up to 4 friends in online co-op.
+
+## Run it
+
+```bash
+npm start          # or: node server.js   (Node 18+, no npm dependencies)
+```
+
+Open http://localhost:3000. three.js loads from the jsDelivr CDN, so the browser needs internet access.
+
+- **Solo:** "New shop". Progress saves automatically in your browser. `http://localhost:3000/?solo` skips the title screen.
+- **Co-op:** one player clicks "Create co-op room" and shares the 4-letter code. Friends enter it and click "Join".
+  - Same Wi-Fi: friends open `http://<your-PC-IP>:3000`.
+  - Over the internet: deploy to any Node host that supports WebSockets. It listens on `PORT`.
+
+## How a day works
+
+You start with an **empty shop**, ₱11,000 and only the Pantry license. The **Next goal** card walks you through everything, and the button you need glows.
+
+1. **Morning prep (closed).** Work through the checklist. Finishing all four before opening pays a bonus and grows your 🔥 prep streak.
+   - 💡 Flip the light switch by the door.
+   - 🧹 Tidy up messes left from yesterday.
+   - 🐱 Feed Mochi the shop cat.
+   - 🧺 Stock every row.
+2. **Order and unpack.** In the 🚚 **Wholesaler**, use the *Missing* tab and "Add what's missing", or browse by category; the stockroom has a box limit. Deliveries land on the pallet by the door: tap it to bring them into the stockroom.
+3. **Stock by hand.** Tap a shelf for a close-up and pick a row.
+   - **Hold 🧺:** items go on the shelf one by one, faster the longer you hold.
+   - **Take back:** empties the row.
+   - **Tap the price tag:** sets the price.
+4. **Open the shop.** Customers fill their baskets, and sometimes spill or drop things. Regular neighbours wear name tags.
+5. **Work the till** (🧾 Till / T):
+   - **Scan:** tap each item on the belt.
+   - **Pack the bag:** heavy at the bottom, fragile (eggs, bread, chips) on top, or things get squished.
+   - **Card:** tap the reader.
+   - **Cash:** count exact change from the drawer.
+6. **Happy customers tip you.** Happy customers in a row build a 🔥 combo that grows the tips. Regulars earn friendship hearts, and each new heart brings a gift.
+7. **End the day.** Collect star bonuses and mail-request payouts. Rent, upkeep and wages come out.
+
+## Growing the shop
+
+- **🔨 Edit mode** (only while closed): drag shelves and decorations onto the grid, or move and sell them. Placement keeps paths to the tills, door and shelves clear.
+  - Fixtures: wooden shelf, candy stand, wide shelf, drinks cooler, dairy fridge, produce stand, bread rack, chest freezer.
+  - Decor adds *cozy* points: happier shoppers who pay a little more.
+- **Expansions** (in Edit): the right side of the shop starts taped off. Buy the East corner and then the Back wall for more floor space.
+- **Licenses** (Wholesaler → Licenses): Snacks, Sweets, Drinks, Dairy, Produce, Bakery and Frozen unlock new products and fixtures as you level up.
+- **Level-ups** show a popup with everything you just unlocked.
+- **👥 Staff & jobs:** hire helpers who walk around and automate the shop. Train each one up to ★★★ to make them faster; wages are paid daily.
+  - 🧹 Janitor: cleans messes
+  - 📦 Porter: carries deliveries into the stockroom
+  - 🛍️ Bagger: bags at your till
+  - ☀️ Morning helper: lights and cat food
+  - 🧺 Stocker: refills shelves
+  - 📋 Buyer: re-orders stock
+  - 🧑‍💼 Cashier: runs a till alone
+- **Upgrades:**
+  - Express delivery
+  - Bigger stockroom
+  - Scanner gun (scan the whole belt at once)
+  - Smart POS (shows and counts change)
+  - Second till
+  - Hired cashier
+  - Stocker
+- **Missions:**
+  - A "Next goal" story chain of about 30 goals.
+  - Three daily goals.
+  - Daily star targets.
+  - 💌 mail requests from neighbours: set items aside, get paid at day end.
+  - 15 achievements.
+- **The shop cat:** you can pet it.
+- **Look and money:** chibi anime characters with cel shading, and Philippine pesos throughout. Customers pay with ₱20–₱1,000 notes, and you count change from ₱1,000 notes down to 25-sentimo coins. The balance numbers in `shared/data.js` are in units scaled by `PESO` (×50).
+
+## Controls
+
+| Action | Keyboard / mouse | Phone |
+| --- | --- | --- |
+| Move | click the floor (no keyboard movement) | tap the floor |
+| Interact | click the object, or the green 👆 pill when you're next to something | tap the object |
+| Till / Wholesaler / Missions / Notebook / Edit | T / B / M / N / G | bottom & side buttons |
+| Back / pause | Esc / P | Back, ⏸ |
+
+## Code layout
+
+```
+server.js            static file server + tiny WebSocket + co-op rooms (runs the sim at 20 Hz)
+shared/data.js       layout, products, fixtures, decor, upgrades & costs: tweak balance here
+shared/missions.js   next-goal chain, daily goals, achievements
+shared/sim.js        all game rules (customers, tills, stockroom, placement, days, missions)
+public/main.js       hosts (solo/online), views (world, shelf, till, edit), HUD & screens
+public/render3d.js   three.js renderer: shop, fixtures, till close-up (all models built in code)
+```
