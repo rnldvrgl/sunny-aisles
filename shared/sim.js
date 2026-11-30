@@ -35,7 +35,7 @@ export function createGame() {
   for (const p of PRODUCTS) prices[p.id] = p.price;
   for (const [k, c] of Object.entries(CATS)) licenses[k] = !c.license;
   const s = {
-    v: 4,
+    v: 5, shopName: 'Sunny Aisles',
     money: START_MONEY, rep: 4.0, day: 1, time: 0, phase: 'closed', level: 1, xp: 0, record: 0,
     prices, licenses, zone: 0, lights: false,
     up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])),
@@ -78,9 +78,17 @@ function newWorker(role) {
 }
 const workerSpeed = (lvl) => STAFF_SPEED[Math.min(lvl, MAX_STAFF_LVL) - 1];
 
-export function addPlayer(s, id, name, color) {
+// Only accept known-safe appearance fields from clients.
+export function cleanLook(L) {
+  if (!L || typeof L !== 'object') return null;
+  const hex = (v) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : undefined;
+  const int = (v, max) => Number.isInteger(v) && v >= 0 && v < max ? v : undefined;
+  return { skin: int(L.skin, 6), hair: int(L.hair, 6), hairColor: hex(L.hairColor), eye: hex(L.eye), apron: hex(L.apron), shirt: hex(L.shirt),
+    acc: ['none', 'clip', 'bow', 'cap', 'glasses'].includes(L.acc) ? L.acc : undefined };
+}
+export function addPlayer(s, id, name, color, look) {
   const n = Object.keys(s.players).length;
-  s.players[id] = { id, name: String(name || 'Shopkeeper').slice(0, 14), color, x: 6.5 + n, y: 5.5, fx: 0, fy: 1, ax: 0, ay: 1, emote: null, emoteT: 0 };
+  s.players[id] = { id, name: String(name || 'Shopkeeper').slice(0, 14), color, look: cleanLook(look), x: 6.5 + n, y: 5.5, fx: 0, fy: 1, ax: 0, ay: 1, emote: null, emoteT: 0 };
   return s.players[id];
 }
 export function removePlayer(s, id) {
@@ -255,6 +263,9 @@ export function command(s, pid, cmd) {
   const F = (id) => s.fixtures.find(f => f.id === Number(id));
   const T = (i) => s.tills[Number(i)];
   switch (cmd.c) {
+    case 'shopName':
+      if (typeof cmd.name === 'string' && cmd.name.trim()) s.shopName = cmd.name.trim().slice(0, 18);
+      break;
     case 'emote':
       if (EMOTES.includes(cmd.e)) { p.emote = cmd.e; p.emoteT = 2.5; }
       break;
@@ -276,6 +287,7 @@ export function command(s, pid, cmd) {
         s.streak = 0;
       }
       s.phase = 'open'; s.time = 0; s.spawnTimer = 1.5; s.life.opened++; s.combo = 0;
+      for (const o of [...s.fixtures, ...s.decor]) delete o.fresh;
       emit(s, { type: 'open', text: `Day ${s.day}: the shop is open!` });
       break;
     }
@@ -464,9 +476,10 @@ export function command(s, pid, cmd) {
       const ok = canPlace(s, kind, cmd.type, x, y);
       if (!ok.ok) return toast(s, pid, ok.why);
       if (!spend(s, pid, def.cost)) return;
-      if (kind === 'decor') s.decor.push({ id: s.nextId++, type: cmd.type, x, y });
-      else s.fixtures.push({ id: s.nextId++, type: cmd.type, x, y, rows: emptyRows(cmd.type) });
-      emit(s, { type: 'place', text: `${def.name} placed!` });
+      // 'fresh' items (placed since the shop last opened) can be returned for a full refund.
+      if (kind === 'decor') s.decor.push({ id: s.nextId++, type: cmd.type, x, y, fresh: true });
+      else s.fixtures.push({ id: s.nextId++, type: cmd.type, x, y, rows: emptyRows(cmd.type), fresh: true });
+      emit(s, { type: 'place', player: pid, kind, id: s.nextId - 1, text: `${def.name} placed!` });
       break;
     }
     case 'move': {
@@ -487,7 +500,7 @@ export function command(s, pid, cmd) {
         const d = s.decor.find(o => o.id === Number(cmd.id));
         if (!d) return;
         s.decor = s.decor.filter(o => o !== d);
-        s.money = round2(s.money + DECOR[d.type].cost * SELL_BACK);
+        s.money = round2(s.money + DECOR[d.type].cost * (d.fresh ? 1 : SELL_BACK));
       } else {
         const f = F(cmd.id);
         if (!f) return;
@@ -495,9 +508,9 @@ export function command(s, pid, cmd) {
         if (s.stock.length + s.pallet.length + need > storageCap(s)) return toast(s, pid, 'No room in the stockroom for the items on it');
         for (const r of f.rows) if (r.n) addStock(s, r.p, r.n);
         s.fixtures = s.fixtures.filter(o => o !== f);
-        s.money = round2(s.money + FIXTURES[f.type].cost * SELL_BACK);
+        s.money = round2(s.money + FIXTURES[f.type].cost * (f.fresh ? 1 : SELL_BACK));
       }
-      emit(s, { type: 'sell', player: pid, text: 'Sold for half price' });
+      emit(s, { type: 'sell', player: pid, text: 'Removed. The money is back in your till.' });
       break;
     }
     case 'expand': {

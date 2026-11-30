@@ -130,7 +130,8 @@ function handleClient(conn) {
       const used = Object.values(room.state.players).map(p => p.color);
       const color = PLAYER_COLORS.includes(msg.color) && !used.includes(msg.color)
         ? msg.color : PLAYER_COLORS.find(c => !used.includes(c));
-      const p = addPlayer(room.state, pid, msg.name, color);
+      const p = addPlayer(room.state, pid, msg.name, color, msg.look);
+      if (msg.t === 'create' && typeof msg.shop === 'string' && msg.shop.trim()) room.state.shopName = msg.shop.trim().slice(0, 18);
       room.clients.set(pid, conn);
       room.emptySince = 0;
       room.state.events.push({ type: 'toast', text: `${p.name} joined the shop 👋` });
