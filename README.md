@@ -45,7 +45,7 @@ A new game starts with the **character creator**: pick your shopkeeper (skin, ha
   - Decor adds *cozy* points: happier shoppers who pay a little more.
 - **Build mode:** tap a shelf or decoration in the catalog (tap it again to put it back), then click the floor. On a phone, the first tap previews the spot and ✓ places it. A tag on the ghost shows the price, or why a spot is blocked. Tap anything you own to **Move** or **Sell** it, with a confirmation first. Anything placed since the shop last opened can be **Undone** for a full refund; older items sell for half. Shortcuts: Esc cancels, M moves, Delete sells.
 - **Quality of life:** a stockroom counter under your money (tap to open), and double-tap the 🧺 to fill a whole row.
-- **Expansions** (in Build): the right side of the shop starts taped off. Buy the East corner and then the Back wall for more floor space.
+- **Expansions** (in Build): the shop starts small and grows sideways. Each expansion (East wing, Snack hall, Grand aisle) pushes the right wall out and adds new floor and shop windows. In Build mode, drag the floor to look along a wide shop.
 - **Licenses** (Wholesaler → Licenses): Snacks, Sweets, Drinks, Dairy, Produce, Bakery and Frozen unlock new products and fixtures as you level up.
 - **Level-ups** show a popup with everything you just unlocked.
 - **👥 Staff & jobs:** hire helpers who walk around and automate the shop. Train each one up to ★★★ to make them faster; wages are paid daily.

@@ -15,14 +15,16 @@ export const START_MONEY = k(220);
 
 // ---- Store layout -------------------------------------------------------------
 // Map space: x to the right, y towards the camera. Walls: y = 0 (back, with the door),
-// x = 0 (left) and x = W-1 (right). The front (y = H-1) is open towards the camera.
-export const W = 18;
+// x = 0 (left) and the right wall, which moves out each time the shop is extended
+// (see wallX). The front (y = H-1) is open towards the camera. W is the widest the shop gets.
+export const W = 30;
 export const H = 13;
 export const DOOR = [[8, 0], [9, 0]];          // customers come in and leave here
 export const PALLET = { x: 11, y: 1 };          // deliveries are dropped here
-export const STOCKROOM_DOOR = { x: 16, y: 6 };  // tile in front of the stockroom door (right wall)
-export const CAT_BED = { x: 16, y: 11 };
-export const CAT_BOWL = { x: 15, y: 11 };
+export const STOCKROOM_DOOR = { x: 1, y: 6 };   // tile in front of the stockroom door (left wall)
+export const CAT_BED = { x: 1, y: 10 };
+export const CAT_BOWL = { x: 2, y: 10 };
+export const CAT_BOWL_SPOT = { x: 2, y: 11 };     // where you stand to fill the bowl
 export const LIGHT_SWITCH = { x: 7, y: 1 };     // on the back wall, left of the door
 export const CAT_NAME = 'Mochi';
 export const CAT_FOOD_COST = k(1);
@@ -35,13 +37,15 @@ export const TILLS = [
 export const tillCounter = (t) => [[2, t.y], [2, t.y + 1]];
 export const tillCashier = (t) => ({ x: 1.5, y: t.y + 1 });
 
-// The shop starts small. Expansions open up more floor to build on (x ranges, inclusive).
-export const BUILD_START = 10;   // x < 10 is yours from day one
+// The shop starts small and grows sideways: each expansion pushes the right wall out
+// and adds a new stretch of floor and shop window (x ranges, inclusive).
 export const EXPANSIONS = [
-  { name: 'East corner', icon: '🏗️', x0: 10, x1: 13, cost: k(350), lvl: 3 },
-  { name: 'Back wall',   icon: '🏗️', x0: 14, x1: 16, cost: k(900), lvl: 6 },
+  { name: 'East wing',   icon: '🏗️', x0: 13, x1: 17, cost: k(350), lvl: 3 },
+  { name: 'Snack hall',  icon: '🏗️', x0: 18, x1: 22, cost: k(900), lvl: 6 },
+  { name: 'Grand aisle', icon: '🏗️', x0: 23, x1: 28, cost: k(1800), lvl: 9 },
 ];
-export const buildMaxX = (zone) => zone >= EXPANSIONS.length ? W - 2 : EXPANSIONS[zone].x0 - 1;
+export const wallX = (zone) => (zone >= EXPANSIONS.length ? W - 1 : EXPANSIONS[zone].x0);   // the right wall's tile
+export const buildMaxX = (zone) => wallX(zone) - 1;
 
 // Tiles where nothing can be built.
 export const RESERVED = new Set();
@@ -50,7 +54,8 @@ export const RESERVED = new Set();
   for (const [x, y] of DOOR) { r(x, y); r(x, y + 1); r(x, y + 2); }
   r(PALLET.x, PALLET.y); r(PALLET.x, PALLET.y + 1);
   r(STOCKROOM_DOOR.x, STOCKROOM_DOOR.y);
-  r(CAT_BED.x, CAT_BED.y); r(CAT_BOWL.x, CAT_BOWL.y);
+  r(CAT_BED.x, CAT_BED.y); r(CAT_BOWL.x, CAT_BOWL.y); r(CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y);
+  r(STOCKROOM_DOOR.x, STOCKROOM_DOOR.y - 1); r(STOCKROOM_DOOR.x, STOCKROOM_DOOR.y + 1);
   r(LIGHT_SWITCH.x, LIGHT_SWITCH.y);
   for (const t of TILLS) {
     for (const [x, y] of tillCounter(t)) r(x, y);
@@ -167,7 +172,7 @@ export const STAFF = {
   bagger:  { name: 'Till helper', icon: '🛍️', color: '#ff8fab', desc: 'Scans items with you at the till, heaviest first', cost: 280, wage: 10, lvl: 4, train: [240, 520], home: [1, 3] },
   opener:  { name: 'Morning helper', icon: '☀️', color: '#ffd166', desc: `Turns on the lights and feeds ${'Mochi'} every morning`, cost: 300, wage: 8, lvl: 5, train: [250, 550], home: [6, 2] },
   stocker: { name: 'Stocker', icon: '🧺', color: '#95d5b2', desc: 'Refills shelves from the stockroom', cost: 450, wage: 15, lvl: 6, train: [350, 700], home: [6, 6] },
-  buyer:   { name: 'Buyer', icon: '📋', color: '#b39cd0', desc: 'Re-orders stock before it runs out (always keeps ₱3,000 in the till)', cost: 500, wage: 18, lvl: 7, train: [400, 800], home: [15, 8] },
+  buyer:   { name: 'Buyer', icon: '📋', color: '#b39cd0', desc: 'Re-orders stock before it runs out (always keeps ₱3,000 in the till)', cost: 500, wage: 18, lvl: 7, train: [400, 800], home: [10, 7] },
   cashier: { name: 'Cashier', icon: '🧑‍💼', color: '#5fb3e6', desc: 'Runs a till on their own (one per till)', cost: 500, wage: 20, lvl: 7, train: [400, 800] },
 };
 for (const st of Object.values(STAFF)) { st.cost = k(st.cost); st.wage = k(st.wage); st.train = st.train.map(k); }

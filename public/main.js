@@ -5,7 +5,8 @@ import {
 } from './shared/sim.js';
 import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from './shared/missions.js';
 import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS } from './render3d.js';
-import { icon, pimg, iconize, iconDefs } from './art.js';
+import { icon, pimg, iconize, iconDefs, setProductEmoji } from './art.js';
+setProductEmoji(D.PRODUCTS);
 import { audio, setAmbience } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
@@ -97,6 +98,8 @@ function myView() {
 // Drawn icons for every [data-icon] in the page.
 document.body.insertAdjacentHTML('afterbegin', iconDefs());
 document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
+// static text in the page: emoji become drawn icons too
+document.querySelectorAll('h2, h3, button, .hint, label, p, b, span').forEach(el => { if (!el.children.length && /\p{Extended_Pictographic}/u.test(el.textContent)) el.innerHTML = iconize(el.innerHTML); });
 
 const SHIRTS = ['#fff7ee', '#ffd9e2', '#d9f0ff', '#e5f6d9', '#fff1b8', '#e8ddff'];
 const HAIRS = ['Bob', 'Twin tails', 'Bun', 'Ponytail', 'Spiky', 'Long', 'Short', 'Messy'];
@@ -374,7 +377,7 @@ function cleanAll(id) {
 function doChecklist(k) {
   const s = S();
   if (k === 'lights') walkThen(around(D.LIGHT_SWITCH.x, D.LIGHT_SWITCH.y, 1), () => { if (!S().lights) host.send({ c: 'lights' }); });
-  else if (k === 'cat') walkThen(around(D.CAT_BOWL.x, D.CAT_BOWL.y), () => host.send({ c: 'feed' }));
+  else if (k === 'cat') walkThen(around(D.CAT_BOWL_SPOT.x, D.CAT_BOWL_SPOT.y, 0), () => host.send({ c: 'feed' }));
   else if (k === 'clean') { const m = s.mess[0]; if (m) walkThen(around(m.x, m.y), () => cleanAll(m.id)); }
   else if (k === 'stock') {
     const f = s.fixtures.find(f => f.rows.some(r => r.p && r.n === 0)) || s.fixtures.find(f => f.rows.some(r => !r.p)) || s.fixtures[0];
@@ -402,7 +405,7 @@ function nearestInteract(s, me) {
   const pl = D.PALLET;
   if (s.pallet.length) { const d = Math.hypot(me.x - pl.x - 0.5, me.y - pl.y - 0.5); if (d < 1.8) consider(d, { label: `Bring ${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} into the stockroom`, act: unload, x: pl.x + 0.5, y: pl.y + 0.5, h: 1.9 }); }
   const sd = D.STOCKROOM_DOOR;
-  { const d = Math.hypot(me.x - sd.x - 0.8, me.y - sd.y - 0.5); if (d < 1.4) consider(d, { label: 'Look in the stockroom', act: () => openModal('stockroom'), x: D.W - 1.1, y: sd.y + 0.5, h: 2.6 }); }
+  { const d = Math.hypot(me.x - sd.x - 0.3, me.y - sd.y - 0.5); if (d < 1.4) consider(d, { label: 'Look in the stockroom', act: () => openModal('stockroom'), x: 1.1, y: sd.y + 0.5, h: 2.6 }); }
   { const d = Math.hypot(me.x - s.cat.x, me.y - s.cat.y); if (d < 1.4) consider(d - 0.2, { label: `Pet ${D.CAT_NAME}`, act: () => host.send({ c: 'pet' }), x: s.cat.x, y: s.cat.y, h: 0.9 }); }
   const B = D.CAT_BOWL;
   if (!s.cat.fed) { const d = Math.hypot(me.x - B.x - 0.5, me.y - B.y - 0.5); if (d < 1.5) consider(d - 0.3, { label: `Feed ${D.CAT_NAME} (${money(D.CAT_FOOD_COST)})`, act: () => host.send({ c: 'feed' }), x: B.x + 0.5, y: B.y + 0.5, h: 0.8 }); }
@@ -424,7 +427,7 @@ function tapWorld(cx, cy) {
   else if (hit.kind === 'pallet') { if (s.pallet.length) walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); else toast('Nothing at the door. Order from the wholesaler!'); }
   else if (hit.kind === 'stockroom') walkThen(around(D.STOCKROOM_DOOR.x, D.STOCKROOM_DOOR.y, 0), () => openModal('stockroom'));
   else if (hit.kind === 'cat') walkThen(around(Math.floor(s.cat.x), Math.floor(s.cat.y)), () => host.send({ c: s.cat.fed ? 'pet' : 'feed' }));
-  else if (hit.kind === 'bowl') walkThen(around(D.CAT_BOWL.x, D.CAT_BOWL.y), () => host.send({ c: 'feed' }));
+  else if (hit.kind === 'bowl') walkThen(around(D.CAT_BOWL_SPOT.x, D.CAT_BOWL_SPOT.y, 0), () => host.send({ c: 'feed' }));
   else if (hit.kind === 'switch') walkThen(around(D.LIGHT_SWITCH.x, D.LIGHT_SWITCH.y, 1), () => host.send({ c: 'lights' }));
   else if (hit.kind === 'mess') {
     const m = s.mess.find(m => m.id === hit.id);
@@ -523,7 +526,13 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointerup', () => { if (view === 'shelf') stopHold(); });
 canvas.addEventListener('pointerleave', () => { if (view === 'shelf') stopHold(); });
-canvas.addEventListener('pointermove', (e) => { if (view === 'edit' && (edit.armed || edit.moving)) updateGhost(e.clientX, e.clientY); });
+canvas.addEventListener('pointermove', (e) => {
+  if (view === 'edit' && (edit.armed || edit.moving)) updateGhost(e.clientX, e.clientY);
+  else if (view === 'edit' && down && e.buttons) {
+    const dx = e.clientX - (down.px ?? down.x); down.px = e.clientX;
+    world.panEdit(-dx);
+  }
+});
 canvas.addEventListener('pointerup', (e) => {
   if (!host || !down) return;
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12;
@@ -651,8 +660,8 @@ function renderWhole() {
   const used = boxesUsed(s), cap = storageCap(s);
   $('#wh-store').textContent = `Stockroom ${used}/${cap} boxes`;
   const cats = Object.keys(D.CATS).filter(k => s.licenses[k]);
-  $('#wh-tabs').innerHTML = [['missing', `Missing (${Object.keys(miss).length})`], ['all', 'All'], ...cats.map(k => [k, D.CATS[k].name])]
-    .map(([k, n]) => `<button class="tab ${!whLic && whTab === k ? 'active' : ''}" data-wt="${k}">${n}</button>`).join('');
+  $('#wh-tabs').innerHTML = iconize([['missing', `Missing (${Object.keys(miss).length})`], ['all', 'All'], ...cats.map(k => [k, D.CATS[k].name])]
+    .map(([k, n]) => `<button class="tab ${!whLic && whTab === k ? 'active' : ''}" data-wt="${k}">${n}</button>`).join(''));
   $('#wh-foot').classList.toggle('hidden', whLic);
   let html = '';
   if (whLic) {
@@ -692,7 +701,7 @@ function renderWhole() {
     const next = D.PRODUCTS.filter(p => s.licenses[p.cat] && p.lvl > s.level).sort((a, b) => a.lvl - b.lvl)[0];
     if (next && (whTab === 'all' || whTab === next.cat)) html += `<p class="hint">More products at level ${next.lvl}: ${next.icon} ${next.name}…</p>`;
   }
-  $('#wh-body').innerHTML = html;
+  $('#wh-body').innerHTML = iconize(html);
   const total = round2(Object.entries(cart).reduce((a, [id, q]) => a + P(id).box * q, 0));
   const boxes = Object.values(cart).reduce((a, q) => a + q, 0);
   $('#wh-total').textContent = `Total ${money(total)}${boxes ? ` · ${boxes} box${boxes > 1 ? 'es' : ''}` : ''}`;
@@ -740,7 +749,7 @@ function renderMissions() {
     }
     html += `</div><p class="hint">${Object.keys(s.ach).length}/${ACHIEVEMENTS.length} · each pays ${D.peso(25 * D.PESO, false)}</p>`;
   }
-  $('#missions-body').innerHTML = html;
+  $('#missions-body').innerHTML = iconize(html);
 }
 const fmtGoal = (m, v) => m.fmt === 'money' ? `${money(v)} / ${money(m.n)}` : `${v}/${m.n}`;
 
@@ -769,7 +778,7 @@ function renderMail() {
            <button class="pill-btn green small" data-a="aside" data-id="${m.id}" ${have >= m.n ? '' : 'disabled'}>Set aside (${have}/${m.n})</button></span>`}</div></div>`;
   }
   html += '<p class="hint">Set-aside items come from the stockroom. Requests are paid when you end the day.</p>';
-  $('#mail-body').innerHTML = html;
+  $('#mail-body').innerHTML = iconize(html);
 }
 
 // ---------------------------------------------------------------- staff
@@ -820,7 +829,7 @@ function renderStaff() {
     html += card('cashier', D.STAFF.cashier, t.staff, s.cashierLvl, t.op ? '🙋 You are on this till' : '🧾 Serving customers', `data-i="${i}"`, `Cashier · till ${i + 1}`);
   });
   html += '</div>';
-  $('#staff-body').innerHTML = html;
+  $('#staff-body').innerHTML = iconize(html);
 }
 
 // ---------------------------------------------------------------- notebook
@@ -886,7 +895,7 @@ function renderNotebook() {
     }
     html += '</div><p class="hint">Regulars wear name tags. Make them happy at the till to earn hearts. Every new heart comes with a gift!</p>';
   } else html = HELP;
-  $('#notebook-body').innerHTML = html;
+  $('#notebook-body').innerHTML = iconize(html);
 }
 
 // ---------------------------------------------------------------- stockroom
@@ -912,7 +921,7 @@ function renderStockroom() {
   }
   if (!s.stock.length) html += '<p class="hint">Empty! Order boxes from the wholesaler.</p>';
   html += '</div><div style="text-align:center;margin-top:12px"><button class="pill-btn yellow" data-a="whole">🚚 Open the wholesaler</button></div>';
-  $('#stockroom-body').innerHTML = html;
+  $('#stockroom-body').innerHTML = iconize(html);
 }
 
 // ---------------------------------------------------------------- shelf view
@@ -1035,7 +1044,7 @@ function renderShelf(dt) {
           ${fit.length ? '' : '<p class="hint">Nothing in the stockroom fits here.</p>'}
           <div class="row3"><button class="btn" data-a="whole">🚚 Wholesaler</button><button class="btn" data-a="close">Close</button></div>`;
       }
-      $('#sh-pop').innerHTML = html;
+      $('#sh-pop').innerHTML = iconize(html);
     }
   }
 }
@@ -1132,20 +1141,20 @@ function renderEdit() {
     editSig = sig;
     const kind = edit.tab;
     const defs = kind === 'decor' ? D.DECOR : D.FIXTURES;
-    $('#catalog').innerHTML = Object.entries(defs).map(([type, d]) => {
+    $('#catalog').innerHTML = iconize(Object.entries(defs).map(([type, d]) => {
       const lock = catalogLock(s, kind, type);
-      const icon = kind === 'decor' ? d.icon : D.CATS[d.cats[0]].icon;
+      const icon = kind === 'decor' ? d.icon : ['wood', 'wide'].includes(type) ? '🗄️' : D.CATS[d.cats[0]].icon;
       const armed = edit.armed && edit.armed.type === type;
       return `<div class="cat-item ${lock ? 'locked' : ''} ${armed ? 'armed' : ''}" data-kind="${kind}" data-type="${type}">
         ${lock ? `<div class="lock">${lock}</div>` : ''}<div class="i">${icon}</div><b>${d.name}</b>
         <div class="c ${s.money < d.cost ? 'poor' : ''}">${money(d.cost)}</div><div class="z">${kind === 'decor' ? `+${d.cozy} cozy` : `${d.rows} rows · ${d.w} wide`}</div></div>`;
-    }).join('');
+    }).join(''));
     // upgrades, tills, staff
     const btn = (label, sub, a, attrs, ok, color) => `<button class="pill-btn ${ok ? color : 'grey'}" data-a="${a}" ${attrs}>${label}<small>${sub}</small></button>`;
     let side = '';
     const ex = D.EXPANSIONS[s.zone];
     if (ex) side += s.level < ex.lvl ? btn(`${ex.icon} Expand: ${ex.name}`, `Level ${ex.lvl}`, 'none', '', false, 'yellow')
-      : btn(`${ex.icon} Expand: ${ex.name}`, `${money(ex.cost)} · more floor space`, 'expand', '', s.money >= ex.cost, 'yellow');
+      : btn(`${ex.icon} Expand: ${ex.name}`, `${money(ex.cost)} · +${ex.x1 - ex.x0 + 1} tiles wider`, 'expand', '', s.money >= ex.cost, 'yellow');
     for (const [k, u] of Object.entries(D.UPGRADES)) {
       const tier = s.up[k];
       if (tier >= u.costs.length) { side += btn(`${u.icon} ${u.name}`, `MAX · ${u.fmt(u.levels[tier])}`, 'none', '', false, 'blue'); continue; }
@@ -1157,7 +1166,7 @@ function renderEdit() {
       if (!t.open) side += s.level < D.TILLS[i].lvl ? btn(`🧾 Till ${i + 1}`, `Level ${D.TILLS[i].lvl}`, 'none', '', false, 'red') : btn(`🧾 Till ${i + 1}`, money(D.TILLS[i].cost), 'till', `data-i="${i}"`, s.money >= D.TILLS[i].cost, 'red');
     });
     side += btn('👥 Staff & jobs', 'Hire helpers to automate the shop', 'staff', '', true, 'green');
-    $('#edit-side').innerHTML = side;
+    $('#edit-side').innerHTML = iconize(side);
     renderEditBar(s);
     $('#edit-top').textContent = edit.moving ? 'Tap a new spot · green fits, red is blocked'
       : edit.armed ? (edit.touch ? 'Tap the floor to preview, then tap ✓ Place' : 'Click the floor to place it · green fits, red is blocked')
@@ -1201,7 +1210,7 @@ function renderEditBar(s) {
     }
   }
   bar.classList.toggle('hidden', !html);
-  if (html && bar.dataset.html !== html) { bar.dataset.html = html; bar.innerHTML = html; }
+  if (html && bar.dataset.html !== html) { bar.dataset.html = html; bar.innerHTML = iconize(html); }
 }
 function cancelEdit() { Object.assign(edit, { armed: null, ghost: null, sel: null, moving: false, confirmSell: false }); editSig = ''; }
 $('#edit-side').addEventListener('click', (e) => {
@@ -1313,7 +1322,7 @@ function showLevelUps() {
   if (!levelUpQueue.length || anyModal() || view !== 'world') return;
   const ev = levelUpQueue.shift();
   $('#lu-level').textContent = ev.level;
-  $('#lu-list').innerHTML = (ev.unlocks.length ? ev.unlocks : ['⭐ Bigger daily goals and rewards']).map((u, i) => `<div style="animation-delay:${i * 0.08}s">${u}</div>`).join('');
+  $('#lu-list').innerHTML = iconize((ev.unlocks.length ? ev.unlocks : ['⭐ Bigger daily goals and rewards']).map((u, i) => `<div style="animation-delay:${i * 0.08}s">${u}</div>`).join(''));
   $('#levelup').classList.remove('hidden');
   SFX.levelUp();
 }
@@ -1464,7 +1473,7 @@ function renderReceipt(s) {
   const lowRows = s.fixtures.flatMap(f => f.rows).filter(r => r.p && r.n < D.FIXTURES.wood.cap * 0.3).length;
   if (lowRows) tm.push(['🧺', `${lowRows} shelf row${lowRows > 1 ? 's' : ''} running low`]);
   if (next) tm.push([next.icon, next.text]);
-  $('#sum-tomorrow').innerHTML = tm.slice(0, 4).map(([i, t]) => `<div class="n-row"><span class="n-ico">${i}</span><span>${t}</span></div>`).join('');
+  $('#sum-tomorrow').innerHTML = iconize(tm.slice(0, 4).map(([i, t]) => `<div class="n-row"><span class="n-ico">${i}</span><span>${t}</span></div>`).join(''));
   $('#sum-level').textContent = s.level;
   const lo = D.xpFor(s.level), hi = D.xpFor(s.level + 1);
   $('#sum-xp').style.width = Math.round(((s.xp - lo) / (hi - lo)) * 100) + '%';

@@ -415,7 +415,7 @@ export class World {
     this.sun.target.position.set(W / 2, 0, H / 2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(this.sun.shadow.camera, { left: -13, right: 13, top: 11, bottom: -11, near: 1, far: 50 });
+    Object.assign(this.sun.shadow.camera, { left: -17, right: 17, top: 11, bottom: -11, near: 1, far: 50 });
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.02;
     this.scene.add(this.sun, this.sun.target);
@@ -432,6 +432,17 @@ export class World {
   // ---------------- static scene
   buildStatic() {
     const S = this.scene;
+    // Stretch i of the shop: floor tiles FB[i]..FB[i+1], back wall EB[i]..EB[i+1].
+    const FB = [1, ...D.EXPANSIONS.map(e => e.x0), W - 1];
+    const EB = FB.map((x, i) => (i === 0 ? 0.75 : x + 0.25));
+    this.segs = FB.slice(0, -1).map(() => { const g = new THREE.Group(); S.add(g); return g; });
+    const segPlane = (tex, i, y, opts = {}) => {
+      const w = FB[i + 1] - FB[i], t = tex.clone();
+      t.repeat.set(w / (W - 2), 1); t.offset.set((FB[i] - 1) / (W - 2), 0); t.needsUpdate = true;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, H - 2), opts.basic ? new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }) : new THREE.MeshLambertMaterial({ map: t }));
+      m.rotation.x = -Math.PI / 2; m.position.set(FB[i] + w / 2, y, H / 2); m.receiveShadow = !opts.basic;
+      return m;
+    };
     // Floor: supermarket vinyl tiles with checkout lane markings
     const PX = 64;
     const floorTex = canvasTex('floor', (W - 2) * PX, (H - 2) * PX, (g) => {
@@ -461,10 +472,7 @@ export class World {
       g.fillStyle = '#fff3e0'; g.font = '700 18px Fredoka, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText('WELCOME', (8 - 1) * PX + PX, 4 + (PX - 8) / 2);
     });
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W - 2, H - 2), new THREE.MeshLambertMaterial({ map: floorTex }));
-    floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, 0, H / 2); floor.receiveShadow = true;
-    S.add(floor);
-    this.floor = floor;
+    this.segs.forEach((G, i) => G.add(segPlane(floorTex, i, 0)));
 
     // ---- Outside: sidewalk, street, the neighbourhood across the road
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), mat('#cfe3bf'));
@@ -560,29 +568,33 @@ export class World {
       g.fillStyle = gr; g.beginPath(); g.moveTo(16, 0); g.lineTo(112, 0); g.lineTo(80, h); g.lineTo(-16, h); g.closePath(); g.fill();
     });
     this.rainGlass = []; this.beams = [];
-    const glass = (x0, x1) => {
+    const glass = (x0, x1, G = S) => {
       const w = x1 - x0, cx = (x0 + x1) / 2;
       const rt = rainGlassTex.clone(); rt.wrapS = rt.wrapT = THREE.RepeatWrapping; rt.repeat.set(w / 1.4, 1); rt.needsUpdate = true;
       const rg = new THREE.Mesh(new THREE.PlaneGeometry(w, 2.4), new THREE.MeshBasicMaterial({ map: rt, transparent: true, depthWrite: false, opacity: 0.9 }));
-      rg.position.set(cx, 1.27, 0.84); rg.visible = false; S.add(rg); this.rainGlass.push(rg);
+      rg.position.set(cx, 1.27, 0.84); rg.visible = false; G.add(rg); this.rainGlass.push(rg);
       for (let x = x0 + 0.5; x < x1 - 0.4; x += 1.7) {
         const b = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.6), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, opacity: 0.45 }));
-        b.rotation.x = -Math.PI / 2; b.position.set(x + 0.6, 0.015, 2.2); b.visible = false; S.add(b); this.beams.push(b);
+        b.rotation.x = -Math.PI / 2; b.position.set(x + 0.6, 0.015, 2.2); b.visible = false; G.add(b); this.beams.push(b);
       }
       const g = box(w, 2.42, 0.03, '#d6f1ff', cx, 1.27, 0.86, { transparent: true, opacity: 0.14, depthWrite: false });
-      g.castShadow = false; S.add(g);
-      for (let x = x0; x <= x1 + 0.01; x += w / Math.max(1, Math.round(w / 1.8))) S.add(box(0.07, 2.44, 0.1, frameC, x, 1.26, 0.86));
-      S.add(box(w, 0.06, 0.14, frameC, cx, 0.03, 0.86));                  // thin sill at the floor
+      g.castShadow = false; G.add(g);
+      for (let x = x0; x <= x1 + 0.01; x += w / Math.max(1, Math.round(w / 1.8))) G.add(box(0.07, 2.44, 0.1, frameC, x, 1.26, 0.86));
+      G.add(box(w, 0.06, 0.14, frameC, cx, 0.03, 0.86));                  // thin sill at the floor
       // a soft highlight streak so the glass reads as glass
       for (const [ox, sw] of [[0.25, 0.12], [0.45, 0.05]]) for (let x = x0 + 0.4; x < x1 - 0.5; x += 1.8) {
         const st = box(sw, 1.6, 0.005, '#ffffff', x + ox, 1.35, 0.84, { transparent: true, opacity: 0.22, depthWrite: false });
-        st.rotation.z = 0.35; st.castShadow = false; S.add(st);
+        st.rotation.z = 0.35; st.castShadow = false; G.add(st);
       }
     };
-    glass(0.75, 7.95); glass(10.05, W - 0.75);
+    glass(0.75, 7.95, this.segs[0]); glass(10.05, EB[1], this.segs[0]);
+    for (let i = 1; i < this.segs.length; i++) glass(EB[i], EB[i + 1], this.segs[i]);
     S.add(box(0.36, 0.56, 0.06, fasciaC, D.LIGHT_SWITCH.x + 0.5, 1.25, 0.95));   // small panel holding the light switch
-    S.add(box(W - 1.4, WALL_H - 2.5, 0.3, fasciaC, W / 2, 2.5 + (WALL_H - 2.5) / 2, 0.85)); // fascia band
-    S.add(box(W - 1.4, 0.08, 0.36, frameC, W / 2, 2.5, 0.85));
+    this.segs.forEach((G, i) => {
+      const w = EB[i + 1] - EB[i], cx = (EB[i] + EB[i + 1]) / 2;
+      G.add(box(w, WALL_H - 2.5, 0.3, fasciaC, cx, 2.5 + (WALL_H - 2.5) / 2, 0.85)); // fascia band
+      G.add(box(w, 0.08, 0.36, frameC, cx, 2.5, 0.85));
+    });
     // door frame + glass doors
     S.add(box(0.1, 2.5, 0.34, trimC, 8.0, 1.25, 0.85), box(0.1, 2.5, 0.34, trimC, 10.0, 1.25, 0.85), box(2.1, 0.12, 0.34, trimC, 9, 2.44, 0.85));
     // automatic sliding doors: clear glass with thin frames and a handle bar
@@ -598,11 +610,12 @@ export class World {
     // striped awning outside
     const awTex = canvasTex('awning-front', 256, 64, (g) => { for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#fffaf0' : '#e8775a'; g.fillRect(i * 32, 0, 32, 64); } });
     const at = awTex.clone(); at.wrapS = THREE.RepeatWrapping; at.repeat.set(5, 1); at.needsUpdate = true;
-    for (const [x0, x1] of [[0.7, 7.95], [10.05, W - 0.7]]) {
+    const awnings = [[0, 0.7, 7.95], [0, 10.05, EB[1]], ...this.segs.slice(1).map((_, k) => [k + 1, EB[k + 1], EB[k + 2]])];
+    for (const [i, x0, x1] of awnings) {
       const aw = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.05, 1.2), new THREE.MeshLambertMaterial({ map: at }));
-      aw.position.set((x0 + x1) / 2, 2.32, 0.15); aw.rotation.x = -0.42; aw.castShadow = true; S.add(aw);
+      aw.position.set((x0 + x1) / 2, 2.32, 0.15); aw.rotation.x = -0.42; aw.castShadow = true; this.segs[i].add(aw);
       const val = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.18, 0.03), new THREE.MeshLambertMaterial({ map: at }));
-      val.position.set((x0 + x1) / 2, 2.0, -0.4); S.add(val);
+      val.position.set((x0 + x1) / 2, 2.0, -0.4); this.segs[i].add(val);
     }
     // big shop sign on the outside fascia, a small one inside
     this.signTex = (name) => canvasTex('shopsign:' + name, 1024, 200, (g, w, h) => {
@@ -626,11 +639,11 @@ export class World {
       m.position.set(x, 1.75, 0.9); m.rotation.y = Math.PI; S.add(m);         // readable from the street
       const m2 = m.clone(); m2.rotation.y = 0; m2.position.z = 0.82; S.add(m2);
     };
-    poster('SALE', 'this week', '#e8775a', 2.2); poster('FRESH', 'every day', '#5fae8e', 15.8);
+    poster('SALE', 'this week', '#e8775a', 2.2); poster('FRESH', 'every day', '#5fae8e', 12.2);
     // bunting along the inside of the fascia
     // flat, hand-drawn paper flags on a string (banderitas), swagging between pins
     const flagC = ['#ff8fab', '#ffd166', '#7ec4cf', '#95d5b2', '#b39cd0', '#ff9f6b'];
-    const swags = 4, bw = W - 2, PXW = 2048, PXH = 160;
+    const swags = 4, bw = 16, PXW = 2048, PXH = 160;   // one drawing = 16 tiles of bunting, repeated
     const bunting = canvasTex('bunting', PXW, PXH, (g) => {
       const sag = (x) => 26 + Math.sin((x / PXW) * Math.PI * swags) ** 2 * 34;
       g.lineJoin = 'round'; g.lineCap = 'round';
@@ -645,10 +658,13 @@ export class World {
       for (let x = 0; x <= PXW; x += 8) (x ? g.lineTo(x, sag(x)) : g.moveTo(x, sag(x)));
       g.stroke();
     });
-    for (const [z, ry] of [[1.08, 0], [0.62, Math.PI]]) {
-      const b = new THREE.Mesh(new THREE.PlaneGeometry(bw, bw * PXH / PXW), new THREE.MeshBasicMaterial({ map: bunting, transparent: true, alphaTest: 0.1, side: THREE.DoubleSide }));
-      b.position.set(W / 2, 2.92, z); b.rotation.y = ry; S.add(b);
-    }
+    this.segs.forEach((G, i) => {
+      const w = EB[i + 1] - EB[i], t = bunting.clone(); t.wrapS = THREE.RepeatWrapping; t.repeat.set(w / bw, 1); t.offset.set((EB[i] - 0.75) / bw, 0); t.needsUpdate = true;
+      for (const [z, ry] of [[1.08, 0], [0.62, Math.PI]]) {
+        const b = new THREE.Mesh(new THREE.PlaneGeometry(w, bw * PXH / PXW), new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.1, side: THREE.DoubleSide }));
+        b.position.set((EB[i] + EB[i + 1]) / 2, 2.92, z); b.rotation.y = ry; G.add(b);
+      }
+    });
     // basket stack by the door
     const baskets = new THREE.Group();
     for (let i = 0; i < 5; i++) { const b = box(0.42, 0.12, 0.3, '#e86c6c', 0, 0.08 + i * 0.09, 0); baskets.add(b); }
@@ -658,14 +674,18 @@ export class World {
     // ---- Side walls: tiled lower half, cream upper, checkout sign over the tills
     const wallC = '#fbe9d0', wainC = '#9fd3bd';
     const tiles = canvasTex('walltiles', 128, 128, (g) => { g.fillStyle = wainC; g.fillRect(0, 0, 128, 128); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 4; for (let i = 0; i <= 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(128, i); g.stroke(); } });
+    this.rightWall = new THREE.Group(); S.add(this.rightWall);
     for (const side of [0, 1]) {
-      const x = side ? W - 0.85 : 0.85, fx = side ? W - 1.02 : 1.02;
-      S.add(box(0.3, WALL_H, H - 1.3, wallC, x, WALL_H / 2, H / 2 + 0.35));
+      const G = side ? this.rightWall : S;
+      const x = side ? 0.15 : 0.85, fx = side ? -0.02 : 1.02;
+      G.add(box(0.3, WALL_H, H - 1.3, wallC, x, WALL_H / 2, H / 2 + 0.35));
       const tt = tiles.clone(); tt.wrapS = tt.wrapT = THREE.RepeatWrapping; tt.repeat.set(H - 2, 1.2); tt.needsUpdate = true;
       const wain = new THREE.Mesh(new THREE.PlaneGeometry(H - 2, 1.2), new THREE.MeshLambertMaterial({ map: tt }));
-      wain.position.set(fx, 0.6, H / 2); wain.rotation.y = side ? -Math.PI / 2 : Math.PI / 2; S.add(wain);
-      S.add(box(0.06, 0.07, H - 2, '#e8775a', fx, 1.22, H / 2));
+      wain.position.set(fx, 0.6, H / 2); wain.rotation.y = side ? -Math.PI / 2 : Math.PI / 2; G.add(wain);
+      G.add(box(0.06, 0.07, H - 2, '#e8775a', fx, 1.22, H / 2));
     }
+    // a "this wall can move" sign while there is room to grow
+    this.expandSign = sprite(null, 0.34); this.expandSign.position.set(-0.25, 1.9, H / 2); this.rightWall.add(this.expandSign);
     const checkoutTex = canvasTex('checkout', 384, 112, (g, w, h) => {
       g.fillStyle = '#e8775a'; g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 26); g.fill();
       g.fillStyle = '#fffaf0'; g.beginPath(); g.roundRect(14, 14, w - 28, h - 28, 18); g.fill();
@@ -674,7 +694,7 @@ export class World {
     const co = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.38), new THREE.MeshBasicMaterial({ map: checkoutTex, transparent: true }));
     co.position.set(2.6, 2.55, 2.4); S.add(co);
     // front ledge (diorama edge)
-    S.add(box(W - 1.4, 0.16, 0.2, '#e2b78e', W / 2, 0.08, H - 0.9));
+    this.segs.forEach((G, i) => G.add(box(FB[i + 1] - FB[i] + (i ? 0 : 0.3), 0.16, 0.2, '#e2b78e', (FB[i] + FB[i + 1]) / 2 - (i ? 0 : 0.15), 0.08, H - 0.9)));
 
     // Stockroom door on the right wall
     const sd = D.STOCKROOM_DOOR;
@@ -682,11 +702,11 @@ export class World {
     door.add(box(0.06, 2.2, 1.2, trimC, 0, 1.1, 0));
     door.add(box(0.06, 2.0, 1.0, '#c58f5a', -0.03, 1.0, 0));
     door.add(box(0.05, 0.22, 0.05, '#ffd166', -0.08, 1.0, 0.35));
-    door.position.set(W - 1.04, 0, sd.y + 0.5);
+    door.position.set(1.04, 0, sd.y + 0.5); door.rotation.y = Math.PI;
     door.userData.pick = { kind: 'stockroom' };
     S.add(door); this.pickables.push(door);
-    const ssign = sprite(label('📦 Stockroom'), 0.28); ssign.position.set(W - 1.2, 2.45, sd.y + 0.5); S.add(ssign);
-    this.stockLabel = sprite(null, 0.24); this.stockLabel.position.set(W - 1.3, 2.15, sd.y + 0.5); S.add(this.stockLabel);
+    const ssign = sprite(label('📦 Stockroom'), 0.28); ssign.position.set(1.25, 2.45, sd.y + 0.5); S.add(ssign);
+    this.stockLabel = sprite(null, 0.24); this.stockLabel.position.set(1.3, 2.15, sd.y + 0.5); S.add(this.stockLabel);
 
     // Pallet for deliveries
     const P = D.PALLET;
@@ -732,15 +752,7 @@ export class World {
     // Messes and locked expansion zones
     this.messes = new Map();
     const tape = canvasTex('tape', 64, 64, (g) => { g.fillStyle = 'rgba(70,55,45,.28)'; g.fillRect(0, 0, 64, 64); g.strokeStyle = 'rgba(255,209,102,.55)'; g.lineWidth = 8; for (let i = -64; i < 128; i += 32) { g.beginPath(); g.moveTo(i, 64); g.lineTo(i + 64, 0); g.stroke(); } });
-    this.zones = D.EXPANSIONS.map((e) => {
-      const t = tape.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(e.x1 - e.x0 + 1, H - 3); t.needsUpdate = true;
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(e.x1 - e.x0 + 1, H - 3), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
-      m.rotation.x = -Math.PI / 2; m.position.set((e.x0 + e.x1 + 1) / 2, 0.025, 1 + (H - 3) / 2);
-      const lab = sprite(label(`🏗️ ${e.name} · expand in Edit`, '#7a4a10', '#ffe27a'), 0.3);
-      lab.position.set((e.x0 + e.x1 + 1) / 2, 0.5, H / 2 + 1);
-      S.add(m, lab);
-      return { m, lab };
-    });
+    void tape;
 
     // Cat bed
     const bed = new THREE.Group();
@@ -766,9 +778,8 @@ export class World {
         g.strokeStyle = 'rgba(80,60,40,.28)'; g.lineWidth = 1.5; g.strokeRect((x - 1) * 32 + 1, (y - 1) * 32 + 1, 30, 30);
       }
     });
-    this.editGrid = new THREE.Mesh(new THREE.PlaneGeometry(W - 2, H - 2), new THREE.MeshBasicMaterial({ map: gridTex, transparent: true, depthWrite: false }));
-    this.editGrid.rotation.x = -Math.PI / 2; this.editGrid.position.set(W / 2, 0.02, H / 2); this.editGrid.visible = false;
-    S.add(this.editGrid);
+    this.editGrid = new THREE.Group(); this.editGrid.visible = false; S.add(this.editGrid);
+    this.editGridParts = this.segs.map((_, i) => { const m = segPlane(gridTex, i, 0.02, { basic: true }); this.editGrid.add(m); return m; });
     this.ghost = null; this.ghostKey = '';
     this.selBox = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.5, depthWrite: false }));
     this.selBox.rotation.x = -Math.PI / 2; this.selBox.visible = false; S.add(this.selBox);
@@ -836,9 +847,9 @@ export class World {
   // Sim events that deserve a little animation.
   event(ev, s) {
     if (ev.type === 'unload') {
-      const sd = D.STOCKROOM_DOOR, n = Math.min(6, Number(String(ev.text).match(/d+/)?.[0]) || 1);
+      const sd = D.STOCKROOM_DOOR, n = Math.min(6, Number(String(ev.text).match(/[0-9]+/)?.[0]) || 1);
       for (let i = 0; i < n; i++) {
-        const a = this.palletSlot(i), d = v3(W - 1.2, 0.9, sd.y + 0.5);
+        const a = this.palletSlot(i), d = v3(1.2, 0.9, sd.y + 0.5);
         this.fly(artSprite('carton', 0.42, 0.5), [a, v3(a.x, a.y + 1.4, a.z + 0.6), v3(d.x - 1, d.y + 1.2, d.z), d], 0.75, i * 0.12, null, { shrink: true, spin: 0.4 });
       }
     } else if (ev.type === 'stock' && ev.slot != null) {
@@ -1016,8 +1027,13 @@ export class World {
       return { look, pos: v3(11.5, 2.6 + far, -9.5 * far) };
     }
     if (ctx.view === 'edit') {
-      const look = v3(W / 2, 0, H / 2 - 0.2);
-      const d = this.fitDist(W - 0.5, H * 0.75) * 1.02;
+      // Build mode keeps a comfortable zoom; a wide shop pans sideways (drag the floor).
+      const R = D.wallX(s.zone) + 1, fitW = Math.min(R - 0.5, 18.5);
+      this.editW = fitW;
+      const half = fitW / 2, lo = half, hi = Math.max(half, R - half);
+      this.editX = Math.min(hi, Math.max(lo, this.editX ?? lo));
+      const look = v3(this.editX, 0, H / 2 - 0.2);
+      const d = this.fitDist(fitW, H * 0.75) * 1.02;
       return { look, pos: look.clone().addScaledVector(v3(0, 0.86, 0.5).normalize(), d) };
     }
     if (ctx.view === 'world' && s.story <= 2 && (this.truckState === 'coming' || this.truckState === 'parked' || this.flyers.length)) {
@@ -1027,7 +1043,8 @@ export class World {
     }
     const p = ctx.selfPos || { x: W / 2, y: H / 2 };
     const zoom = a < 0.8 ? 1.55 : a < 1.3 ? 1.2 : 1;
-    const look = v3(Math.min(W - 6, Math.max(6, p.x)), 0.4, Math.min(H - 3.5, Math.max(3.5, p.y)) - 0.4);
+    const R = D.wallX(s.zone) + 1;
+    const look = v3(Math.min(Math.max(6, R - 6), Math.max(6, p.x)), 0.4, Math.min(H - 3.5, Math.max(3.5, p.y)) - 0.4);
     // A slightly lower angle so you can see the characters' faces.
     return { look, pos: look.clone().add(v3(0, 7.4 * zoom, 8.6 * zoom)) };
   }
@@ -1113,7 +1130,11 @@ export class World {
     for (const [id, o] of this.messes) if (!seenM.has(id)) { this.removeObj(o); this.messes.delete(id); }
 
     // Locked expansion zones
-    this.zones.forEach((z, i) => { const locked = s.zone <= i; z.m.visible = locked; z.lab.visible = locked && (i === s.zone); });
+    const wallTile = D.wallX(s.zone);
+    this.segs.forEach((G, i) => { G.visible = i <= s.zone; });
+    this.rightWall.position.x += (wallTile - this.rightWall.position.x) * (this.rightWall.position.x ? Math.min(1, dt * 3) : 1);
+    const ex = D.EXPANSIONS[s.zone];
+    if (ex && view === 'edit') setSprite(this.expandSign, label(`🏗️ Expand → ${ex.name}`, '#7a4a10', '#ffe27a'), 0.34); else this.expandSign.visible = false;
 
     this.syncFixtures(s);
     const shop = s.shopName || 'Sunny Aisles';
@@ -1223,6 +1244,7 @@ export class World {
 
     // Edit mode
     this.editGrid.visible = view === 'edit';
+    this.editGridParts.forEach((m, i) => { m.visible = i <= s.zone; });
     this.updateGhost(ctx.ghost);
     if (view === 'edit' && ctx.editSel) {
       const o = ctx.editSel.kind === 'decor' ? s.decor.find(d => d.id === ctx.editSel.id) : s.fixtures.find(f => f.id === ctx.editSel.id);
@@ -1441,6 +1463,7 @@ export class World {
     const r = this.canvas.getBoundingClientRect();
     return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, behind: v.z > 1 };
   }
+  panEdit(px) { if (this.editX != null) this.editX += px * (this.editW || 18) / Math.max(1, this.canvas.clientWidth); }
   // A point on a shelf row, for the guide's pointing hand.
   rowPoint(fid, r) {
     const F = this.fixtures.get(fid), row = F && F.rows[r];

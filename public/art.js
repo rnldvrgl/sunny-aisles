@@ -344,6 +344,47 @@ export const ICONS = {
   sound: SVG(`<path d="M8 24h10l14-12v40L18 40H8z" fill="${F('blue')}"/><path d="M40 22q6 10 0 20M47 16q11 16 0 32" fill="none" stroke-width="4"/>`, ['blue']),
   gift: SVG(`<rect x="8" y="24" width="48" height="12" rx="3" fill="${F('pink')}"/><rect x="12" y="36" width="40" height="22" rx="3" fill="${F('pink')}"/><path d="M32 24v34" fill="none" stroke="${INK}"/><rect x="28" y="24" width="8" height="34" fill="${F('yellow')}"/><path d="M32 24c-6-12-18-8-12 0zM32 24c6-12 18-8 12 0z" fill="${F('yellow')}"/>`, ['pink', 'yellow']),
 };
+// more icons, same style
+Object.assign(ICONS, {
+  shelf: SVG(`<rect x="8" y="6" width="48" height="54" rx="5" fill="${F('brown')}"/><rect x="13" y="12" width="38" height="12" rx="2" fill="#fff3e0"/><rect x="13" y="30" width="38" height="12" rx="2" fill="#fff3e0"/><rect x="13" y="48" width="38" height="8" rx="2" fill="#fff3e0"/>
+    <rect x="16" y="14" width="7" height="9" rx="1.5" fill="${F('red')}" stroke-width="2"/><rect x="26" y="15" width="7" height="8" rx="1.5" fill="${F('yellow')}" stroke-width="2"/><rect x="36" y="32" width="8" height="9" rx="1.5" fill="${F('blue')}" stroke-width="2"/><rect x="18" y="32" width="8" height="9" rx="1.5" fill="${F('green')}" stroke-width="2"/>`),
+  build: SVG(`<rect x="6" y="40" width="22" height="18" rx="3" fill="${F('orange')}"/><rect x="30" y="40" width="22" height="18" rx="3" fill="${F('yellow')}"/><rect x="18" y="22" width="22" height="18" rx="3" fill="${F('blue')}"/><path d="M44 6l2.4 5.6 5.6 2.4-5.6 2.4L44 22l-2.4-5.6L36 14l5.6-2.4z" fill="${F('pink')}"/>`),
+  mug: SVG(`<path d="M44 26h5a8 8 0 0 1 0 16h-5" fill="none" stroke-width="4"/><path d="M10 22h36v24a10 10 0 0 1-10 10H20a10 10 0 0 1-10-10z" fill="${F('cream')}"/><path d="M22 6q4 5 0 10M32 6q4 5 0 10" fill="none" stroke="#c58f5a" stroke-width="3"/>${HEART(28, 38, 0.8)}`),
+  person: SVG(`<path d="M12 58c0-17 40-17 40 0z" fill="${F('blue')}"/><circle cx="32" cy="24" r="13" fill="${F('skin')}"/><path d="M19 22c0-13 26-13 26 0c-6-5-20-5-26 0z" fill="#7a4a2e"/><circle cx="27" cy="26" r="1.8" fill="${INK}" stroke="none"/><circle cx="37" cy="26" r="1.8" fill="${INK}" stroke="none"/>`),
+  calc: SVG(`<rect x="12" y="5" width="40" height="54" rx="7" fill="${F('purple')}"/><rect x="18" y="11" width="28" height="12" rx="2.5" fill="#d9f5e8"/>${[0, 1, 2].map(r => [0, 1, 2].map(c => `<rect x="${18 + c * 10}" y="${29 + r * 9}" width="7" height="6" rx="1.5" fill="${c === 2 && r === 2 ? '#ff8f80' : '#fffaf0'}" stroke-width="2"/>`).join('')).join('')}`),
+  thumb: SVG(`<path d="M8 30h10v26H8z" fill="${F('blue')}"/><path d="M18 30l10-18c4-6 10-2 8 4l-3 10h16c4 0 6 4 5 7l-5 18c-1 3-3 5-6 5H18z" fill="${F('skin')}"/>`),
+  party: SVG(`<path d="M8 58l12-38 26 26z" fill="${F('yellow')}"/><path d="M14 40l12 12M17 30l17 17" fill="none" stroke="#ff8fb1" stroke-width="4"/><circle cx="44" cy="12" r="4" fill="${F('pink')}"/><circle cx="54" cy="26" r="3.5" fill="${F('blue')}"/><path d="M34 8q4 6-2 10M50 40q6-2 8 4" fill="none" stroke-width="3"/>`),
+  cap: SVG(`<path d="M4 26L32 14l28 12-28 12z" fill="${F('dark')}"/><path d="M16 32v12c0 6 32 6 32 0V32L32 38z" fill="${F('dark')}"/><path d="M54 28v16" fill="none" stroke="${INK}" stroke-width="3"/><circle cx="54" cy="46" r="3.5" fill="${F('yellow')}"/>`),
+  sofa: SVG(`<rect x="10" y="16" width="44" height="22" rx="8" fill="${F('pink')}"/><rect x="4" y="30" width="12" height="20" rx="5" fill="${F('pink')}"/><rect x="48" y="30" width="12" height="20" rx="5" fill="${F('pink')}"/><rect x="14" y="34" width="36" height="16" rx="4" fill="#ffe0ea"/><path d="M10 50v6M54 50v6" fill="none" stroke-width="4"/>`),
+  question: SVG(`<circle cx="32" cy="32" r="25" fill="${F('blue')}"/><path d="M24 25a8 8 0 1 1 11 7c-2 1-3 3-3 6" fill="none" stroke="#fff" stroke-width="5"/><circle cx="32" cy="46" r="3" fill="#fff" stroke="none"/>`),
+  plate: SVG(`<ellipse cx="32" cy="38" rx="26" ry="14" fill="${F('cream')}"/><ellipse cx="32" cy="36" rx="16" ry="8" fill="#fffaf0" stroke-width="2.4"/><path d="M8 8v14M4 8v8q4 6 8 0V8M56 6c-6 4-6 14 0 18v12" fill="none" stroke-width="3"/>`),
+  sponge: SVG(`<rect x="8" y="22" width="48" height="28" rx="8" fill="${F('yellow')}"/><rect x="8" y="40" width="48" height="10" rx="4" fill="${F('green')}"/><circle cx="20" cy="30" r="2.5" fill="#e0a43a" stroke="none"/><circle cx="34" cy="28" r="2" fill="#e0a43a" stroke="none"/><circle cx="44" cy="33" r="2.5" fill="#e0a43a" stroke="none"/>${SHINE(40, 12, 4, 4, 0)}${SHINE(50, 8, 2.5, 2.5, 0)}`),
+  walk: SVG(`<circle cx="36" cy="10" r="6" fill="${F('skin')}"/><path d="M34 18l-6 16 8 8-4 14M28 34l-8 18M30 22l-10 6M34 22l10 8" fill="none" stroke-width="5"/>`),
+  scanner: SVG(`<path d="M6 16h40a6 6 0 0 1 6 6v6a6 6 0 0 1-6 6H32l-6 22H14l4-22h-6a6 6 0 0 1-6-6v-6a6 6 0 0 1 6-6z" fill="${F('yellow')}"/><path d="M52 20l8-4M52 28l8 4" fill="none" stroke="#e8453c" stroke-width="3"/><rect x="12" y="20" width="20" height="6" rx="2" fill="#d9f5e8" stroke-width="2"/>`),
+  case: SVG(`<path d="M24 16v-6h16v6" fill="none" stroke-width="4"/><rect x="6" y="16" width="52" height="38" rx="7" fill="${F('brown')}"/><path d="M6 32h52" fill="none"/><rect x="28" y="28" width="8" height="8" rx="2" fill="${F('yellow')}"/>`),
+  calendar: SVG(`<rect x="7" y="12" width="50" height="46" rx="7" fill="${F('cream')}"/><rect x="7" y="12" width="50" height="14" rx="6" fill="${F('red')}"/><path d="M20 6v12M44 6v12" fill="none" stroke-width="4"/><path d="M18 36h6M30 36h6M42 36h6M18 47h6M30 47h6" fill="none" stroke="#c9b8a6" stroke-width="4"/>`),
+  lock: SVG(`<path d="M20 28v-8a12 12 0 0 1 24 0v8" fill="none" stroke-width="5"/><rect x="12" y="28" width="40" height="30" rx="7" fill="${F('yellow')}"/><circle cx="32" cy="41" r="4" fill="${INK}"/><path d="M32 44v6" fill="none" stroke-width="4"/>`),
+  pin: SVG(`<circle cx="32" cy="22" r="14" fill="${F('red')}"/><path d="M32 36v22" fill="none" stroke-width="4"/>${SHINE(27, 17, 4, 2.5)}`),
+  plant: SVG(`<path d="M32 36c-4-12-16-14-22-10 6 2 10 8 22 10zM32 36c2-14 14-20 22-16-6 2-10 10-22 16zM32 36c0-12 0-20 0-28" fill="${F('green')}"/><path d="M16 36h32l-4 22H20z" fill="${F('orange')}"/><rect x="13" y="32" width="38" height="8" rx="3" fill="${F('orange')}"/>`),
+  drop: SVG(`<path d="M32 4C24 18 14 28 14 40a18 18 0 0 0 36 0c0-12-10-22-18-36z" fill="${F('blue')}"/>${SHINE(24, 38, 3, 6, 0)}`),
+  trophy: SVG(`<path d="M18 10h28v14a14 14 0 0 1-28 0z" fill="${F('yellow')}"/><path d="M18 14H8q0 14 12 14M46 14h10q0 14-12 14" fill="none" stroke-width="3.5"/><path d="M28 38h8v8h-8z" fill="${F('yellow')}"/><rect x="18" y="46" width="28" height="10" rx="3" fill="${F('brown')}"/>${SHINE(25, 17, 2.5, 5, 0)}`),
+  cart: SVG(`<path d="M4 10h8l8 32h30l6-22H16" fill="none" stroke-width="4"/><path d="M15 20h41l-6 22H20z" fill="${F('blue')}"/><circle cx="24" cy="52" r="5" fill="${F('dark')}"/><circle cx="46" cy="52" r="5" fill="${F('dark')}"/>`),
+  shop: SVG(`<rect x="9" y="26" width="46" height="32" rx="3" fill="${F('cream')}"/><path d="M6 14h52l4 14H2z" fill="${F('red')}"/><path d="M15 14l-3 14M27 14l-2 14M37 14l2 14M49 14l3 14" fill="none" stroke="#fff" stroke-width="4"/><rect x="25" y="38" width="14" height="20" rx="2" fill="${F('blue')}"/><rect x="13" y="34" width="9" height="9" rx="2" fill="#cdeefc" stroke-width="2.4"/><rect x="42" y="34" width="9" height="9" rx="2" fill="#cdeefc" stroke-width="2.4"/>`),
+  scroll: SVG(`<rect x="12" y="10" width="40" height="44" rx="4" fill="${F('cream')}"/><rect x="8" y="6" width="48" height="10" rx="5" fill="${F('brown')}"/><rect x="8" y="48" width="48" height="10" rx="5" fill="${F('brown')}"/><path d="M20 26h24M20 34h24M20 42h14" fill="none" stroke="#c9b8a6" stroke-width="3"/><circle cx="44" cy="42" r="5" fill="${F('red')}"/>`),
+  crown: SVG(`<path d="M8 48L4 18l16 12 12-20 12 20 16-12-4 30z" fill="${F('yellow')}"/><rect x="8" y="46" width="48" height="10" rx="3" fill="${F('yellow')}"/><circle cx="32" cy="34" r="4" fill="${F('pink')}"/>`),
+  tag: SVG(`<path d="M6 30V10a4 4 0 0 1 4-4h20l28 28-24 24z" fill="${F('yellow')}"/><circle cx="18" cy="18" r="4.5" fill="#fff"/><text x="34" y="40" text-anchor="middle" font-family="Fredoka, sans-serif" font-weight="700" font-size="16" fill="#b07a10" stroke="none" transform="rotate(45 34 36)">₱</text>`),
+  chart: SVG(`<rect x="6" y="6" width="52" height="52" rx="8" fill="${F('cream')}"/><rect x="14" y="34" width="8" height="16" rx="2" fill="${F('blue')}"/><rect x="28" y="24" width="8" height="26" rx="2" fill="${F('green')}"/><rect x="42" y="14" width="8" height="36" rx="2" fill="${F('pink')}"/>`),
+  home: SVG(`<path d="M6 30L32 8l26 22" fill="${F('red')}"/><rect x="12" y="28" width="40" height="30" rx="3" fill="${F('cream')}"/><rect x="26" y="40" width="12" height="18" rx="2" fill="${F('brown')}"/><path d="M4 32L32 8l28 24" fill="none" stroke-width="5"/>`),
+  key: SVG(`<circle cx="20" cy="32" r="12" fill="${F('yellow')}"/><circle cx="20" cy="32" r="4" fill="#fff"/><path d="M32 32h26M50 32v10M42 32v8" fill="none" stroke-width="5"/>`),
+  flower: SVG(`<path d="M32 36v22" fill="none" stroke="#5fbf85" stroke-width="4"/>${[0, 72, 144, 216, 288].map(a => `<ellipse cx="32" cy="16" rx="8" ry="11" fill="${F('pink')}" transform="rotate(${a} 32 26)"/>`).join('')}<circle cx="32" cy="26" r="6" fill="${F('yellow')}"/>`),
+  chair: SVG(`<rect x="16" y="6" width="32" height="26" rx="6" fill="${F('brown')}"/><rect x="12" y="30" width="40" height="9" rx="3" fill="${F('brown')}"/><path d="M16 39v19M48 39v19" fill="none" stroke-width="5"/>`),
+  jar: SVG(`<rect x="16" y="6" width="32" height="10" rx="3" fill="${F('red')}"/><rect x="12" y="16" width="40" height="42" rx="12" fill="${F('yellow')}"/><rect x="18" y="28" width="28" height="16" rx="4" fill="#fffaf0" stroke-width="2.4"/>`),
+  fish: SVG(`<path d="M8 32q16-20 36 0-20 20-36 0z" fill="${F('orange')}"/><path d="M44 32l14-12v24z" fill="${F('orange')}"/><circle cx="20" cy="29" r="2.5" fill="${INK}" stroke="none"/>`),
+  hourglass: SVG(`<rect x="12" y="4" width="40" height="8" rx="3" fill="${F('brown')}"/><rect x="12" y="52" width="40" height="8" rx="3" fill="${F('brown')}"/><path d="M18 12h28c0 12-10 14-10 20s10 8 10 20H18c0-12 10-14 10-20S18 24 18 12z" fill="#e8f6ff"/><path d="M24 46h16l-8-8z" fill="${F('yellow')}" stroke-width="2"/>`),
+  point: SVG(`<path d="M22 58c-6-6-12-12-12-18 0-4 5-5 8-2l4 4V10c0-4 7-4 7 0v18c0-4 7-4 7 0v2c0-4 7-4 7 0v3c0-4 7-4 7 0v12c0 8-6 13-12 13z" fill="${F('cream')}"/>`),
+  ice: SVG(`<rect x="10" y="12" width="40" height="40" rx="9" fill="${F('blue')}" transform="rotate(-8 30 32)"/>${SHINE(24, 22, 6, 3)}`),
+  sleep: SVG(`<path d="M40 7a25 25 0 1 0 17 37A21 21 0 0 1 40 7z" fill="${F('purple')}"/><text x="46" y="24" font-family="Fredoka, sans-serif" font-weight="700" font-size="14" fill="${INK}" stroke="none">z</text>`),
+});
 export const icon = (name) => ICONS[name] || '';
 // Shared gradients, injected once at the top of the page (ids must resolve to a rendered <svg>).
 export const iconDefs = () => `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.keys(SH).map(grad).join('')}</defs></svg>`;
@@ -353,6 +394,21 @@ const EMOJI_ICON = {
   '🚚': 'truck', '📦': 'box', '☀️': 'sun', '🌧️': 'rain', '⛅': 'cloud', '🌙': 'moon', '💡': 'bulb', '🧹': 'broom', '🐱': 'cat', '🐈': 'cat',
   '🧺': 'basket', '🛍️': 'bag', '💳': 'card', '💵': 'cash', '⭐': 'star', '🏅': 'medal', '📋': 'missions', '💌': 'mail', '💛': 'heart', '💕': 'heart',
   '🔥': 'fire', '✨': 'sparkle', '✅': 'check', '🧾': 'till', '🎁': 'gift', '🪙': 'coin', '💰': 'coin',
+  '🗄️': 'shelf', '🏗️': 'build', '☕': 'mug', '🧑': 'person', '👥': 'staff', '🧮': 'calc', '👍': 'thumb', '🎉': 'party', '🎓': 'cap',
+  '🛋️': 'sofa', '❔': 'question', '❓': 'question', '🍽️': 'plate', '🧽': 'sponge', '🚶': 'walk', '🔫': 'scanner', '💼': 'case', '📅': 'calendar',
+  '🗓️': 'calendar', '🔒': 'lock', '📌': 'pin', '✉️': 'mail', '😴': 'sleep', '🙋': 'person', '🔨': 'hammer', '🤍': 'heart', '♥': 'heart', '❤️': 'heart',
+  '🪴': 'plant', '🌷': 'flower', '🌼': 'flower', '💧': 'drop', '🏆': 'trophy', '🛒': 'cart', '🏪': 'shop', '📜': 'scroll', '👑': 'crown', '🏷️': 'tag',
+  '📊': 'chart', '🏠': 'home', '🔑': 'key', '🪑': 'chair', '🫙': 'jar', '🐠': 'fish', '⏳': 'hourglass', '👉': 'point', '👆': 'point', '🧊': 'ice',
+  '🎵': 'music', '🌟': 'star', '📒': 'notebook', '💸': 'cash', '🧤': 'sponge', '🧻': 'box', '👣': 'walk', '😺': 'cat', '😻': 'cat', '🤖': 'person',
 };
-const EMOJI_RE = new RegExp(Object.keys(EMOJI_ICON).map(e => e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
-export const iconize = (html) => String(html).replace(EMOJI_RE, (e) => `<span class="ic-inline">${ICONS[EMOJI_ICON[e]]}</span>`);
+// product emoji → the product's own drawing
+let PROD_EMOJI = null;
+export function setProductEmoji(list) { PROD_EMOJI = Object.fromEntries(list.map(p => [p.icon, p.id])); }
+const EMOJI_RE = /\p{Extended_Pictographic}\uFE0F?/gu;
+export const iconize = (html) => String(html).replace(EMOJI_RE, (e) => {
+  const k = EMOJI_ICON[e] || EMOJI_ICON[e.replace('\uFE0F', '')] || EMOJI_ICON[e + '\uFE0F'];
+  if (k) return `<span class="ic-inline">${ICONS[k]}</span>`;
+  const p = PROD_EMOJI && (PROD_EMOJI[e] || PROD_EMOJI[e.replace('\uFE0F', '')]);
+  if (p) return `<img class="ic-inline" src="${productURL(p)}" alt="" draggable="false">`;
+  return e;
+});

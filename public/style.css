@@ -1074,3 +1074,41 @@ h1, h2, h3, h4, .ribbon h2, .btn, .pill-btn, .dock-btn, .day-btn, .back-btn, .ta
   .dock-btn > span[data-short]::after { font-size: 12px; }
 }
 @media (max-width: 520px) { #door-chip.chip { bottom: 136px; } }
+
+/* =====================================================================
+   v10: big, illustrated icons everywhere (window headers, cards, rows),
+   sized like a mobile game. Icons scale with their container's font.
+   ===================================================================== */
+.ribbon { position: relative; overflow: visible; }
+.ribbon-ico { width: 78px; height: 78px; margin: -26px 4px -12px -6px; flex: 0 0 auto; filter: drop-shadow(0 4px 0 rgba(90,61,46,.25)); }
+.ribbon-ico svg { width: 100%; height: 100%; }
+.ribbon h2 { font-size: clamp(22px, 2.4vw, 32px); }
+.goal-icon { font-size: 40px; width: 52px; }
+.goal-icon .ic-inline { width: 46px; height: 46px; vertical-align: middle; margin: 0; }
+.row .icon { font-size: 40px; width: 58px; height: 58px; display: grid; place-items: center; background: var(--cream); border-radius: 50%; border: 3px solid var(--line); flex: 0 0 auto; }
+.row .icon .ic-inline, .row .icon .pi { width: 44px; height: 44px; margin: 0; vertical-align: middle; }
+.pcard .i { font-size: 64px; min-height: 96px; }
+.pi.lg { width: 84px; height: 84px; }
+.n-ico { font-size: 40px; width: 54px; }
+.n-ico .pi, .n-ico .ic-inline { width: 44px; height: 44px; }
+.cat-item .i { font-size: 54px; }
+.cat-item .i .ic-inline { width: 58px; height: 58px; }
+.edit-sel .bar-ico { width: 56px; height: 56px; font-size: 40px; }
+.edit-sel .bar-ico .ic, .edit-sel .bar-ico .ic-inline { width: 46px; height: 46px; }
+.checklist .ci .ic-inline { width: 1.6em; height: 1.6em; }
+.tab .ic-inline { width: 1.3em; height: 1.3em; }
+.pill-btn .ic-inline, .btn .ic-inline { width: 1.4em; height: 1.4em; }
+.toast .ic-inline { width: 1.5em; height: 1.5em; }
+#lu-list .ic-inline { width: 1.8em; height: 1.8em; }
+.coach-bubble .ic-inline { width: 1.4em; height: 1.4em; }
+@media (max-width: 760px), (max-height: 560px) {
+  .ribbon-ico { width: 54px; height: 54px; margin: -16px 2px -8px -4px; }
+  .row .icon { width: 44px; height: 44px; font-size: 28px; }
+  .row .icon .ic-inline, .row .icon .pi { width: 32px; height: 32px; }
+  .pi.lg { width: 60px; height: 60px; }
+  .pcard .i { min-height: 70px; }
+  .goal-icon .ic-inline { width: 34px; height: 34px; }
+}
+.qty button { width: 50px; height: 50px; font-size: 26px; box-shadow: inset 0 -4px 0 rgba(0,0,0,.15); }
+.qty span { min-width: 36px; }
+@media (max-width: 760px), (max-height: 560px) { .qty button { width: 40px; height: 40px; font-size: 22px; } }

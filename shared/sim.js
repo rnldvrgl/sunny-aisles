@@ -3,7 +3,7 @@
 import {
   W, H, DAY_LEN, START_MONEY, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
   STAFF_SPEED, MAX_STAFF_LVL, PESO, PAY_NOTES, peso,
-  TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX,
+  TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
   CATS, PRODUCTS, PRODUCT_BY_ID, FIXTURES, DECOR, SELL_BACK, UPGRADES, upVal, STAFF, RENT, FIXTURE_UPKEEP,
   NEIGHBORS, HEART_XP, MAX_HEARTS, MESS, EMOTES, xpFor, starGoals, starBonus, unlocksAt,
 } from './data.js';
@@ -107,16 +107,16 @@ export const accessTiles = (f) => Array.from({ length: FIXTURES[f.type].w }, (_,
 
 // 0 = walkable, 1 = blocked. Cached per layout.
 export function grid(s) {
-  const sig = s.fixtures.map(f => f.x + ':' + f.y + ':' + f.type).join() + '|' + s.decor.map(d => d.x + ':' + d.y + ':' + d.type).join();
+  const sig = s.zone + '|' + s.fixtures.map(f => f.x + ':' + f.y + ':' + f.type).join() + '|' + s.decor.map(d => d.x + ':' + d.y + ':' + d.type).join();
   if (s._grid && s._gridSig === sig) return s._grid;
-  s._grid = buildGrid(s.fixtures, s.decor);
+  s._grid = buildGrid(s.fixtures, s.decor, s.zone);
   s._gridSig = sig;
   return s._grid;
 }
-function buildGrid(fixtures, decor) {
-  const g = new Uint8Array(W * H);
+function buildGrid(fixtures, decor, zone = 0) {
+  const g = new Uint8Array(W * H), wx = wallX(zone);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (x === 0 || x === W - 1 || y === 0 || y === H - 1) g[y * W + x] = 1;
+    if (x === 0 || x >= wx || y === 0 || y === H - 1) g[y * W + x] = 1;
   }
   for (const [x, y] of DOOR) g[y * W + x] = 0;
   g[PALLET.y * W + PALLET.x] = 1;
@@ -144,9 +144,9 @@ export function canPlace(s, kind, type, x, y, ignoreId) {
   const fixtures = s.fixtures.filter(f => f.id !== ignoreId);
   const decor = s.decor.filter(d => d.id !== ignoreId);
   if (kind === 'decor') decor.push({ type, x, y }); else fixtures.push({ type, x, y });
-  const g = buildGrid(fixtures, decor);
+  const g = buildGrid(fixtures, decor, s.zone);
   const reach = flood(g, DOOR[0][0], 1);
-  const must = [[PALLET.x, PALLET.y + 1], [STOCKROOM_DOOR.x, STOCKROOM_DOOR.y], [CAT_BOWL.x, CAT_BOWL.y - 1], ...TILLS.flatMap(t => t.queue)];
+  const must = [[PALLET.x, PALLET.y + 1], [STOCKROOM_DOOR.x, STOCKROOM_DOOR.y], [CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y], ...TILLS.flatMap(t => t.queue)];
   for (const [mx, my] of must) if (!reach.has(key(mx, my))) return { ok: false, why: 'That would block the way' };
   for (const f of fixtures) if (!accessTiles(f).some(([ax, ay]) => reach.has(key(ax, ay)))) return { ok: false, why: 'Customers could not reach a shelf' };
   return { ok: true };
@@ -249,7 +249,7 @@ function spawnMess(s, type, x, y) {
 function randomMessSpot(s) {
   const g = grid(s);
   for (let i = 0; i < 30; i++) {
-    const x = 1 + Math.floor(Math.random() * (W - 2)), y = 2 + Math.floor(Math.random() * (H - 4));
+    const x = 1 + Math.floor(Math.random() * (wallX(s.zone) - 1)), y = 2 + Math.floor(Math.random() * (H - 4));
     if (walkable(g, x, y) && !RESERVED.has(key(x, y))) return [x, y];
   }
   return null;
@@ -1038,7 +1038,7 @@ const WORKERS = {
     if (s.phase !== 'closed') { w.task = null; return goHome(s, w); }
     if (!w.task) {
       if (!s.lights) return sendWorker(s, w, { k: 'lights' }, goalsNear(s, LIGHT_SWITCH.x, LIGHT_SWITCH.y));
-      if (!s.cat.fed && s.money >= CAT_FOOD_COST) return sendWorker(s, w, { k: 'feed' }, goalsNear(s, CAT_BOWL.x, CAT_BOWL.y - 1));
+      if (!s.cat.fed && s.money >= CAT_FOOD_COST) return sendWorker(s, w, { k: 'feed' }, goalsNear(s, CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y));
       return goHome(s, w);
     }
     if (!moveAlong(w, dt, 2 * sp)) return;
@@ -1103,7 +1103,7 @@ function updateCat(s, dt) {
   const g = grid(s);
   // A hungry cat hangs around its bowl.
   const goHome = !cat.fed || Math.random() < 0.25;
-  const tx = goHome ? CAT_BED.x : Math.floor(rand(1, W - 1)), ty = goHome ? CAT_BED.y : Math.floor(rand(2, H - 1));
+  const tx = goHome ? CAT_BED.x : Math.floor(rand(1, wallX(s.zone))), ty = goHome ? CAT_BED.y : Math.floor(rand(2, H - 1));
   if (walkable(g, tx, ty)) {
     const path = bfs(g, Math.floor(cat.x), Math.floor(cat.y), new Set([key(tx, ty)]));
     if (path && path.length < 16) { cat._path = path; cat.state = 'walk'; return; }
