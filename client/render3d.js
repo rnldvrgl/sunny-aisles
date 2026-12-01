@@ -191,11 +191,33 @@ export function buildFixtureModel(type) {
   return { group: g, rows };
 }
 
+// A drawn figure (character, cat, plant) standing upright on the floor, like a cardboard standee.
+// It turns to face the camera around its vertical axis only, so its whole height stays at its feet's
+// depth: it never leans back into a wall or a shelf behind it the way a camera-facing sprite does.
+// Its height is stretched by the camera's downward angle so the drawing keeps its proportions on screen.
+const STANDEE_GEO = new Map();   // anchor -> plane with its bottom edge `anchor` below the origin
+const _sp = new THREE.Vector3();
+function faceCamera(renderer, scene, camera) {
+  this.getWorldPosition(_sp);
+  const dx = camera.position.x - _sp.x, dz = camera.position.z - _sp.z;
+  const flat = Math.hypot(dx, dz), up = camera.position.y - (_sp.y + this.userData.h * 0.5);
+  this.rotation.y = Math.atan2(dx, dz);
+  this.scale.y = this.userData.h / Math.max(0.6, flat / Math.hypot(flat, up));
+  this.updateMatrixWorld();
+}
+function standee(w, h, anchor = 0.03, map = null) {
+  if (!STANDEE_GEO.has(anchor)) STANDEE_GEO.set(anchor, new THREE.PlaneGeometry(1, 1).translate(0, 0.5 - anchor, 0));
+  const m = new THREE.Mesh(STANDEE_GEO.get(anchor), new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.2 }));
+  m.scale.set(w, h, 1);
+  m.userData.h = h;
+  m.onBeforeRender = faceCamera;
+  return m;
+}
+
 // A drawn prop standing on the floor, with a soft shadow.
 function propSprite(name, h, w = h * 0.75) {
   const g = new THREE.Group();
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: propTex(name), transparent: true, alphaTest: 0.2 }));
-  sp.center.set(0.5, 0.02); sp.scale.set(w, h, 1);
+  const sp = standee(w, h, 0.02, propTex(name));
   g.add(sp, blobShadow(w * 1.1));
   return g;
 }
@@ -294,9 +316,7 @@ function blobShadow(r = 1) {
 }
 function makeChar(L) {
   const root = new THREE.Group();
-  const body = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.2 }));
-  body.center.set(0.5, 0.03);
-  body.scale.set(CHAR_H * CW / CH, CHAR_H, 1);
+  const body = standee(CHAR_H * CW / CH, CHAR_H, 0.03);
   root.add(body, blobShadow());
   const bubble = sprite(null, 0.48); bubble.position.y = 1.62; bubble.visible = false; root.add(bubble);
   const tag = sprite(null, 0.22); tag.position.y = 1.4; tag.visible = false; root.add(tag);
@@ -353,8 +373,7 @@ export class CharPreview {
 // The shop cat as a sprite: sits, naps or trots.
 function buildCat() {
   const root = new THREE.Group();
-  const body = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.2 }));
-  body.center.set(0.5, 0.06); body.scale.set(0.62, 0.62, 1);
+  const body = standee(0.62, 0.62, 0.06);
   root.add(body, blobShadow(0.8));
   return { root, body, angle: 0 };
 }
@@ -524,8 +543,11 @@ export class World {
       g.castShadow = false; S.add(g);
       for (let x = x0; x <= x1 + 0.01; x += w / Math.max(1, Math.round(w / 1.8))) S.add(box(0.08, 1.95, 0.12, frameC, x, 1.52, 0.86));
     };
-    S.add(box(W - 1.4, 0.55, 0.3, kickC, W / 2, 0.275, 0.85));               // kick plate
-    S.add(box(W - 1.4, 0.08, 0.34, frameC, W / 2, 0.55, 0.85));
+    // kick plate and rail under the windows, either side of the doorway (x 8–10 stays open)
+    for (const [x0, x1] of [[0.7, 7.95], [10.05, W - 0.7]]) {
+      S.add(box(x1 - x0, 0.55, 0.3, kickC, (x0 + x1) / 2, 0.275, 0.85));
+      S.add(box(x1 - x0, 0.08, 0.34, frameC, (x0 + x1) / 2, 0.55, 0.85));
+    }
     glass(0.75, 7.95); glass(10.05, W - 0.75);
     S.add(box(0.36, 0.56, 0.06, fasciaC, D.LIGHT_SWITCH.x + 0.5, 1.25, 0.95));   // small panel holding the light switch
     S.add(box(W - 1.4, WALL_H - 2.5, 0.3, fasciaC, W / 2, 2.5 + (WALL_H - 2.5) / 2, 0.85)); // fascia band

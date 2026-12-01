@@ -21,6 +21,9 @@
   - The small tip bonus for a perfect bag is gone, along with squished items.
 
 ### Fixed
+- **The front door** is a real doorway now: the low window wall no longer runs across the entrance, so customers walk in through an open door instead of through a half-wall.
+- **Characters no longer sink into walls or shelves.** Characters, the cat and drawn plants are upright standees that turn to face the camera, so their whole height stays where their feet are. Camera-facing sprites used to lean back into whatever stood behind them.
+- **Long lines at the till:** customers past the marked queue spots used to pile onto the last spot. The line now continues over the nearest free floor (never onto the other till's spots), and people in line face the customer ahead.
 - **Lola's guide:** while she highlights something, taps outside the spotlight and keyboard shortcuts are blocked, so players can't wander off mid-step. Skip guide always works.
 
 ### Notes and decisions
