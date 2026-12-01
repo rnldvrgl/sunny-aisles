@@ -361,10 +361,10 @@ export const setCharStyle = (s) => { CHAR_STYLE = s === '3d' ? '3d' : 'sprite'; 
 const SPR_PX = 1.5 / 178;                  // world units per sheet pixel (the boy is ~178 px tall)
 // Each set lists the drawings it has; base = which way its side/¾ art faces.
 const SPR_SETS = {
-  boy: { front: 'boy_front', side: 'boy_side', back: 'boy_back', walk: ['boy_walk1', 'boy_walk2'], carry: ['boy_carry1'], base: 'right' },
-  girl: { mop: 'girl_mop2', front: 'girl_front', side: 'girl_side', back: 'girl_back', walk: ['girl_walk1', 'girl_walk2'], carry: ['girl_carry1'], base: 'left', walkBase: 'right' },
+  boy: { mop: 'boy_mop', front: 'boy_front', side: 'boy_side', back: 'boy_back', walk: ['boy_walk1', 'boy_walk2'], carry: ['boy_carry1'], base: 'right' },
+  girl: { front: 'girl3d_front', base: 'right', views: { front: 'girl3d_front', fr: 'girl3d_fr', right: 'girl3d_right', br: 'girl3d_back', back: 'girl3d_back', bl: 'girl3d_back', left: 'girl3d_left', fl: 'girl3d_fl' } },
   cashier: { front: 'staff_cashier', base: 'right' },
-  janitor: { front: 'staff_janitor', mop: 'staff_janitor', base: 'left' }, porter: { front: 'staff_porter', base: 'left' }, stocker: { front: 'staff_stocker', base: 'right' },
+  janitor: { front: 'staff_janitor', base: 'left' }, porter: { front: 'staff_porter', base: 'left' }, stocker: { front: 'staff_stocker', base: 'right' },
   buyer: { front: 'staff_buyer', base: 'right' }, opener: { front: 'staff_opener', base: 'left' }, bagger: { front: 'staff_bagger', base: 'right' }, courier: { front: 'staff_courier', base: 'left' },
   grandma: { front: 'cust_grandma', base: 'right', hasBasket: true }, beanie: { front: 'cust_beanie', base: 'left' }, mum: { front: 'cust_mum', base: 'right', hasBasket: true },
   kid: { front: 'cust_kid', base: 'right' }, office: { front: 'cust_office', base: 'right' }, raincoat: { front: 'cust_raincoat', base: 'right' },
@@ -415,14 +415,18 @@ function buildSpriteChar(L) {
       else if (view === 'back' && set.back) name = set.back;
       else if (walking && set.walk) { name = set.walk[step]; base = set.walkBase || base; }
       else if (side && set.side) name = set.side;
-      // flip so the drawing faces where the character is heading
-      const mirror = view === 'right' ? base === 'left' : view === 'left' ? base === 'right' : false;
+      const turned = set.views && !mopping && !(o.carry && set.carry);
+      if (turned) name = set.views[o.view8 || 'front'] || set.front;
+      // flip so the drawing faces where the character is heading (turned sets already face the right way)
+      const mirror = turned ? false : view === 'right' ? base === 'left' : view === 'left' ? base === 'right' : false;
       if (lastMirror !== null && mirror !== lastMirror) flip = 0;        // turning around: squish through the middle
       lastMirror = mirror;
       flip = Math.min(1, flip + dt / 0.14);
       const key = name + (mirror ? '|m' : '');
       if (key !== shown) { shown = key; body.material.map = sprTex(name, mirror); body.material.needsUpdate = true; }
-      const facesRight = (base === 'right') !== mirror, dir = side ? (facesRight ? 1 : -1) : 0;
+      const v8 = o.view8 || 'front';
+      const facesRight = turned ? ['fr', 'right', 'br'].includes(v8) : (base === 'right') !== mirror;
+      const dir = turned ? (['fr', 'right', 'br'].includes(v8) ? 1 : ['fl', 'left', 'bl'].includes(v8) ? -1 : 0) : side ? (facesRight ? 1 : -1) : 0;
       // one hop per step: low on the planted foot, up between steps
       const hop = Math.abs(Math.sin(stride * Math.PI)) * amt;
       const stretch = (hop - 0.5) * amt;                                  // squash on landing, stretch in the air
@@ -530,6 +534,15 @@ function facingView(angle, camPos, camLook) {
   if (toCam > 0.45) return 'front';
   if (toCam < -0.55) return 'back';
   return right > 0 ? 'right' : 'left';
+}
+
+// Which of 8 views to show: 0 front, then clockwise as seen on screen (front-right, right, back-right, back, ...).
+const VIEW8 = ['front', 'fr', 'right', 'br', 'back', 'bl', 'left', 'fl'];
+function facingView8(angle, camPos, camLook) {
+  const dx = camLook.x - camPos.x, dz = camLook.z - camPos.z, l = Math.hypot(dx, dz) || 1;
+  const fx = Math.sin(angle), fz = Math.cos(angle);
+  const toCam = -(fx * dx + fz * dz) / l, right = (fx * -dz + fz * dx) / l;
+  return VIEW8[((Math.round(Math.atan2(right, toCam) / (Math.PI / 4)) % 8) + 8) % 8];
 }
 
 // Character preview for the creator: the 3D character on a little stage. Drag to turn it.
@@ -1893,12 +1906,13 @@ export class World {
     while (da < -Math.PI) da += Math.PI * 2;
     ch.angle += da * (1 - Math.exp(-dt * 14));
     ch.view = facingView(ch.angle, this.camPos, this.camLook);
+    ch.view8 = facingView8(ch.angle, this.camPos, this.camLook);
   }
   // Draw the sprite frame that matches the character's view, step and mood.
   paintChar(ch) {
     if (!ch.model.sprite) ch.model.root.rotation.y = ch.angle;
     const sc = this.scrubs && this.scrubs.length ? this.scrubs.some(q => this.t - q.t < 0.8 && Math.hypot(q.x - ch.root.position.x, q.y - ch.root.position.z) < 1.9) : false;
-    ch.model.update(this._dt || 0.016, { walk: ch.walk > 0, face: ch.face, carry: ch.carry, basket: ch.basket, view: ch.view, action: sc && ch.canMop ? 'mop' : null });
+    ch.model.update(this._dt || 0.016, { walk: ch.walk > 0, face: ch.face, carry: ch.carry, basket: ch.basket, view: ch.view, view8: ch.view8, action: sc && ch.canMop ? 'mop' : null });
     return;
     // a soft bounce while walking, a slow breath while standing
     ch.phase = (ch.phase ?? Math.random() * 6) + 0.016 * (ch.walk ? 11 : 2.2);

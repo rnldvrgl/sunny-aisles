@@ -1,17 +1,9 @@
 // The painted sprite sheet (public/art/sheet.png, background removed) and where each sprite sits on it.
 // Regenerate the boxes with the slicer if the sheet changes; names are what the game asks for.
 export const SPR = {
-  boy_front: [45, 26, 78, 179],
-  boy_3q: [157, 25, 74, 182],
-  boy_side: [261, 25, 73, 181],
-  boy_back: [367, 29, 80, 175],
-  boy_walk1: [531, 29, 87, 171],
-  boy_walk2: [643, 29, 89, 170],
-  boy_carry1: [763, 29, 88, 173],
   boy_carry2: [874, 29, 81, 178],
   girl_scan: [980, 34, 115, 172],
   girl_wave: [1117, 33, 99, 171],
-  girl_mop: [1230, 33, 109, 175],
   cust_grandma: [37, 239, 113, 166],
   cust_beanie: [164, 241, 63, 165],
   cust_mum: [250, 243, 74, 163],
@@ -42,13 +34,8 @@ export const SPR = {
   p_dumplings: [1286, 478, 57, 47],
   o_cloud: [1232, 547, 58, 33],
   f_shelf: [37, 552, 79, 110],
-  f_shelf_full: [129, 552, 83, 108],
-  f_candy: [224, 552, 78, 108],
   f_fridge: [313, 552, 67, 107],
   f_dairy: [392, 552, 67, 107],
-  f_produce: [478, 551, 78, 108],
-  f_freezer: [568, 559, 67, 95],
-  coin_20: [771, 600, 31, 30],
   coin_10: [810, 603, 26, 25],
   coin_stack: [877, 601, 27, 26],
   o_lamp: [1145, 544, 19, 78],
@@ -84,14 +71,6 @@ export const SPR = {
   girl_wave2: [958, 437, 157, 303, 2, 0.5145],
   girl_mop2: [1150, 435, 190, 308, 2, 0.5145],
   // more sheets (art/staff.png, cats.png, props.png, icons.png, extras.png)
-  staff_cashier: [113, 41, 208, 328, 3, 0.5145],
-  staff_janitor: [437, 36, 238, 329, 3, 0.5145],
-  staff_porter: [783, 36, 150, 334, 3, 0.5145],
-  staff_stocker: [1107, 38, 171, 332, 3, 0.5145],
-  staff_buyer: [108, 400, 181, 336, 3, 0.5145],
-  staff_opener: [436, 401, 188, 334, 3, 0.5145],
-  staff_bagger: [765, 401, 188, 336, 3, 0.5145],
-  staff_courier: [1089, 396, 160, 339, 3, 0.5145],
   cat_sit: [72, 31, 182, 221, 4, 0.371],
   cat_sit_side: [382, 29, 222, 234, 4, 0.3419],
   cat_nap: [1113, 84, 196, 148, 4, 0.3784],
@@ -171,8 +150,25 @@ export const SPR = {
   f_register: [906, 547, 178, 198, 8, 1],
   f_boxes: [1132, 521, 207, 222, 8, 1],
   f_terminal: [793, 613, 91, 131, 8, 1],
+  // 3D-rendered characters (art/girl3d.png, staff3d.png) and extras (extra2.png)
+  girl3d_front: [35, 44, 188, 329, 9, 0.5228],
+  girl3d_fr: [279, 44, 160, 329, 9, 0.5228],
+  girl3d_right: [507, 44, 127, 329, 9, 0.5228],
+  girl3d_back: [718, 44, 187, 328, 9, 0.5228],
+  girl3d_left: [1194, 44, 127, 329, 9, 0.5228],
+  girl3d_fl: [969, 427, 132, 317, 9, 0.5228],
+  staff_cashier: [36, 44, 185, 328, 10, 0.5244],
+  staff_janitor: [259, 37, 184, 335, 10, 0.5134],
+  staff_porter: [726, 36, 185, 336, 10, 0.5119],
+  staff_stocker: [936, 36, 186, 336, 10, 0.5119],
+  staff_buyer: [44, 427, 170, 316, 10, 0.5443],
+  staff_opener: [481, 427, 169, 315, 10, 0.546],
+  staff_bagger: [730, 427, 170, 316, 10, 0.5443],
+  staff_courier: [1170, 424, 170, 318, 10, 0.5409],
+  boy_mop: [156, 55, 434, 665, 11, 0.2871],
+  coin_20: [815, 194, 409, 402, 11, 1],
 };
-const SRCS = ["art/sheet.png", "art/chars.png", "art/actions.png", "art/staff.png", "art/cats.png", "art/props.png", "art/icons.png", "art/extras.png", "art/fixtures.png"];
+const SRCS = ["art/sheet.png", "art/chars.png", "art/actions.png", "art/staff.png", "art/cats.png", "art/props.png", "art/icons.png", "art/extras.png", "art/fixtures.png", "art/girl3d.png", "art/staff3d.png", "art/extra2.png"];
 const imgs = [];
 export const sheetReady = Promise.all(SRCS.map((src, i) => new Promise((res) => {
   const im = new Image();
