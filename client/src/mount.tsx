@@ -6,6 +6,7 @@ import { GoalCard } from '@/hud/GoalCard';
 import { Checklist } from '@/hud/Checklist';
 import { Docks } from '@/hud/Docks';
 import { Combo, DoorChip } from '@/hud/Chips';
+import { TillView } from '@/till/TillView';
 
 function App() {
   return (
@@ -16,6 +17,7 @@ function App() {
       <Combo />
       <DoorChip />
       <Docks />
+      <TillView />
     </>
   );
 }

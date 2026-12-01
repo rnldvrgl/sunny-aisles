@@ -12,6 +12,7 @@ export interface GameSnapshot {
   room: string | null;      // co-op room code, or null in solo
   hints: boolean;           // show "how to" hints on the goal card (guide skipped or finished)
   missing: number;          // products customers asked for today that you don't stock
+  till: number;             // which till the till view shows
 }
 export type ModalName = 'whole' | 'missions' | 'mail' | 'notebook' | 'stockroom' | 'pause' | 'staff';
 export type ChecklistKey = 'lights' | 'clean' | 'cat' | 'stock';
@@ -22,9 +23,11 @@ export interface GameActions {
   openEdit(): void;            // Build mode
   unloadDoor(): void;          // walk to the pallet and bring the boxes in
   checklist(k: ChecklistKey): void;   // walk to the job and do it
+  closeView(): void;           // back to the shop floor
+  sound(name: 'coin' | 'click' | 'cash'): void;
 }
 
-let snap: GameSnapshot = { state: null, view: 'title', room: null, hints: false, missing: 0 };
+let snap: GameSnapshot = { state: null, view: 'title', room: null, hints: false, missing: 0, till: 0 };
 const listeners = new Set<() => void>();
 
 export function publishGame(next: Partial<GameSnapshot>): void {
@@ -34,7 +37,7 @@ export function publishGame(next: Partial<GameSnapshot>): void {
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
 const noop = () => {};
-export const actions: GameActions = { send: noop, openModal: noop, openTill: noop, openEdit: noop, unloadDoor: noop, checklist: noop };
+export const actions: GameActions = { send: noop, openModal: noop, openTill: noop, openEdit: noop, unloadDoor: noop, checklist: noop, closeView: noop, sound: noop };
 export function bindActions(a: Partial<GameActions>): void { Object.assign(actions, a); }
 
 // Shallow equality for flat objects and arrays of primitives.

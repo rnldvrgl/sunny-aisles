@@ -44,6 +44,49 @@ test('solo: the shop loads and the till opens', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('till: scan into the bag, take the cash and count the change from the drawer', async ({ page }) => {
+  const errors = await boot(page, '/?solo');
+  await page.waitForFunction(() => window.__game?.host?.state?.players?.me);
+  // A stocked, open shop (test setup, not gameplay).
+  await page.evaluate(() => {
+    const h = window.__game.host!, s = h.state;
+    Object.assign(s, { money: 1e6, level: 6, lights: true, mess: [] });
+    s.cat.fed = true;
+    h.send({ c: 'place', kind: 'fixture', type: 'wood', x: 4, y: 2 });
+    for (const f of s.fixtures) f.rows = f.rows.map(() => ({ p: 'pasta', n: 12 }));
+    h.send({ c: 'open' });
+    s.spawnTimer = 0;
+  });
+  await page.locator('#btn-till').click();
+  const till = () => page.evaluate(() => window.__game.host!.state.tills[0]);
+  await expect.poll(async () => (await till()).stage, { timeout: 60_000 }).toBe('scan');
+
+  // Scan through the game's own input path (Space scans the next item) and watch the bag fill.
+  const n = (await till()).belt.length;
+  for (let k = 0; k < n; k++) await page.keyboard.press('Space');
+  await expect(page.getByText(`${n} in the bag`)).toBeVisible();
+  await expect.poll(async () => (await till()).stage).toBe('pay');
+
+  // Make this customer pay cash with a ₱500 note.
+  await page.evaluate(() => { const t = window.__game.host!.state.tills[0]; t.method = 'cash'; t.given = 500; });
+  await page.locator('#till-cash').click();
+  await expect(page.locator('#till-drawer')).toBeVisible();
+  const due = await page.evaluate(() => { const t = window.__game.host!.state.tills[0]; return Math.round((t.given - t.total) * 100) / 100; });
+
+  // Count it out biggest first, the way a cashier would.
+  let left = Math.round(due * 100);
+  for (const d of [1000, 500, 200, 100, 50, 20, 10, 5, 1, 0.25]) {
+    const name = d >= 1 ? '₱' + d.toLocaleString('en-US') : `${Math.round(d * 100)}¢`;
+    while (left >= Math.round(d * 100)) { await page.locator('#till-drawer').getByRole('button', { name, exact: true }).click(); left -= Math.round(d * 100); }
+  }
+  await expect(page.getByText('Exactly right!')).toBeVisible();
+  const exact0 = await page.evaluate(() => window.__game.host!.state.stats.exact);
+  await page.locator('#till-give').click();
+  await expect.poll(() => page.evaluate(() => window.__game.host!.state.stats.exact)).toBe(exact0 + 1);
+  await expect.poll(async () => (await till()).stage).not.toBe('change');
+  expect(errors).toEqual([]);
+});
+
 test('camera: dragging pans, the wheel zooms, and a drag is not a tap', async ({ page }) => {
   const errors = await boot(page, '/?solo');
   await page.waitForFunction(() => window.__game?.host?.state?.players?.me);

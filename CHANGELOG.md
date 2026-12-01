@@ -20,6 +20,13 @@
   - The **Bagger** staff role is now the **Till helper**: it scans the belt for you while you take payments. The save key stays `bagger`.
   - The small tip bonus for a perfect bag is gone, along with squished items.
 
+- **New till screen** (React), like standing at a real checkout:
+  - A register display that always shows the items, the total and, for cash, what was paid and the change due.
+  - The bag fills up with each item you scan.
+  - Card: tap the card reader. Cash: the customer holds out real-looking ₱ notes, and you tap them to take them.
+  - Change: an open cash drawer of drawn ₱1,000 to 25¢ notes and coins. What you pick lands on a change tray (tap a piece to put it back), with a meter showing counted vs due: still to count, exactly right, or too much. Undo, Clear, "Count for me" with Smart POS, and Give.
+- **One drawn icon set** across the React UI: pastel shapes with a soft cocoa outline, no emoji.
+
 ### Fixed
 - **The front door** is a real doorway now: the low window wall no longer runs across the entrance, so customers walk in through an open door instead of through a half-wall.
 - **Characters no longer sink into walls or shelves.** Characters, the cat and drawn plants are upright standees that turn to face the camera, so their whole height stays where their feet are. Camera-facing sprites used to lean back into whatever stood behind them.

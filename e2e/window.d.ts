@@ -4,7 +4,7 @@ import type { GameState } from '../shared/types.ts';
 declare global {
   interface Window {
     __game: {
-      host?: { state: GameState; solo?: boolean };
+      host?: { state: GameState; solo?: boolean; send(cmd: { c: string; [k: string]: unknown }): void };
       world: { pan: { x: number; z: number; length(): number }; zoomMul: number };
     };
   }

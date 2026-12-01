@@ -350,12 +350,11 @@ function setView(v, arg = null) {
   view = v; viewArg = arg;
   $('#hud').classList.toggle('hidden', v !== 'world');
   $('#shelf-ui').classList.toggle('hidden', v !== 'shelf');
-  $('#till-ui').classList.toggle('hidden', v !== 'till');
   $('#edit-ui').classList.toggle('hidden', v !== 'edit');
   $('#anchors').innerHTML = ''; anchorEls = [];
   $('#sh-pop').classList.add('hidden'); $('#sh-msg').classList.add('hidden');
   walk = null; keys.clear();
-  tillSig = ''; editSig = ''; changeDraft = []; draftFor = null;
+  editSig = '';
   Object.assign(edit, { armed: null, dragging: false, ghost: null, sel: null, moving: false });
   if (v === 'till') {
     host.send({ c: 'tillJoin', i: arg });
@@ -624,6 +623,8 @@ bindActions({
   openEdit: () => openEdit(),
   unloadDoor: () => walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload),
   checklist: (k) => doChecklist(k),
+  closeView: () => setView('world'),
+  sound: (name) => SFX[name] && !prefs.muted && SFX[name](),
 });
 $('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
 function renderMute() { $('#btn-mute').textContent = prefs.muted ? '🔇 Sound off' : '🔊 Sound on'; }
@@ -1092,68 +1093,12 @@ function renderShelf(dt) {
 }
 
 // ---------------------------------------------------------------- till view
-let tillSig = '', changeDraft = [], draftFor = null;
-$('#till-back').onclick = () => setView('world');
 function tillPrimary() {
   const t = S().tills[viewArg];
   if (t.stage === 'scan') { const k = t.belt.findIndex(b => !b.sc); if (k >= 0) host.send({ c: 'scan', i: viewArg, k }); }
   else if (t.stage === 'pay') host.send({ c: t.method === 'card' ? 'card' : 'cash', i: viewArg });
 }
-$('#till-panel').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-a]');
-  if (!b) return;
-  const s = S(), t = s.tills[viewArg], a = b.dataset.a;
-  if (a === 'card') host.send({ c: 'card', i: viewArg });
-  else if (a === 'cash') host.send({ c: 'cash', i: viewArg });
-  else if (a === 'scanall') host.send({ c: 'scanAll', i: viewArg });
-  else if (a === 'd') { changeDraft.push(Number(b.dataset.v)); SFX.coin(); }
-  else if (a === 'undo') changeDraft.pop();
-  else if (a === 'clear') changeDraft = [];
-  else if (a === 'give') { host.send({ c: 'change', i: viewArg, v: round2(changeDraft.reduce((x, y) => x + y, 0)) }); changeDraft = []; }
-  else if (a === 'auto') { host.send({ c: 'change', i: viewArg, v: round2(t.given - t.total - t.gave) }); changeDraft = []; }
-  tillSig = '';
-});
-function renderTill() {
-  const s = S(), t = s.tills[viewArg];
-  if (!t || !t.open) return setView('world');
-  if (draftFor !== t.cust) { draftFor = t.cust; changeDraft = []; }
-  const draft = round2(changeDraft.reduce((a, b) => a + b, 0));
-  const scanned = t.belt.filter(b => b.sc).length;
-  const sig = JSON.stringify([t.stage, scanned, t.belt.map(b => b.bg), t.method, t.given, t.gave, t.line.length, draft, s.up.pos, s.up.scanner, t.total]);
-  if (sig === tillSig) return;
-  tillSig = sig;
-  let html = '';
-  const waiting = Math.max(0, t.line.length - (t.cust ? 1 : 0));
-  const q = waiting ? `<div class="queue-dots">${'🧑'.repeat(Math.min(6, waiting))}</div><div class="sub">${waiting} waiting in line</div>` : '';
-  if (t.stage === 'idle') {
-    html = `<h3>🧾 Till ${viewArg + 1}</h3><div class="sub">${s.phase === 'open' || s.phase === 'closing' ? 'Waiting for the next customer…' : 'The shop is closed. Open it to get customers.'}</div>${q}`;
-  } else if (t.stage === 'belt') {
-    html = `<h3>Putting items on the belt…</h3>${q}`;
-  } else if (t.stage === 'scan') {
-    html = `<h3>Scan the items</h3><div class="sub">Tap each item on the belt (or press Space): it beeps and drops into the bag</div>
-      <div class="till-total">${money(t.total)}</div><div class="sub">${scanned}/${t.belt.length} scanned</div>
-      ${s.up.scanner ? '<button class="pill-btn yellow" data-a="scanall">🔫 Scan all</button>' : ''}${q}`;
-  } else if (t.stage === 'pay' && t.method === 'card') {
-    html = `<h3>Paying by card 💳</h3><div class="till-total">${money(t.total)}</div><button class="pill-btn blue" data-a="card">Tap the card reader</button>${q}`;
-  } else if (t.stage === 'pay') {
-    html = `<h3>Paying with cash 💵</h3><div class="till-total">${money(t.total)}</div><div>The customer hands you <b>${money(t.given)}</b></div>
-      <button class="pill-btn green" data-a="cash">Take the cash</button>${q}`;
-  } else if (t.stage === 'change') {
-    const due = round2(t.given - t.total - t.gave);
-    html = `<h3>Give change</h3>
-      <div class="change-line"><span>Total</span><span>${money(t.total)}</span></div>
-      <div class="change-line"><span>Paid</span><span>${money(t.given)}</span></div>
-      ${t.gave ? `<div class="change-line"><span>Already given</span><span>${money(t.gave)}</span></div>` : ''}
-      <div class="change-line due"><span>Change due</span><span>${money(due)}</span></div>
-      <div class="change-line"><span>${draft > due + 0.001 ? 'Too much by' : 'Still to count'}</span><span>${money(Math.abs(round2(due - draft)))}</span></div>
-      <div class="till-total">${money(draft)}</div>
-      <div class="drawer">${D.DENOMS.map(v => `<button class="${v >= 50 ? 'note' : 'coinb'}" data-a="d" data-v="${v}">${v >= 1 ? '₱' + v.toLocaleString('en-US') : Math.round(v * 100) + ' sentimo'}</button>`).join('')}</div>
-      <div class="change-actions"><button class="small-btn" data-a="undo">↶ Undo</button><button class="small-btn" data-a="clear">Clear</button>
-      ${s.up.pos ? '<button class="small-btn" data-a="auto">🧮 Auto</button>' : ''}
-      <button class="pill-btn green small" data-a="give">Give change</button></div>`;
-  }
-  $('#till-panel').innerHTML = html;
-}
+// (the till screen itself is React: client/src/till/TillView.tsx)
 
 // ---------------------------------------------------------------- edit mode
 let editSig = '';
@@ -1462,11 +1407,11 @@ function coachStep(s) {
       const k = t.belt.findIndex(b => !b.sc), sp = world.tills[viewArg].items[k];
       return { text: 'Tap each item on the belt to scan it. <i>Beep!</i>', world: sp ? [sp.position.x, sp.position.y, sp.position.z] : null };
     }
-    if (t.stage === 'pay' && t.method === 'card') return { text: 'They’re paying by card. Tap the card reader.', el: '#till-panel [data-a=card]' };
-    if (t.stage === 'pay') return { text: 'They’re paying with cash. Take it first.', el: '#till-panel [data-a=cash]' };
+    if (t.stage === 'pay' && t.method === 'card') return { text: 'They’re paying by card. Tap the card reader.', el: '#till-card' };
+    if (t.stage === 'pay') return { text: 'They’re paying with cash. Take it first.', el: '#till-cash' };
     if (t.stage === 'change') {
       const due = round2(t.given - t.total - t.gave);
-      return { text: `Give back <b>${money(due)}</b> in change: tap the notes and coins, then <b>Give change</b>.`, el: '#till-panel .drawer', area: '#till-panel' };
+      return { text: `Give back <b>${money(due)}</b> in change: tap the notes and coins, then <b>Give change</b>.`, el: '#till-drawer', area: '#till-ui-pay' };
     }
     return null;
   };
@@ -1596,7 +1541,7 @@ function frame(now) {
     const evs = host.update(dt, paused);
     for (const ev of evs) handleEvent(ev);
     const st = S();
-    publishGame({ state: st, view, hints: !!prefs.coachOff, missing: Object.keys(missingItems(st)).length });
+    publishGame({ state: st, view, hints: !!prefs.coachOff, missing: Object.keys(missingItems(st)).length, till: view === 'till' ? viewArg : 0 });
     if (view === 'world') { updateHUD(); showLevelUps(); }
     else if (st.phase === 'summary') updateHUD();
     if (isOpen('whole')) renderWhole();
@@ -1605,7 +1550,6 @@ function frame(now) {
     if (isOpen('notebook')) renderNotebook();
     if (isOpen('stockroom')) renderStockroom();
     if (isOpen('staff')) renderStaff();
-    if (view === 'till') renderTill();
     if (view === 'edit') renderEdit();
     renderGhostTag();
 
