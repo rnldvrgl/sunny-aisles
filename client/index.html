@@ -67,14 +67,7 @@
 
   <!-- HUD -->
   <div id="hud" class="hidden">
-    <div id="hud-tl">
-      <button id="btn-pause" class="round-btn" title="Pause (P)"><span class="ico" data-icon="pause"></span></button>
-      <div class="lvl-pill" title="Level & rating">
-        <div class="lvl-star"><span id="hud-level">1</span></div>
-        <div class="xpbar"><div id="hud-xp"></div></div>
-        <div class="rating"><span class="ico sm" data-icon="star"></span><span id="hud-rep">4.0</span></div>
-      </div>
-    </div>
+    <!-- the top bar (level, day, customers, money, stockroom, room code) is React: client/src/hud/TopBar.tsx -->
     <button id="goal-card" title="Missions (M)">
       <div class="goal-icon" id="goal-icon">⭐</div>
       <div class="goal-body">
@@ -87,25 +80,6 @@
     <div id="checklist" class="checklist hidden"></div>
     <div id="combo" class="combo hidden"></div>
 
-    <div id="hud-center">
-      <div class="day-row">
-        <div class="day-pill"><span class="ico sm" data-icon="clock"></span><span id="hud-day">Day 1 · Closed</span></div>
-        <button id="btn-day" class="day-btn">☀️ Open shop</button>
-      </div>
-      <div class="cust-pill" title="Customers served today">
-        <span class="ico" data-icon="people"></span><b id="hud-served">0</b>
-        <div class="cust-right">
-          <span id="hud-record">Record 0</span>
-          <div class="starbar"><div id="hud-starfill"></div><i id="st1">★</i><i id="st2">★</i><i id="st3">★</i></div>
-        </div>
-      </div>
-    </div>
-
-    <div id="hud-tr">
-      <div class="money-pill"><span class="ico coin" data-icon="coin"></span><span id="hud-money">₱0</span></div>
-      <button id="hud-stock" class="stock-pill" title="Stockroom"><span class="ico sm" data-icon="box"></span><span id="hud-stock-n">0/20</span></button>
-      <div id="hud-room" class="room-pill hidden" title="Share this code with friends">Room <b></b></div>
-    </div>
 
     <nav id="side">
       <button class="dock-btn blue" id="btn-missions"><span class="ico" data-icon="missions"></span><span>Goals</span></button>

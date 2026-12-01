@@ -1,12 +1,16 @@
 // Vite builds the browser game from client/ into dist/, which server.ts serves.
 // `npm run dev` runs this dev server (hot reload) next to the co-op server, and proxies /ws to it.
 import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'node:path';
 
 const SERVER = `localhost:${process.env.PORT || 3000}`;
 
 export default defineConfig({
   root: 'client',
+  plugins: [react(), tailwindcss()],
+  resolve: { alias: { '@': resolve(import.meta.dirname, 'client/src') } },
   build: {
     outDir: '../dist',
     emptyOutDir: true,

@@ -130,7 +130,9 @@ shared/data.ts       layout, products, fixtures, decor, upgrades & costs: tweak 
 shared/missions.ts   next-goal chain, daily goals, achievements
 shared/sim.ts        all game rules (customers, tills, stockroom, placement, days, missions)
 shared/types.ts      the game state, saves and commands, typed
-client/main.js       hosts (solo/online), views (world, shelf, till, edit), HUD & screens
+client/src/          the React UI (Tailwind + shadcn): game/bridge.ts connects it to the game loop
+client/src/hud/      the shop HUD, moving over from main.js one piece at a time (TopBar so far)
+client/main.js       hosts (solo/online), views (world, shelf, till, edit), the rest of the HUD & screens
 client/render3d.js   three.js scene: shop, storefront, fixtures, till close-up; characters shown as sprites
 client/sprites.js    hand-drawn 2D anime sprites (characters, cat, plants, trees) drawn on canvas
 client/art.js        drawn product packages and UI icons

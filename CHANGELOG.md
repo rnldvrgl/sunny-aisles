@@ -12,6 +12,8 @@
 - **TypeScript:** `shared/` (rules, data, missions, rng), the server, the tests and the configs are now `.ts`, type-checked with `npm run typecheck` (strict mode; CI runs it too). The game state, saves and commands have one set of types in `shared/types.ts`. Data tables give their keys as types (`CatId`, `FixtureType`, …), and ids that arrive from players are checked with `isKey()` before use. The client UI is converted as it moves to React.
 - A stocker carrying goods now records `{ p, n: 1 }` like every other carried box (it was `{ p }`), so all carried boxes share one type. Saves are unaffected.
 
+- **React UI shell:** React 19 with Tailwind CSS 4 and shadcn components, mounted over the game canvas. `client/src/game/bridge.ts` publishes a snapshot of the game each frame; components select only what they show, so they re-render only when it changes, and act through `actions` (send a command, open a panel). The **top bar** (level, rating, day and clock, open / end day, customers and stars, money, stockroom, room code) is the first React component, in the pastel look with drawn icons instead of emoji. The rest of the UI moves over screen by screen.
+
 ### Fixed
 - **Lola's guide:** while she highlights something, taps outside the spotlight and keyboard shortcuts are blocked, so players can't wander off mid-step. Skip guide always works.
 

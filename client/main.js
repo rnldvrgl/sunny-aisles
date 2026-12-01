@@ -7,6 +7,8 @@ import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from '../shared/miss
 import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS } from './render3d.js';
 import { icon, pimg } from './art.js';
 import { createDebugOverlay } from './debug.js';
+import { publishGame, bindActions } from './src/game/bridge.ts';
+import './src/mount.tsx';
 
 const $ = (s) => document.querySelector(s);
 // The save format version lives inside the save (s.v) and is upgraded by migrate() in sim.js.
@@ -247,7 +249,7 @@ function startNet(mode, code) {
   titleError('Connecting…');
   new NetHost(mode, code, (ready) => {
     host = ready; titleError(''); enterGame();
-    const pill = $('#hud-room'); pill.classList.remove('hidden'); pill.querySelector('b').textContent = ready.room;
+    publishGame({ room: ready.room });
     if (mode === 'create') bigToast(`Room ${ready.room} created: share the code with friends!`);
   }, (err) => titleError(err));
 }
@@ -616,18 +618,17 @@ function setTab(modal, tab) {
 }
 ['missions', 'notebook'].forEach((m) => document.querySelectorAll(`#${m} .tabs .tab`).forEach(t => t.addEventListener('click', () => setTab(m, t.dataset.tab))));
 
-$('#btn-pause').onclick = () => openModal('pause');
 $('#btn-missions').onclick = () => openModal('missions');
 $('#goal-card').onclick = () => openModal('missions');
 $('#btn-mail').onclick = () => openModal('mail');
 $('#btn-whole').onclick = () => openModal('whole');
 $('#btn-notebook').onclick = () => openModal('notebook');
 $('#btn-staff').onclick = () => openModal('staff');
-$('#hud-stock').onclick = () => openModal('stockroom');
 $('#btn-edit').onclick = () => openEdit();
 $('#btn-till').onclick = () => openTill(bestTill());
 $('#door-chip').onclick = () => walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload);
-$('#btn-day').onclick = () => { const ph = S().phase; if (ph === 'closed') host.send({ c: 'open' }); else if (ph === 'after') host.send({ c: 'endDay' }); };
+// The React UI (client/src) shows state from publishGame() and acts through these.
+bindActions({ send: (cmd) => host && host.send(cmd), openModal: (m) => openModal(m) });
 $('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
 function renderMute() { $('#btn-mute').textContent = prefs.muted ? '🔇 Sound off' : '🔊 Sound on'; }
 renderMute();
@@ -1379,27 +1380,8 @@ function clockText(s) {
 }
 function updateHUD() {
   const s = S();
-  setText('#hud-level', String(s.level));
-  const lo = D.xpFor(s.level), hi = D.xpFor(s.level + 1);
-  $('#hud-xp').style.width = Math.round(((s.xp - lo) / (hi - lo)) * 100) + '%';
-  setText('#hud-rep', s.rep.toFixed(1));
-  setText('#hud-money', money(s.money));
-  setText('#hud-stock-n', `${boxesUsed(s)}/${storageCap(s)}`);
-  $('#hud-stock').classList.toggle('full', boxesUsed(s) >= storageCap(s));
+  // (level, money, day, customers and the room code are drawn by the React TopBar)
   const ph = s.phase;
-  setText('#hud-day', `Day ${s.day} · ${ph === 'open' ? clockText(s) : ph === 'closing' ? 'Closing…' : 'Closed'}`);
-  const btn = $('#btn-day');
-  const showBtn = ph === 'closed' || ph === 'after';
-  btn.classList.toggle('hidden', !showBtn);
-  $('.day-row').classList.toggle('solo', !showBtn);
-  setText('#btn-day', ph === 'closed' ? '☀️ Open shop' : '🌙 End the day');
-  btn.classList.toggle('open', ph === 'closed');
-  // customers & stars
-  const goals = D.starGoals(s.level);
-  setText('#hud-served', String(s.stats.served));
-  setText('#hud-record', `Record ${s.record}`);
-  $('#hud-starfill').style.width = Math.min(100, (s.stats.served / goals[2]) * 100) + '%';
-  goals.forEach((g, i) => { const st = $('#st' + (i + 1)); st.style.left = (g / goals[2]) * 100 + '%'; st.classList.toggle('on', s.stats.served >= g); });
   // next goal (+ pulse the button it needs)
   const m = STORY[s.story];
   if (m) {
@@ -1661,6 +1643,7 @@ function frame(now) {
     const evs = host.update(dt, paused);
     for (const ev of evs) handleEvent(ev);
     const st = S();
+    publishGame({ state: st, view });
     if (view === 'world') { updateHUD(); showLevelUps(); }
     else if (st.phase === 'summary') updateHUD();
     if (isOpen('whole')) renderWhole();
