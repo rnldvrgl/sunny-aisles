@@ -7,10 +7,12 @@ const INK = '#5a3d2e';
 // Products and icons that have a painting on the sprite sheet (the rest keep their drawn art).
 const PROD_SPR = { rice: 'p_sack', flour: 'p_flourbag', soup: 'p_can', coffee: 'p_coffee', oil: 'p_oil', honey: 'p_honey', pretzel: 'p_pretzel', peanuts: 'p_peanuts',
   lolly: 'p_lolly', choc: 'p_choc', candy: 'p_candy', soda: 'p_soda', boba: 'p_bubbletea', milk: 'p_milk', cheese: 'p_cheese', eggs: 'p_eggs', apple: 'p_apple',
-  banana: 'p_banana', carrot: 'p_carrot', tomato: 'p_tomato', baguette: 'p_baguette', bagel: 'p_bagel', icecream: 'p_icecream', pizza: 'p_pizza', dumpling: 'p_dumplings' };
+  banana: 'p_banana', carrot: 'p_carrot', tomato: 'p_tomato', baguette: 'p_baguette', bagel: 'p_bagel', icecream: 'p_icecream', pizza: 'p_pizza', dumpling: 'p_dumplings',
+  pasta: 'p_pasta', popcorn: 'p_popcorn', cracker: 'p_cracker', cookie: 'p_cookie', juice: 'p_juice', fizz: 'p_fizz', butter: 'p_butter', avocado: 'p_avocado', bread: 'p_bread', croissant: 'p_croissant' };
 const ICON_SPR = { till: 'i_till', truck: 'i_truck', staff: 'i_boy', person: 'i_girl', notebook: 'i_notebook', bulb: 'i_bulb', hammer: 'i_hammer', build: 'i_hammer',
   missions: 'i_missions', mail: 'i_mail', cat: 'i_cat', basket: 'i_basket', card: 'i_card', cash: 'i_cash', heart: 'i_heart', fire: 'i_fire', medal: 'i_medal',
-  check: 'i_check', gift: 'i_gift', music: 'i_music', sound: 'i_sound', calendar: 'i_calendar', trophy: 'i_trophy' };
+  check: 'i_check', gift: 'i_gift', music: 'i_music', sound: 'i_sound', calendar: 'i_calendar', trophy: 'i_trophy',
+  box: 'i_box', rain: 'i_rain', broom: 'i_broom', bag: 'i_bag', sparkle: 'i_sparkle' };
 export const sheetIcon = (name) => ICON_SPR[name] && hasSpr(ICON_SPR[name]) ? `<img class="ic ic-spr" src="${sprURL(ICON_SPR[name])}" alt="" draggable="false">` : '';
 
 // ---------------------------------------------------------------- products

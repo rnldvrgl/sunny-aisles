@@ -292,7 +292,7 @@ function artSprite(name, h, cy = 0.02) {
 const NOTE_COL = { 1000: '#7fb3e0', 500: '#f2c94c', 200: '#8ccf86', 100: '#b9a3e3', 50: '#f08a7a', 20: '#f4a261' };
 const moneyTex = (v) => canvasTex('money:' + v, 240, 132, (g) => {
   g.lineJoin = 'round';
-  const sn = v >= 50 ? 'note_' + v : v === 20 || v === 10 ? 'coin_' + v : null;
+  const sn = v >= 50 ? 'note_' + v : v === 0.25 ? 'coin_025' : 'coin_' + v;
   if (sn && hasSpr(sn)) { const c = sprCanvas(sn), k = Math.min(232 / c.width, 124 / c.height); g.drawImage(c, 120 - c.width * k / 2, 66 - c.height * k / 2, c.width * k, c.height * k); return; }
   if (v === 'card') { g.fillStyle = '#7ec4e8'; g.beginPath(); g.roundRect(8, 10, 224, 112, 16); g.fill(); g.lineWidth = 7; g.strokeStyle = '#5a3d2e'; g.stroke(); g.fillStyle = '#5a3d2e'; g.fillRect(8, 34, 224, 20); g.fillStyle = '#ffd36b'; g.beginPath(); g.roundRect(28, 70, 46, 32, 6); g.fill(); g.stroke(); return; }
   g.save(); g.translate(120, 66); g.rotate(-0.12);
@@ -354,7 +354,7 @@ const SPR_PX = 1.5 / 178;                  // world units per sheet pixel (the b
 const SPR_SETS = {
   boy: { front: 'boy_front', side: 'boy_side', back: 'boy_back', walk: ['boy_walk1', 'boy_walk2'], carry: ['boy_carry1'], base: 'right' },
   girl: { front: 'girl_front', side: 'girl_side', back: 'girl_back', walk: ['girl_walk1', 'girl_walk2'], carry: ['girl_carry1'], base: 'left' },
-  cashier: { front: 'girl_scan', base: 'left' },
+  cashier: { front: 'staff_cashier', base: 'right' },
   janitor: { front: 'staff_janitor', base: 'left' }, porter: { front: 'staff_porter', base: 'left' }, stocker: { front: 'staff_stocker', base: 'right' },
   buyer: { front: 'staff_buyer', base: 'right' }, opener: { front: 'staff_opener', base: 'left' }, bagger: { front: 'staff_bagger', base: 'right' }, courier: { front: 'staff_courier', base: 'left' },
   grandma: { front: 'cust_grandma', base: 'right', hasBasket: true }, beanie: { front: 'cust_beanie', base: 'left' }, mum: { front: 'cust_mum', base: 'right', hasBasket: true },
@@ -365,7 +365,7 @@ const sprTexCache = new Map();
 function sprTex(name, mirror) {
   const k = name + (mirror ? '|m' : '');
   let t = sprTexCache.get(k);
-  if (!t) { t = new THREE.CanvasTexture(sprCanvas(name, mirror)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; sprTexCache.set(k, t); }
+  if (!t) { t = new THREE.CanvasTexture(sprCanvas(name, mirror)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData.spr = name; sprTexCache.set(k, t); }
   return t;
 }
 function sprBoard(name, mirror = false) {
@@ -1363,7 +1363,8 @@ export class World {
     if (C.body.material.map !== ctex) {
       C.body.material.map = ctex; C.body.material.needsUpdate = true;
       const im = ctex.image, sheet = im && im.width !== 192;            // sheet drawings keep their own shape
-      C.body.scale.set(sheet ? im.width * SPR_PX * 0.9 : 0.62, sheet ? im.height * SPR_PX * 0.9 : 0.62, 1);
+      const ck = SPR_PX * 0.9 * sprScale(ctex.userData.spr || '');
+      C.body.scale.set(sheet ? im.width * ck : 0.62, sheet ? im.height * ck : 0.62, 1);
       C.body.center.set(0.5, sheet ? 0.03 : 0.06);
     }
     C.body.position.y = moving ? Math.abs(Math.sin(t * 14)) * 0.03 : 0;

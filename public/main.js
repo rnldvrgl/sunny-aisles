@@ -15,7 +15,7 @@ import { audio, setAmbience } from './audio.js';
 const NOTE_C = { 1000: '#7fb3e0', 500: '#f2c94c', 200: '#8ccf86', 100: '#b9a3e3', 50: '#f08a7a', 20: '#f4a261' };
 const COIN_C = { 10: ['#e8d08a', '#c9c2b8'], 5: ['#f0cf6a', '#d9b44a'], 1: ['#d6dbe2', '#b4bcc8'], 0.25: ['#e3ad7c', '#c48a58'] };
 function moneySVG(v) {
-  const sn = v >= 50 ? 'note_' + v : v === 20 || v === 10 ? 'coin_' + v : null;
+  const sn = v >= 50 ? 'note_' + v : v === 0.25 ? 'coin_025' : 'coin_' + v;
   if (sn && hasSpr(sn)) return `<img class="${v >= 50 ? 'note-svg' : 'coin-svg'} spr-money" src="${sprURL(sn)}" alt="" draggable="false">`;
   if (v >= 20) {
     const c = NOTE_C[v] || '#9fd3bd';
