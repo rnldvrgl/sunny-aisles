@@ -111,27 +111,50 @@ export const SPR = {
   i_sound: [1184, 702, 49, 48],
   i_calendar: [1239, 702, 49, 48],
   i_trophy: [1294, 702, 49, 48],
+  // bigger, cleaner character art (art/chars.png, art/actions.png): [x, y, w, h, sheet, scale]
+  boy_front: [52, 29, 150, 346, 1, 0.5145],
+  boy_3q: [433, 28, 148, 348, 1, 0.5145],
+  boy_side: [758, 28, 144, 346, 1, 0.5145],
+  boy_back: [1175, 29, 149, 342, 1, 0.5145],
+  girl_front: [53, 426, 148, 318, 1, 0.5145],
+  girl_3q: [442, 425, 139, 320, 1, 0.5145],
+  girl_side: [765, 426, 118, 318, 1, 0.5145],
+  girl_back: [1183, 426, 147, 317, 1, 0.5145],
+  boy_walk1: [46, 36, 153, 315, 2, 0.5145],
+  boy_walk2: [280, 37, 149, 310, 2, 0.5145],
+  boy_carry1: [511, 37, 156, 315, 2, 0.5145],
+  boy_scan: [720, 37, 154, 315, 2, 0.5145],
+  boy_wave: [952, 35, 166, 317, 2, 0.5145],
+  boy_mop: [1129, 45, 206, 321, 2, 0.5145],
+  girl_walk1: [43, 433, 167, 306, 2, 0.5145],
+  girl_walk2: [273, 433, 166, 305, 2, 0.5145],
+  girl_carry1: [506, 436, 170, 304, 2, 0.5145],
+  girl_scan2: [709, 434, 184, 306, 2, 0.5145],
+  girl_wave2: [958, 437, 157, 303, 2, 0.5145],
+  girl_mop2: [1150, 435, 190, 308, 2, 0.5145],
 };
-const SRC = 'art/sheet.png';
-let img = null;
-export const sheetReady = new Promise((res) => {
+const SRCS = ['art/sheet.png', 'art/chars.png', 'art/actions.png'];
+const imgs = [];
+export const sheetReady = Promise.all(SRCS.map((src, i) => new Promise((res) => {
   const im = new Image();
-  im.onload = () => { img = im; res(true); };
+  im.onload = () => { imgs[i] = im; res(true); };
   im.onerror = () => res(false);          // the game falls back to its drawn art
-  im.src = SRC;
-});
-export const hasSpr = (name) => !!(img && SPR[name]);
+  im.src = src;
+})));
+// how much a sprite is scaled to match the main sheet's size
+export const sprScale = (name) => (SPR[name] && SPR[name][5]) || 1;
+export const hasSpr = (name) => !!(SPR[name] && imgs[SPR[name][4] || 0]);
 const cache = new Map();
 // A canvas holding one sprite (optionally mirrored), with a little padding.
 export function sprCanvas(name, mirror = false) {
   const k = name + (mirror ? '|m' : '');
   if (cache.has(k)) return cache.get(k);
-  const b = SPR[name]; if (!img || !b) return null;
+  const b = SPR[name]; const im = b && imgs[b[4] || 0]; if (!im) return null;
   const [x, y, w, h] = b, P = 2, c = document.createElement('canvas');
   c.width = w + P * 2; c.height = h + P * 2;
   const g = c.getContext('2d');
   if (mirror) { g.translate(c.width, 0); g.scale(-1, 1); }
-  g.drawImage(img, x, y, w, h, P, P, w, h);
+  g.drawImage(im, x, y, w, h, P, P, w, h);
   cache.set(k, c);
   return c;
 }

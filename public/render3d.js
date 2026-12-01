@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import * as D from './shared/data.js';
 import { productCanvas } from './art.js';
 import { buildChar3D } from './char3d.js';
-import { sprCanvas, hasSpr } from './sheet.js';
+import { sprCanvas, hasSpr, sprScale } from './sheet.js';
 import { drawChibi, drawCat, PROPS, ART, SKIN, HAIR_COLORS, EYE_COLORS, CW, CH } from './sprites.js';
 
 const { W, H } = D;
@@ -352,8 +352,8 @@ export const setCharStyle = (s) => { CHAR_STYLE = s === '3d' ? '3d' : 'sprite'; 
 const SPR_PX = 1.5 / 178;                  // world units per sheet pixel (the boy is ~178 px tall)
 // Each set lists the drawings it has; base = which way its side/¾ art faces.
 const SPR_SETS = {
-  boy: { front: 'boy_front', side: 'boy_side', back: 'boy_back', walk: ['boy_walk1', 'boy_walk2'], carry: ['boy_carry1', 'boy_carry2'], base: 'left' },
-  girl: { front: 'girl_wave', base: 'right' },
+  boy: { front: 'boy_front', side: 'boy_side', back: 'boy_back', walk: ['boy_walk1', 'boy_walk2'], carry: ['boy_carry1'], base: 'right' },
+  girl: { front: 'girl_front', side: 'girl_side', back: 'girl_back', walk: ['girl_walk1', 'girl_walk2'], carry: ['girl_carry1'], base: 'left' },
   cashier: { front: 'girl_scan', base: 'left' },
   janitor: { front: 'staff_janitor', base: 'left' }, porter: { front: 'staff_porter', base: 'left' }, stocker: { front: 'staff_stocker', base: 'right' },
   buyer: { front: 'staff_buyer', base: 'right' }, opener: { front: 'staff_opener', base: 'left' }, bagger: { front: 'staff_bagger', base: 'right' }, courier: { front: 'staff_courier', base: 'left' },
@@ -373,7 +373,7 @@ function sprBoard(name, mirror = false) {
   sp.center.set(0.5, 0.01); sizeBoard(sp, name);
   return sp;
 }
-function sizeBoard(sp, name) { const c = sprCanvas(name); sp.scale.set(c.width * SPR_PX, c.height * SPR_PX, 1); }
+function sizeBoard(sp, name) { const c = sprCanvas(name), k = SPR_PX * sprScale(name); sp.scale.set(c.width * k, c.height * k, 1); }
 const useSprites = (L) => CHAR_STYLE === 'sprite' && L && L.spr && SPR_SETS[L.spr] && hasSpr(SPR_SETS[L.spr].front);
 function buildSpriteChar(L) {
   const set = SPR_SETS[L.spr], root = new THREE.Group();
@@ -391,7 +391,7 @@ function buildSpriteChar(L) {
       if (walking) step += dt; else step = 0;
       const f = Math.floor(step / 0.2) % 2;
       let name = set.front, faceLeft = set.base === 'left';
-      if (o.carry && set.carry) name = set.carry[walking ? f : 0];
+      if (o.carry && set.carry) name = set.carry[walking ? f % set.carry.length : 0];
       else if (view === 'back' && set.back) name = set.back;
       else if (walking && set.walk) name = set.walk[f];
       else if ((view === 'left' || view === 'right') && set.side) name = set.side;
@@ -403,7 +403,7 @@ function buildSpriteChar(L) {
       body.position.y = walking ? Math.abs(Math.sin(phase)) * 0.06 : 0;
       body.material.rotation = walking ? Math.sin(phase) * 0.05 : 0;
       const br = walking ? 1 : 1 + Math.sin(phase) * 0.012;
-      const c = sprCanvas(name); body.scale.set(c.width * SPR_PX * (2 - br), c.height * SPR_PX * br, 1);
+      const c = sprCanvas(name), k = SPR_PX * sprScale(name); body.scale.set(c.width * k * (2 - br), c.height * k * br, 1);
       if (box) { box.visible = !!o.carry && !set.carry; box.position.y = 0.62 + body.position.y; }
       if (bsk) { bsk.visible = !!o.basket && !set.hasBasket; bsk.position.y = 0.48 + body.position.y; bsk.position.x = mirror === faceLeft ? 0.22 : -0.22; }
     },
