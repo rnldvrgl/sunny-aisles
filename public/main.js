@@ -1880,7 +1880,7 @@ function renderReceipt(s) {
 if (new URLSearchParams(location.search).has('solo')) {
   if (ensureWorld()) { host = new LocalHost(loadSave()); enterGame(); }
 }
-// Hook for automated browser tests.
+// Read-only handle for the browser tests and the console.
 window.__game = { get host() { return host; }, get world() { return world; }, setView, openModal, get view() { return view; } };
 
 // ---------------------------------------------------------------- guide (in-play tutorial)
