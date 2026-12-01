@@ -328,7 +328,6 @@ function handleEvent(ev) {
       world.floatText(ev.x, ev.y, ev.text, '#2f7d58');
       if (ev.tip > 0) setTimeout(() => world.floatText(ev.x, ev.y, `+${money(ev.tip)} tip${ev.combo > 1 ? ` · 🔥×${ev.combo}` : ''}`, '#e8775a', 1.8), 350);
       if (ev.exact && view === 'till' && viewArg === ev.till) toast('✨ Perfect change!');
-      if (ev.combo > 1) { const el = $('#combo'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
       break;
     case 'stock': {
       if (ev.player === host.me && ev.text === '+1') { stockTick(ev.n, ev.cap); break; }
@@ -423,7 +422,6 @@ function doChecklist(k) {
     walkThen(new Set(accessTiles(f).map(([x, y]) => key(x, y))), () => openShelf(f.id));
   }
 }
-$('#checklist').addEventListener('click', (e) => { const it = e.target.closest('[data-k]'); if (it) doChecklist(it.dataset.k); });
 
 function nearestInteract(s, me) {
   let best = null;
@@ -618,17 +616,15 @@ function setTab(modal, tab) {
 }
 ['missions', 'notebook'].forEach((m) => document.querySelectorAll(`#${m} .tabs .tab`).forEach(t => t.addEventListener('click', () => setTab(m, t.dataset.tab))));
 
-$('#btn-missions').onclick = () => openModal('missions');
-$('#goal-card').onclick = () => openModal('missions');
-$('#btn-mail').onclick = () => openModal('mail');
-$('#btn-whole').onclick = () => openModal('whole');
-$('#btn-notebook').onclick = () => openModal('notebook');
-$('#btn-staff').onclick = () => openModal('staff');
-$('#btn-edit').onclick = () => openEdit();
-$('#btn-till').onclick = () => openTill(bestTill());
-$('#door-chip').onclick = () => walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload);
 // The React UI (client/src) shows state from publishGame() and acts through these.
-bindActions({ send: (cmd) => host && host.send(cmd), openModal: (m) => openModal(m) });
+bindActions({
+  send: (cmd) => host && host.send(cmd),
+  openModal: (m) => openModal(m),
+  openTill: () => openTill(bestTill()),
+  openEdit: () => openEdit(),
+  unloadDoor: () => walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload),
+  checklist: (k) => doChecklist(k),
+});
 $('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
 function renderMute() { $('#btn-mute').textContent = prefs.muted ? '🔇 Sound off' : '🔊 Sound on'; }
 renderMute();
@@ -1361,7 +1357,6 @@ function renderGhostTag() {
 
 // ---------------------------------------------------------------- HUD
 const hudCache = {};
-let pulsing = null;
 const levelUpQueue = [];
 function showLevelUps() {
   if (!levelUpQueue.length || anyModal() || view !== 'world') return;
@@ -1380,40 +1375,8 @@ function clockText(s) {
 }
 function updateHUD() {
   const s = S();
-  // (level, money, day, customers and the room code are drawn by the React TopBar)
   const ph = s.phase;
-  // next goal (+ pulse the button it needs)
-  const m = STORY[s.story];
-  if (m) {
-    const v = Math.min(m.n, m.val(s));
-    setText('#goal-icon', m.icon); setText('#goal-text', m.text); setText('#goal-prog', fmtGoal(m, v));
-    setText('#goal-hint', m.hint && (prefs.coachOff || s.story >= 10) ? '👉 ' + m.hint : '');
-    $('#goal-bar').style.width = Math.round((v / m.n) * 100) + '%';
-  } else { setText('#goal-text', 'All goals complete! 🎉'); setText('#goal-prog', ''); setText('#goal-hint', ''); $('#goal-bar').style.width = '100%'; }
-  const want = m && m.ui && !(m.fmt === 'money' && s.money < m.n) ? m.ui : null;
-  if (want !== pulsing) { if (pulsing) $(pulsing)?.classList.remove('pulse'); if (want) $(want)?.classList.add('pulse'); pulsing = want; }
-  // morning checklist (while closed) and combo (while open)
-  const cl = $('#checklist');
-  if (ph === 'closed') {
-    const list = prepList(s), sig = JSON.stringify([list, s.streak]);
-    cl.classList.remove('hidden');
-    if (cl.dataset.sig !== sig) {
-      cl.dataset.sig = sig;
-      const all = list.every(i => i.done);
-      cl.innerHTML = `<h4>☀️ Morning jobs <span>${s.streak ? `🔥 ${s.streak}` : ''}</span></h4>` +
-        list.map(i => `<div class="ci ${i.done ? 'done' : ''}" data-k="${i.k}" title="${i.text}"><span class="box">${i.done ? '✓' : ''}</span><span>${i.icon}</span><span class="tx">${i.text}</span></div>`).join('') +
-        `<div class="bonus">${all ? '✨ All set! Open the shop for your prep bonus' : 'Finish all four before opening for a bonus & streak'}</div>`;
-    }
-  } else cl.classList.add('hidden');
-  const cb = $('#combo');
-  cb.classList.toggle('hidden', !(s.combo > 1 && (ph === 'open' || ph === 'closing')));
-  setText('#combo', `🔥 Happy combo ×${s.combo}`);
-  // chips & badges
-  $('#door-chip').classList.toggle('hidden', !s.pallet.length);
-  setText('#door-chip', `🚚 ${s.pallet.length} at the door!`);
-  setBadge('#whole-badge', Object.keys(missingItems(s)).length);
-  setBadge('#mail-badge', s.mail.filter(m => m.state === 'new').length);
-  setBadge('#till-badge', s.tills.reduce((a, t) => a + (t.open && !t.staff && !t.op ? t.line.length : 0), 0));
+  // (goal card, checklist, combo, door chip, buttons and badges are React too: client/src/hud)
 
   const sum = $('#summary');
   if (ph === 'summary') {
@@ -1643,7 +1606,7 @@ function frame(now) {
     const evs = host.update(dt, paused);
     for (const ev of evs) handleEvent(ev);
     const st = S();
-    publishGame({ state: st, view });
+    publishGame({ state: st, view, hints: !!prefs.coachOff, missing: Object.keys(missingItems(st)).length });
     if (view === 'world') { updateHUD(); showLevelUps(); }
     else if (st.phase === 'summary') updateHUD();
     if (isOpen('whole')) renderWhole();

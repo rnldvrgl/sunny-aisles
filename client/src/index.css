@@ -7,6 +7,8 @@
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
+/* Phones and short landscape screens: the same breakpoint the old style.css uses. */
+@custom-variant compact { @media (max-width: 760px), (max-height: 560px) { @slot; } }
 
 :root {
   --radius: 1rem;

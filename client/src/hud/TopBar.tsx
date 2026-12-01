@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { peso, xpFor, starGoals } from '../../../shared/data.ts';
 import { boxesUsed, storageCap } from '../../../shared/sim.ts';
 
-const pill = 'pointer-events-auto flex items-center gap-2 rounded-full border-2 border-white bg-card/95 shadow-pill font-display font-semibold text-cocoa';
+const pill = 'pointer-events-auto flex items-center gap-2 whitespace-nowrap rounded-full border-2 border-white bg-card/95 shadow-pill font-display font-semibold text-cocoa';
 
 export function TopBar() {
   const v = useGame(({ state: s, view, room }) => {
@@ -30,34 +30,35 @@ export function TopBar() {
   return (
     <div className="sa-ui pointer-events-none fixed inset-x-0 top-0 z-[4] select-none">
       {/* left: pause, level, rating */}
-      <div className="absolute left-3 top-3 flex items-center gap-2 max-sm:left-1.5 max-sm:top-1.5 max-sm:gap-1">
+      <div className="absolute left-3 top-3 flex items-center gap-2 compact:left-1.5 compact:top-1.5 compact:gap-1">
         <button id="btn-pause" title="Pause (P)" onClick={() => actions.openModal('pause')}
           className="pointer-events-auto grid size-11 place-items-center rounded-full border-2 border-white bg-peach shadow-pill transition active:translate-y-0.5">
           <Icon name="pause" className="size-6" />
         </button>
-        <div className={cn(pill, 'h-11 pl-1 pr-3 max-sm:pr-2')} title="Level and rating">
+        <div className={cn(pill, 'h-11 pl-1 pr-3 compact:pr-2')} title="Level and rating">
           <div className="grid size-9 place-items-center rounded-full bg-butter text-lg leading-none text-[#7a5410]">{v.level}</div>
-          <Progress value={v.xp} className="h-2.5 w-16 bg-muted max-sm:w-10 [&>[data-slot=progress-indicator]]:bg-mint" />
+          <Progress value={v.xp} className="h-2.5 w-16 bg-muted compact:w-10 [&>[data-slot=progress-indicator]]:bg-mint" />
           <span className="flex items-center gap-1 text-base"><Icon name="star" className="size-5" />{v.rep}</span>
         </div>
       </div>
 
       {/* centre: day + clock, open / end button, customers and stars */}
-      <div className="absolute left-1/2 top-3 grid -translate-x-1/2 justify-items-center gap-2 max-sm:top-14">
+      {/* phones: a second row under the level pill, left-aligned, so the right column keeps its space */}
+      <div className="absolute left-1/2 top-3 grid -translate-x-1/2 justify-items-center gap-2 compact:left-1.5 compact:top-[52px] compact:translate-x-0 compact:justify-items-start compact:gap-1.5">
         <div className="flex items-center gap-1.5">
-          <div className={cn(pill, 'h-11 px-4 text-lg max-sm:h-9 max-sm:text-base')}>
+          <div className={cn(pill, 'h-11 px-4 text-lg compact:h-9 compact:gap-1 compact:px-2.5 compact:text-sm')}>
             <Icon name="clock" className="size-5" />Day {v.day} · {when}
           </div>
           {dayAction && (
             <button id="btn-day" onClick={() => actions.send({ c: dayAction === 'open' ? 'open' : 'endDay' })}
-              className={cn('pointer-events-auto flex h-11 items-center gap-1.5 rounded-full border-2 border-white px-4 font-display text-lg font-semibold shadow-pill transition active:translate-y-0.5 max-sm:h-9 max-sm:text-base',
+              className={cn('pointer-events-auto flex h-11 items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-white px-4 font-display text-lg font-semibold shadow-pill transition active:translate-y-0.5 compact:h-9 compact:px-3 compact:text-sm',
                 dayAction === 'open' ? 'bg-primary text-primary-foreground' : 'bg-lavender text-[#3e2c66]')}>
               <Icon name={dayAction === 'open' ? 'sun' : 'moon'} className="size-5" />
               {dayAction === 'open' ? 'Open shop' : 'End the day'}
             </button>
           )}
         </div>
-        <div className={cn(pill, 'h-10 pl-2 pr-3')} title="Customers served today">
+        <div className={cn(pill, 'h-10 pl-2 pr-3 compact:h-9')} title="Customers served today">
           <Icon name="people" className="size-7" />
           <b className="text-xl">{v.served}</b>
           <div className="grid gap-0.5">
@@ -74,9 +75,9 @@ export function TopBar() {
       </div>
 
       {/* right: money, stockroom, room code */}
-      <div className="absolute right-3 top-3 grid justify-items-end gap-2 max-sm:right-1.5 max-sm:top-1.5">
-        <div className={cn(pill, 'h-12 min-w-36 pl-1.5 pr-4 text-2xl max-sm:h-10 max-sm:min-w-0 max-sm:text-lg')}>
-          <Icon name="coin" className="size-9 max-sm:size-7" /><span id="hud-money">{v.money}</span>
+      <div className="absolute right-3 top-3 grid justify-items-end gap-2 compact:right-1.5 compact:top-1.5">
+        <div className={cn(pill, 'h-12 min-w-36 pl-1.5 pr-4 text-2xl compact:h-10 compact:min-w-0 compact:text-lg')}>
+          <Icon name="coin" className="size-9 compact:size-7" /><span id="hud-money">{v.money}</span>
         </div>
         <button id="hud-stock" title="Stockroom" onClick={() => actions.openModal('stockroom')}
           className={cn(pill, 'h-9 px-3 text-base transition active:translate-y-0.5', v.boxes >= v.cap && 'bg-accent text-destructive')}>

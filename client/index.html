@@ -68,34 +68,8 @@
   <!-- HUD -->
   <div id="hud" class="hidden">
     <!-- the top bar (level, day, customers, money, stockroom, room code) is React: client/src/hud/TopBar.tsx -->
-    <button id="goal-card" title="Missions (M)">
-      <div class="goal-icon" id="goal-icon">⭐</div>
-      <div class="goal-body">
-        <div class="goal-top"><span>Next goal</span><span id="goal-prog"></span></div>
-        <b id="goal-text"></b>
-        <div class="bar"><div id="goal-bar"></div></div>
-        <div id="goal-hint" class="goal-hint"></div>
-      </div>
-    </button>
-    <div id="checklist" class="checklist hidden"></div>
-    <div id="combo" class="combo hidden"></div>
 
-
-    <nav id="side">
-      <button class="dock-btn blue" id="btn-missions"><span class="ico" data-icon="missions"></span><span>Goals</span></button>
-      <button class="dock-btn purple" id="btn-mail"><span class="ico" data-icon="mail"></span><span>Mail</span><em class="badge hidden" id="mail-badge"></em></button>
-    </nav>
-
-    <button id="door-chip" class="chip hidden"></button>
-    <nav id="dock-left">
-      <button class="dock-btn red big" id="btn-till"><span class="ico" data-icon="till"></span><span>Till</span><em class="badge hidden" id="till-badge"></em></button>
-      <button class="dock-btn yellow big" id="btn-whole"><span class="ico" data-icon="truck"></span><span>Wholesaler</span><em class="badge hidden" id="whole-badge"></em></button>
-    </nav>
-    <nav id="dock-right">
-      <button class="dock-btn blue big" id="btn-staff"><span class="ico" data-icon="staff"></span><span>Staff</span></button>
-      <button class="dock-btn purple big" id="btn-notebook"><span class="ico" data-icon="notebook"></span><span>Notebook</span></button>
-      <button class="dock-btn green big" id="btn-edit"><span class="ico" data-icon="hammer"></span><span>Build</span></button>
-    </nav>
+    <!-- goal card, morning checklist, combo, door chip and the dock buttons: client/src/hud (React) -->
   </div>
 
   <button id="action-hint" class="hidden"></button>
