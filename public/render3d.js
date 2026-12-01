@@ -374,6 +374,10 @@ export class World {
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
     this.camPos = v3(W / 2, 10, H + 6);
     this.camLook = v3(W / 2, 0, H / 2);
+    // Player camera control in the shop and edit views: a pan offset (world units) and a zoom factor.
+    this.pan = v3(0, 0, 0);
+    this.zoomMul = 1;
+    this.camSnap = false;
     this.raycaster = new THREE.Raycaster();
 
     this.hemi = new THREE.HemisphereLight('#fff6ea', '#caa27c', 1.8);
@@ -856,16 +860,39 @@ export class World {
       return { look, pos: v3(11.5, 2.6 + far, -9.5 * far) };
     }
     if (ctx.view === 'edit') {
-      const look = v3(W / 2, 0, H / 2 - 0.2);
-      const d = this.fitDist(W - 0.5, H * 0.75) * 1.02;
+      const look = this.panned(v3(W / 2, 0, H / 2 - 0.2));
+      const d = this.fitDist(W - 0.5, H * 0.75) * 1.02 * this.zoomMul;
       return { look, pos: look.clone().addScaledVector(v3(0, 0.86, 0.5).normalize(), d) };
     }
     const p = ctx.selfPos || { x: W / 2, y: H / 2 };
     const zoom = a < 0.8 ? 1.55 : a < 1.3 ? 1.2 : 1;
-    const look = v3(Math.min(W - 6, Math.max(6, p.x)), 0.4, Math.min(H - 3.5, Math.max(3.5, p.y)) - 0.4);
+    const look = this.panned(v3(Math.min(W - 6, Math.max(6, p.x)), 0.4, Math.min(H - 3.5, Math.max(3.5, p.y)) - 0.4));
     // A slightly lower angle so you can see the characters' faces.
-    return { look, pos: look.clone().add(v3(0, 7.4 * zoom, 8.6 * zoom)) };
+    return { look, pos: look.clone().add(v3(0, 7.4 * zoom * this.zoomMul, 8.6 * zoom * this.zoomMul)) };
   }
+  // Follow point + the player's pan, kept over the shop floor.
+  panned(look) {
+    look.x = Math.min(W - 0.5, Math.max(0.5, look.x + this.pan.x));
+    look.z = Math.min(H + 0.5, Math.max(0.5, look.z + this.pan.z));
+    return look;
+  }
+  // Drag by screen pixels: the floor under the finger moves with it.
+  panBy(dxPx, dyPx) {
+    const toLook = v3(0, 0, 0).subVectors(this.camLook, this.camPos);
+    const dist = toLook.length();
+    const perPx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / (this._h || window.innerHeight);
+    const down = Math.max(0.35, -toLook.normalize().y);   // screen-up maps to more floor when the camera is low
+    const lim = D.CAMERA.panLimit;
+    this.pan.x = Math.min(lim, Math.max(-lim, this.pan.x - dxPx * perPx));
+    this.pan.z = Math.min(lim, Math.max(-lim, this.pan.z - (dyPx * perPx) / down));
+    this.camSnap = true;
+  }
+  // f > 1 zooms in.
+  zoomBy(f) {
+    const c = D.CAMERA;
+    this.zoomMul = Math.min(c.zoomOut, Math.max(c.zoomIn, this.zoomMul / f));
+  }
+  recenter() { this.pan.set(0, 0, 0); }
 
   // ---------------- per-frame sync
   update(s, ctx, dt) {
@@ -875,7 +902,8 @@ export class World {
     const { me, selfPos, solo, view } = ctx;
 
     const goal = this.cameraGoal(s, ctx);
-    const k = ctx.snap ? 1 : 1 - Math.exp(-dt * 6);
+    const k = ctx.snap || this.camSnap ? 1 : 1 - Math.exp(-dt * 6);
+    this.camSnap = false;
     this.camPos.lerp(goal.pos, k); this.camLook.lerp(goal.look, k);
     this.camera.position.copy(this.camPos); this.camera.lookAt(this.camLook);
 

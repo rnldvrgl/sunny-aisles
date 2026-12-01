@@ -33,6 +33,35 @@ test('solo: the shop loads and the till opens', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('camera: dragging pans, the wheel zooms, and a drag is not a tap', async ({ page }) => {
+  const errors = await boot(page, '/?solo');
+  await page.waitForFunction(() => window.__game?.host?.state?.players?.me);
+  const vp = page.viewportSize();
+  const cx = vp.width / 2, cy = vp.height / 2;
+  const me = () => page.evaluate(() => { const p = window.__game.host.state.players.me; return [p.x, p.y]; });
+  const before = await me();
+
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(cx - i * 15, cy - i * 8);
+  await page.mouse.up();
+  const pan = await page.evaluate(() => ({ x: window.__game.world.pan.x, z: window.__game.world.pan.z }));
+  expect(pan.x).toBeGreaterThan(0.5);   // dragged left: the view moves right
+  expect(pan.z).toBeGreaterThan(0.2);   // dragged up: the view moves towards the front
+
+  await page.mouse.wheel(0, -300);
+  await expect.poll(() => page.evaluate(() => window.__game.world.zoomMul)).toBeLessThan(1);
+
+  await page.waitForTimeout(400);
+  expect(await me()).toEqual(before);    // the drag did not send the shopkeeper walking
+
+  // A plain tap on the (empty) floor still walks there, and walking re-centres the camera.
+  await page.mouse.click(cx + vp.width * 0.15, cy);
+  await expect.poll(async () => JSON.stringify(await me())).not.toBe(JSON.stringify(before));
+  expect(await page.evaluate(() => window.__game.world.pan.length())).toBe(0);
+  expect(errors).toEqual([]);
+});
+
 test('co-op: a friend joins by room code and both see two players', async ({ page: host, playwright }, info) => {
   // The guest gets its own browser, like a second device: software WebGL in one shared GPU
   // process is too slow for two full game pages.

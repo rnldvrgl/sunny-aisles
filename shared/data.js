@@ -18,6 +18,9 @@ export const START_MONEY = k(220);
 // x = 0 (left) and x = W-1 (right). The front (y = H-1) is open towards the camera.
 export const W = 18;
 export const H = 13;
+// Player camera: drag to pan, pinch / wheel to zoom (shop and edit views).
+// zoomIn / zoomOut multiply the camera distance; panLimit is how far (tiles) you can drag from the follow point.
+export const CAMERA = { zoomIn: 0.6, zoomOut: 1.5, panLimit: 7, wheelStep: 1.12 };
 export const DOOR = [[8, 0], [9, 0]];          // customers come in and leave here
 export const PALLET = { x: 11, y: 1 };          // deliveries are dropped here
 export const STOCKROOM_DOOR = { x: 16, y: 6 };  // tile in front of the stockroom door (right wall)

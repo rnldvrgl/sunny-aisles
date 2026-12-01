@@ -345,6 +345,7 @@ const edit = { tab: 'fixture', armed: null, dragging: false, ghost: null, sel: n
 
 function setView(v, arg = null) {
   if (view === 'till' && (v !== 'till' || arg !== viewArg)) host.send({ c: 'tillLeave' });
+  if (v !== view && (v === 'edit' || view === 'edit')) world.recenter();
   view = v; viewArg = arg;
   $('#hud').classList.toggle('hidden', v !== 'world');
   $('#shelf-ui').classList.toggle('hidden', v !== 'shelf');
@@ -388,6 +389,7 @@ function openEdit() {
 // ---------------------------------------------------------------- walking & interaction
 let walk = null;
 function walkThen(goals, fn) {
+  world.recenter();   // walking brings the camera back to follow you
   const me = host.self;
   const sx = Math.floor(me.x), sy = Math.floor(me.y);
   if (goals.has(key(sx, sy))) { walk = null; if (fn) fn(); return; }
@@ -549,14 +551,43 @@ function hoverLabel(hit) {
 }
 
 // ---------------------------------------------------------------- pointer on the 3D view
-let down = null;
-canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
-canvas.addEventListener('pointermove', (e) => { if (view === 'edit' && (edit.armed || edit.moving)) updateGhost(e.clientX, e.clientY); });
+// A tap acts; a drag pans the camera; two fingers (or the wheel) zoom. Drags never count as taps.
+let down = null, panning = false, pinchD = 0;
+const ptrs = new Map();
+const canPan = () => (view === 'world' || (view === 'edit' && !edit.armed && !edit.moving)) && !anyModal();
+canvas.addEventListener('pointerdown', (e) => {
+  if (!ptrs.size) { panning = false; down = { x: e.clientX, y: e.clientY }; }
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  pinchD = 0;
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (view === 'edit' && (edit.armed || edit.moving)) updateGhost(e.clientX, e.clientY);
+  const p = ptrs.get(e.pointerId);
+  if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  if (!canPan()) return;
+  if (ptrs.size >= 2) {
+    const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchD) world.zoomBy(d / pinchD);
+    pinchD = d; panning = true;
+    return;
+  }
+  if (!panning && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) panning = true;
+  if (panning) world.panBy(dx, dy);
+});
+canvas.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); pinchD = 0; });
+canvas.addEventListener('wheel', (e) => {
+  if (!canPan()) return;
+  e.preventDefault();
+  world.zoomBy(e.deltaY < 0 ? D.CAMERA.wheelStep : 1 / D.CAMERA.wheelStep);
+}, { passive: false });
 canvas.addEventListener('pointerup', (e) => {
+  ptrs.delete(e.pointerId); pinchD = 0;
   if (!host || !down) return;
-  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12;
-  down = null;
-  if (moved || anyModal()) return;
+  const moved = panning || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12;
+  if (!ptrs.size) down = null;
+  if (moved || ptrs.size || anyModal()) return;
   if (view === 'world') tapWorld(e.clientX, e.clientY);
   else if (view === 'till') {
     const t = S().tills[viewArg];
