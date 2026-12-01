@@ -35,6 +35,6 @@ Each item is also a GitHub issue. Priority: **P1** next up, **P2** soon, **P3** 
 
 | Issue | Item | Priority |
 | --- | --- | --- |
-| [#16](https://github.com/rnldvrgl/sunny-aisles/issues/16) | **Automated tests in the repo**: move the headless sim tests into `test/`, add a browser smoke test (Playwright), and run them in GitHub Actions. | P1 |
-| [#17](https://github.com/rnldvrgl/sunny-aisles/issues/17) | **Performance pass on phones**: profile frame rate, cap texture caches, lower shadow quality on weak devices. | P2 |
+| [#16](https://github.com/rnldvrgl/sunny-aisles/issues/16) | ~~**Automated tests in the repo**~~ ✅ Done in M0: seeded sim tests in `test/`, Playwright smoke tests in `e2e/`, GitHub Actions. | — |
+| [#17](https://github.com/rnldvrgl/sunny-aisles/issues/17) | **Performance pass on phones**: profile frame rate, cap texture caches, lower shadow quality on weak devices. The `?debug` overlay (M0) shows fps and draw calls; an empty shop already uses ~164 draw calls. | P1 |
 | [#18](https://github.com/rnldvrgl/sunny-aisles/issues/18) | **Balancing pass with real players**: XP pace, prices in pesos, wages vs income, star targets. | P2 |
