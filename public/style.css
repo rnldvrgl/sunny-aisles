@@ -1501,3 +1501,15 @@ img.spr-money { object-fit: contain; display: block; }
 .given-money .gm img.coin-svg { width: 52px; }
 .jg-money img.spr-money { width: 100%; height: auto; display: block; pointer-events: none; }
 .tray-item img.spr-money { animation: card-in .25s; }
+
+/* v17: shelf names */
+.name-pop { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); z-index: 30; width: min(420px, calc(100vw - 32px)); display: grid; gap: 10px;
+  padding: 16px 18px; border-radius: 22px; background: #fffaf0; border: 4px solid #f0d9b5; box-shadow: 0 8px 0 rgba(90,61,46,.18); font-family: var(--display); color: #4a3b42; animation: card-in .25s; }
+.name-pop b { font-size: var(--fs-lg); }
+.name-pop input, .name-edit input { font: 600 var(--fs-lg) var(--display), sans-serif; padding: 10px 14px; border-radius: 14px; border: 3px solid #f0d9b5; background: #fff; color: #4a3b42; min-width: 0; }
+.name-pop input:focus, .name-edit input:focus { outline: none; border-color: #f5b43a; }
+.name-ideas { display: flex; flex-wrap: wrap; gap: 6px; }
+.name-ideas .chip-opt { font-size: var(--fs-sm); }
+.name-pop .row-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.name-edit { display: grid; gap: 6px; min-width: 0; flex: 1; }
+.name-edit input { width: 100%; max-width: 280px; }

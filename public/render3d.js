@@ -81,14 +81,17 @@ const bubbleProd = (id) => canvasTex('bp:' + id, 128, 148, (g) => {
 });
 const CAT_COLORS = { pantry: '#e8a35a', snacks: '#f39a4a', sweets: '#ff8fb1', drinks: '#5fb3e6', dairy: '#6fb7d8', produce: '#6bbf5a', bakery: '#c98a4a', frozen: '#7fc8ef' };
 // A wooden-framed aisle sign hanging from the ceiling on two strings.
-function signTex(cat, prodId) {
-  return canvasTex('sign:' + cat + ':' + prodId, 384, 112, (g, w, h) => {
+function signTex(cat, prodId, label) {
+  return canvasTex('sign:' + cat + ':' + prodId + ':' + (label || ''), 384, 112, (g, w, h) => {
     const col = CAT_COLORS[cat] || '#e8a35a';
     g.fillStyle = col; g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 26); g.fill();
     g.fillStyle = '#fffaf0'; g.beginPath(); g.roundRect(14, 14, w - 28, h - 28, 18); g.fill();
     if (prodId) g.drawImage(productCanvas(prodId), 22, 12, 88, 88);
     g.fillStyle = '#5a3d2e'; g.font = '600 50px Fredoka, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center';
-    g.fillText(D.CATS[cat].name, prodId ? 236 : w / 2, h / 2 + 3);
+    const text = label || D.CATS[cat].name, room = prodId ? 250 : w - 50;
+    g.font = '600 50px Fredoka, sans-serif';
+    const tw = g.measureText(text).width; if (tw > room) g.font = `600 ${Math.floor(50 * room / tw)}px Fredoka, sans-serif`;
+    g.fillText(text, prodId ? 236 : w / 2, h / 2 + 3);
   });
 }
 const bubbleTex = (e) => canvasTex('b:' + e, 128, 148, (g) => {
@@ -353,7 +356,7 @@ const SPR_PX = 1.5 / 178;                  // world units per sheet pixel (the b
 // Each set lists the drawings it has; base = which way its side/¾ art faces.
 const SPR_SETS = {
   boy: { front: 'boy_front', side: 'boy_side', back: 'boy_back', walk: ['boy_walk1', 'boy_walk2'], carry: ['boy_carry1'], base: 'right' },
-  girl: { front: 'girl_front', side: 'girl_side', back: 'girl_back', walk: ['girl_walk1', 'girl_walk2'], carry: ['girl_carry1'], base: 'left' },
+  girl: { front: 'girl_front', side: 'girl_side', back: 'girl_back', walk: ['girl_walk1', 'girl_walk2'], carry: ['girl_carry1'], base: 'left', walkBase: 'right' },
   cashier: { front: 'staff_cashier', base: 'right' },
   janitor: { front: 'staff_janitor', base: 'left' }, porter: { front: 'staff_porter', base: 'left' }, stocker: { front: 'staff_stocker', base: 'right' },
   buyer: { front: 'staff_buyer', base: 'right' }, opener: { front: 'staff_opener', base: 'left' }, bagger: { front: 'staff_bagger', base: 'right' }, courier: { front: 'staff_courier', base: 'left' },
@@ -377,43 +380,63 @@ function sizeBoard(sp, name) { const c = sprCanvas(name), k = SPR_PX * sprScale(
 const useSprites = (L) => CHAR_STYLE === 'sprite' && L && L.spr && SPR_SETS[L.spr] && hasSpr(SPR_SETS[L.spr].front);
 function buildSpriteChar(L) {
   const set = SPR_SETS[L.spr], root = new THREE.Group();
+  let shadow = null;
   const body = sprBoard(set.front); root.add(body);
   const box = hasSpr('x_box') ? sprBoard('x_box') : null;
   if (box) { box.scale.multiplyScalar(0.8); box.center.set(0.5, 0.5); box.position.set(0, 0.62, 0.02); box.visible = false; box.renderOrder = 2; root.add(box); }
   const bsk = hasSpr('x_basket') ? sprBoard('x_basket') : null;
   if (bsk) { bsk.scale.multiplyScalar(0.62); bsk.center.set(0.5, 0.5); bsk.position.set(0.22, 0.48, 0.02); bsk.visible = false; bsk.renderOrder = 2; root.add(bsk); }
-  let phase = Math.random() * 6, step = 0, shown = '';
+  // Animation state: walk blends in and out, steps follow the walking pace, turning is a paper flip.
+  let t = Math.random() * 6, amt = 0, stride = 0, shown = '', lastMirror = null, flip = 1;
   return {
     root, sprite: true,
+    setShadow(m) { shadow = m; },
     update(dt, o = {}) {
-      const view = o.view || 'front', walking = !!o.walk;
-      phase += dt * (walking ? 11 : 2.2);
-      if (walking) step += dt; else step = 0;
-      const f = Math.floor(step / 0.2) % 2;
-      let name = set.front, faceLeft = set.base === 'left';
-      if (o.carry && set.carry) name = set.carry[walking ? f % set.carry.length : 0];
+      const view = o.view || 'front', walking = !!o.walk, side = view === 'left' || view === 'right';
+      t += dt;
+      amt += ((walking ? 1 : 0) - amt) * Math.min(1, dt * 9);          // ease into and out of walking
+      if (walking) stride += dt * 3.6;                                   // ~3.6 steps a second
+      else stride = Math.round(stride);                                  // settle on a planted foot
+      const step = Math.floor(stride) % 2;
+      let name = set.front, base = set.base;
+      if (o.carry && set.carry) name = set.carry[0];
       else if (view === 'back' && set.back) name = set.back;
-      else if (walking && set.walk) name = set.walk[f];
-      else if ((view === 'left' || view === 'right') && set.side) name = set.side;
+      else if (walking && set.walk) { name = set.walk[step]; base = set.walkBase || base; }
+      else if (side && set.side) name = set.side;
       // flip so the drawing faces where the character is heading
-      const mirror = view === 'right' ? faceLeft : view === 'left' ? !faceLeft : false;
+      const mirror = view === 'right' ? base === 'left' : view === 'left' ? base === 'right' : false;
+      if (lastMirror !== null && mirror !== lastMirror) flip = 0;        // turning around: squish through the middle
+      lastMirror = mirror;
+      flip = Math.min(1, flip + dt / 0.14);
       const key = name + (mirror ? '|m' : '');
-      if (key !== shown) { shown = key; body.material.map = sprTex(name, mirror); body.material.needsUpdate = true; sizeBoard(body, name); }
-      // a paper-doll hop while walking, a slow breath while standing
-      body.position.y = walking ? Math.abs(Math.sin(phase)) * 0.06 : 0;
-      body.material.rotation = walking ? Math.sin(phase) * 0.05 : 0;
-      const br = walking ? 1 : 1 + Math.sin(phase) * 0.012;
-      const c = sprCanvas(name), k = SPR_PX * sprScale(name); body.scale.set(c.width * k * (2 - br), c.height * k * br, 1);
+      if (key !== shown) { shown = key; body.material.map = sprTex(name, mirror); body.material.needsUpdate = true; }
+      const facesRight = (base === 'right') !== mirror, dir = side ? (facesRight ? 1 : -1) : 0;
+      // one hop per step: low on the planted foot, up between steps
+      const hop = Math.abs(Math.sin(stride * Math.PI)) * amt;
+      const stretch = (hop - 0.5) * amt;                                  // squash on landing, stretch in the air
+      const breath = Math.sin(t * 2.4) * (1 - amt);
+      const sy = 1 + stretch * 0.07 + breath * 0.012, sx = (1 - stretch * 0.05 - breath * 0.008) * (0.15 + 0.85 * easeOut(flip));
+      body.position.y = hop * 0.055;
+      // lean into the walk, waddle from foot to foot (more for drawings without walk frames), sway a little when idle
+      const waddle = set.walk && walking ? 0.025 : 0.075;
+      body.material.rotation = -dir * 0.07 * amt + Math.sin(stride * Math.PI) * waddle * amt * (step ? 1 : -1) * 0.5
+        + Math.sin(t * 1.3) * 0.012 * (1 - amt);
+      const c = sprCanvas(name), k = SPR_PX * sprScale(name);
+      body.scale.set(c.width * k * sx, c.height * k * sy, 1);
+      if (shadow) shadow.scale.setScalar(1 - hop * 0.18);
       if (box) { box.visible = !!o.carry && !set.carry; box.position.y = 0.62 + body.position.y; }
-      if (bsk) { bsk.visible = !!o.basket && !set.hasBasket; bsk.position.y = 0.48 + body.position.y; bsk.position.x = mirror === faceLeft ? 0.22 : -0.22; }
+      if (bsk) { bsk.visible = !!o.basket && !set.hasBasket; bsk.position.y = 0.48 + body.position.y; bsk.position.x = facesRight ? 0.22 : -0.22; }
     },
   };
 }
+const easeOut = (u) => 1 - (1 - u) * (1 - u);
 function buildModel(L) { return useSprites(L) ? buildSpriteChar(L) : buildChar3D(L); }
 function makeChar(L) {
   const root = new THREE.Group();
   const model = buildModel(L);           // a painted sprite, or a 3D chibi (char3d.js)
-  root.add(model.root, blobShadow());
+  const shadow = blobShadow();
+  root.add(model.root, shadow);
+  if (model.setShadow) model.setShadow(shadow);
   const bubble = sprite(null, 0.5); bubble.position.y = 1.86; bubble.visible = false; root.add(bubble);
   const tag = sprite(null, 0.24); tag.position.y = 1.62; tag.visible = false; root.add(tag);
   return { root, model, L, bubble, tag, angle: 0, view: 'front', frame: 0, face: 'normal', blink: Math.random() * 4, walk: 0, carry: false, basket: false };
@@ -1049,6 +1072,11 @@ export class World {
         // enough spots for the smallest products; each row is laid out for whatever it holds
         const maxSlots = Math.round(D.FIXTURES[f.type].cap * 1.6) + 2;
         F.layoutKey = [];
+        const shelfLike = ['wood', 'wide', 'bread', 'cooler', 'fridge'].includes(f.type);
+        m.rows.forEach((r, i) => {
+          const nx = m.rows[i + 1];
+          r.clear = nx && Math.abs(nx.z - r.z) < 0.1 ? nx.y - r.y - 0.06 : shelfLike ? 0.44 : 0.56;
+        });
         for (const r of m.rows) {
           const row = [];
           for (let k = 0; k < maxSlots; k++) { const sp = sprite(null, 0.27); sp.visible = false; m.group.add(sp); row.push(sp); }
@@ -1062,7 +1090,7 @@ export class World {
       if (F.bump) F.bump.t += 1 / 60;
       f.rows.forEach((row, ri) => {
         const sps = F.slots[ri];
-        if (F.layoutKey[ri] !== (row.p || '')) { F.layoutKey[ri] = row.p || ''; this.layoutRow(F.rows[ri], sps, row.p); }
+        if (F.layoutKey[ri] !== (row.p || '')) { F.layoutKey[ri] = row.p || ''; this.layoutRow(F.rows[ri], sps, row.p, f.type); }
         const shown = row.p ? Math.max(0, Math.min(sps.length, row.n - (F.inflight[ri] || 0))) : 0;
         const tex = row.p ? productTex(row.p) : null;
         sps.forEach((sp, k) => {
@@ -1076,7 +1104,7 @@ export class World {
       });
       const firstP = f.rows.find(r => r.p);
       const catKey = firstP ? D.PRODUCT_BY_ID[firstP.p].cat : D.FIXTURES[f.type].cats[0];
-      const st = signTex(catKey, firstP ? firstP.p : null);
+      const st = signTex(catKey, firstP ? firstP.p : null, f.name);
       if (F.board.material.map !== st) { F.board.material.map = st; F.board.material.needsUpdate = true; }
     }
     for (const [id, F] of this.fixtures) if (!seen.has(id)) { this.removeObj(F.group); this.fixtures.delete(id); }
@@ -1097,17 +1125,25 @@ export class World {
   }
   // Place a row's items by product size: small things three deep and many across,
   // big sacks one deep and stacked two high. Fill left to right, front to back, then up.
-  layoutRow(r, sps, p) {
-    const sz = D.sizeOf(p), span = r.x1 - r.x0 + 0.24;
-    const cols = Math.max(1, Math.floor(span / sz.w)), deep = sz.deep, per = cols * deep;
-    const dz = Math.min(0.2, 0.5 / deep);
+  // Stack only as high as the space above the row allows (no poking into the board above); whatever
+  // doesn't fit in layers goes further back, like a real shelf. Fill each column front to back, then up.
+  layoutRow(r, sps, p, type) {
+    const sz = D.sizeOf(p), span = r.x1 - r.x0 + 0.24, clear = r.clear ?? 0.44;
+    const h = Math.min(sz.h, clear / 0.92);                                  // tall things shrink to fit
+    const cols = Math.max(1, Math.floor(span / sz.w));
+    const need = type ? D.rowCap(type, p) : sps.length;
+    const fitLayers = Math.max(1, 1 + Math.floor((clear - h * 0.92) / (h * 0.8)));
+    const layers = Math.min(fitLayers, Math.max(1, Math.ceil(need / (cols * sz.deep))));
+    const deep = Math.max(sz.deep, Math.ceil(need / (cols * layers))), per = cols * deep;
+    const dz = Math.min(0.2, 0.5 / deep), base = r.y - 0.125;              // top of the board
     sps.forEach((sp, k) => {
       const layer = Math.floor(k / per), idx = k % per, col = Math.floor(idx / deep), d = idx % deep;
-      const x = r.x0 - 0.12 + (col + 0.5) * span / cols + (d % 2 ? sz.w * 0.12 : 0);
-      sp.position.set(x, r.y - 0.02 + layer * sz.h * 0.8 + d * 0.025, r.z + 0.1 - d * dz);
+      const x = r.x0 - 0.12 + (col + 0.5) * span / cols + (d % 2 ? sz.w * 0.1 : 0);
+      sp.center.set(0.5, 0.055);                                             // stand on the board
+      sp.position.set(x, base + Math.min(layer, fitLayers - 1) * h * 0.8 + d * 0.012, r.z + 0.1 - d * dz);
       sp.userData.y0 = sp.position.y;
-      sp.userData.h = sz.h * (1 - d * 0.05);
-      sp.renderOrder = layer * 4 + (deep - d);
+      sp.userData.h = h * (1 - d * 0.04);
+      sp.renderOrder = layer * 8 + (deep - d);
     });
   }
   removeObj(o) {

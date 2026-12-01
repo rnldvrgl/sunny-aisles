@@ -1028,7 +1028,7 @@ function renderStockroom() {
 
 // ---------------------------------------------------------------- shelf view
 let anchorEls = [];
-$('#sh-back').onclick = () => setView('world');
+$('#sh-back').onclick = () => { closeShelfName(); setView('world'); };
 // Hold to stock: items go up one by one, faster the longer you hold.
 let hold = null;
 function startHold() { if (shelfFill(1)) hold = { t: 0, acc: 0 }; }
@@ -1045,6 +1045,23 @@ function tickHold(dt) {
   while (hold && hold.acc >= 1) { hold.acc -= 1; if (!shelfFill(1)) stopHold(); }
 }
 $('#sh-take').onclick = () => shelfTake();
+// name the shelf's sign from the close-up
+function openShelfName() {
+  const f = curFix(); if (!f) return;
+  const def = D.FIXTURES[f.type];
+  const ideas = [...new Set([...def.cats.map(c => D.CATS[c].name), ...f.rows.filter(r => r.p).map(r => P(r.p).name)])].slice(0, 4);
+  $('#sh-name-in').value = f.name || ''; $('#sh-name-in').placeholder = D.CATS[def.cats[0]].name;
+  $('#sh-name-ideas').innerHTML = ideas.map(n => `<button class="chip-opt" data-n="${n}">${n}</button>`).join('');
+  $('#sh-name').classList.remove('hidden');
+  requestAnimationFrame(() => { $('#sh-name-in').focus(); $('#sh-name-in').select(); });
+}
+const closeShelfName = () => $('#sh-name').classList.add('hidden');
+function saveShelfNameHere() { const f = curFix(); if (f) host.send({ c: 'nameFixture', id: f.id, name: $('#sh-name-in').value }); SFX.click(); closeShelfName(); }
+$('#sh-sign').onclick = () => ($('#sh-name').classList.contains('hidden') ? openShelfName() : closeShelfName());
+$('#sh-name-ok').onclick = saveShelfNameHere;
+$('#sh-name-x').onclick = closeShelfName;
+$('#sh-name-ideas').onclick = (e) => { const b = e.target.closest('[data-n]'); if (b) { $('#sh-name-in').value = b.dataset.n; $('#sh-name-in').focus(); } };
+$('#sh-name-in').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') saveShelfNameHere(); if (e.key === 'Escape') closeShelfName(); });
 $('#sh-price').onclick = () => {
   const row = curRow();
   if (!row || !row.p) return shelfMessage('Pick a product for this row first', 'Restock it with the 🧺 button');
@@ -1343,8 +1360,16 @@ function renderEditBar(s) {
         html = `<div class="bar-txt"><b>${o.fresh ? 'Return' : 'Sell'} the ${def.name.toLowerCase()} for ${money(back)}?</b>
           <small>${items ? `The ${items} items on it go back to the stockroom.` : o.fresh ? 'Placed today, so you get the full price back.' : 'You get half the price back.'}</small></div>
           <button class="pill-btn red small" data-a="sell">Yes, ${o.fresh ? 'return' : 'sell'} it</button><button class="pill-btn grey small" data-a="nosell">Keep it</button>`;
+      } else if (edit.renaming && edit.sel.kind === 'fixture') {
+        const ideas = [...new Set([...def.cats.map(c => D.CATS[c].name), ...o.rows.filter(r => r.p).map(r => P(r.p).name)])].slice(0, 4);
+        html = `<div class="bar-txt name-edit"><b>Name this shelf</b>
+            <input id="sel-name" maxlength="16" placeholder="${D.CATS[def.cats[0]].name}" value="${(o.name || '').replace(/"/g, '&quot;')}" autocomplete="off">
+            <span class="name-ideas">${ideas.map(n => `<button class="chip-opt" data-a="idea" data-n="${n}">${n}</button>`).join('')}</span></div>
+          <button class="pill-btn green small" data-a="savename">✓ Save</button>
+          <button class="pill-btn grey small" data-a="noname">✕</button>`;
       } else {
-        html = `${itemIcon(edit.sel.kind, def)}<div class="bar-txt"><b>${def.name}</b><small>${edit.sel.kind === 'fixture' ? `${o.rows.length} rows · ${items} items` : `+${def.cozy} cozy`}</small></div>
+        html = `${itemIcon(edit.sel.kind, def)}<div class="bar-txt"><b>${o.name ? `${o.name} · ` : ''}${def.name}</b><small>${edit.sel.kind === 'fixture' ? `${o.rows.length} rows · ${items} items` : `+${def.cozy} cozy`}</small></div>
+          ${edit.sel.kind === 'fixture' ? `<button class="pill-btn yellow small" data-a="rename">🏷️ Sign: ${o.name || D.CATS[def.cats[0]].name}</button>` : ''}
           <button class="pill-btn blue small" data-a="move">✥ Move</button>
           <button class="pill-btn red small" data-a="asksell">${o.fresh ? '↶ Undo · full refund' : `Sell · +${money(back)}`}</button>
           <button class="pill-btn grey small" data-a="desel">✕</button>`;
@@ -1354,7 +1379,11 @@ function renderEditBar(s) {
   bar.classList.toggle('hidden', !html);
   if (html && bar.dataset.html !== html) { bar.dataset.html = html; bar.innerHTML = iconize(html); }
 }
-function cancelEdit() { Object.assign(edit, { armed: null, ghost: null, sel: null, moving: false, confirmSell: false }); editSig = ''; }
+function cancelEdit() { Object.assign(edit, { armed: null, ghost: null, sel: null, moving: false, confirmSell: false, renaming: false }); editSig = ''; }
+function saveShelfName(name) {
+  if (edit.sel) host.send({ c: 'nameFixture', id: edit.sel.id, name });
+  edit.renaming = false; editSig = ''; $('#edit-sel').dataset.html = '';
+}
 $('#edit-side').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]');
   if (!b || b.disabled) return;
@@ -1365,6 +1394,12 @@ $('#edit-side').addEventListener('click', (e) => {
   if (a === 'till') host.send({ c: 'buyTill', i: +b.dataset.i });
   editSig = '';
 });
+$('#edit-sel').addEventListener('keydown', (e) => {
+  if (e.target.id !== 'sel-name') return;
+  e.stopPropagation();
+  if (e.key === 'Enter') saveShelfName(e.target.value);
+  if (e.key === 'Escape') { edit.renaming = false; editSig = ''; }
+});
 $('#edit-sel').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]');
   if (!b || b.disabled) return;
@@ -1373,6 +1408,10 @@ $('#edit-sel').addEventListener('click', (e) => {
   if (a === 'confirm') return placeGhost();
   if (a === 'cancel') { if (edit.moving) { edit.moving = false; edit.ghost = null; } else cancelEdit(); }
   if (a === 'move') { edit.moving = true; edit.ghost = null; }
+  if (a === 'rename') { edit.renaming = true; requestAnimationFrame(() => { const i = $('#sel-name'); if (i) { i.focus(); i.select(); } }); }
+  if (a === 'idea') { const i = $('#sel-name'); if (i) { i.value = b.dataset.n; i.focus(); } return; }
+  if (a === 'savename') return saveShelfName($('#sel-name') ? $('#sel-name').value : '');
+  if (a === 'noname') edit.renaming = false;
   if (a === 'asksell') edit.confirmSell = true;
   if (a === 'nosell') edit.confirmSell = false;
   if (a === 'sell') { host.send({ c: 'sell', kind: edit.sel.kind, id: edit.sel.id }); cancelEdit(); }

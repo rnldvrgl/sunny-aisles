@@ -266,6 +266,11 @@ export function command(s, pid, cmd) {
     case 'shopName':
       if (typeof cmd.name === 'string' && cmd.name.trim()) s.shopName = cmd.name.trim().slice(0, 18);
       break;
+    case 'nameFixture': {          // a custom name for a shelf's sign (empty = back to the category)
+      const f = s.fixtures.find(o => o.id === cmd.id);
+      if (f) { const n = typeof cmd.name === 'string' ? cmd.name.replace(/\s+/g, ' ').trim().slice(0, 16) : ''; if (n) f.name = n; else delete f.name; }
+      break;
+    }
     case 'emote':
       if (EMOTES.includes(cmd.e)) { p.emote = cmd.e; p.emoteT = 2.5; }
       break;
