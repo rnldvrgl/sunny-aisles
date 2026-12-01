@@ -1518,8 +1518,14 @@ function openJobGame(k) {
   const rnd = (a, b) => a + Math.random() * (b - a);
   let total = 0;
   if (k === 'till') {
-    stage.innerHTML = `<div class="jg-bag" id="jg-bag">${icon('bag')}</div><div class="jg-drawer">${[1000, 500, 200, 100, 50, 20].map(v => `<button class="jg-slot" data-v="${v}"><span class="cd-stack">${[0, 1, 2].map(i => `<span style="--i:${i}">${moneySVG(v)}</span>`).join('')}</span></button>`).join('')}</div>`;
-    total = 6;
+    // a messy pile of the day's money on the left, a labelled tray on the right
+    const SLOTS = [1000, 500, 200, 100, 50, 20, 10, 5, 1, 0.25];
+    const pick = () => SLOTS[Math.floor(Math.pow(Math.random(), 0.8) * SLOTS.length)];
+    const pile = Array.from({ length: 12 }, pick);
+    stage.innerHTML = `<div class="jg-total"><small>Today’s till</small><b id="jg-sum">₱0.00</b></div>
+      <div class="jg-pile" id="jg-pile">${pile.map((v, i) => `<div class="jg-money ${v >= 20 ? 'n' : 'c'}" data-v="${v}" style="left:${4 + Math.random() * 62}%;top:${8 + Math.random() * 66}%;--r:${Math.round(Math.random() * 70 - 35)}deg;z-index:${i + 1}">${moneySVG(v)}</div>`).join('')}</div>
+      <div class="jg-tray">${SLOTS.map(v => `<div class="jg-tslot ${v >= 20 ? 'n' : 'c'}" data-v="${v}"><div class="jg-in"></div><span class="jg-lbl">${v >= 1 ? '₱' + v : '25¢'}</span></div>`).join('')}</div>`;
+    total = pile.length;
   } else if (k === 'baskets') {
     stage.innerHTML = '<div class="jg-stack" id="jg-stack"></div>';
     total = 7;
@@ -1528,7 +1534,7 @@ function openJobGame(k) {
     total = 9;
     for (let i = 0; i < total; i++) stage.insertAdjacentHTML('beforeend', `<button class="jg-dust" style="left:${rnd(6, 86)}%;top:${rnd(10, 78)}%;--s:${rnd(0.8, 1.25)}">${DUST}</button>`);
   }
-  jg = { k, total, n: 0 };
+  jg = { k, total, n: 0, sum: 0 };
   $('#jg-fill').style.width = '0%';
   $('#job-game').classList.remove('hidden');
   SFX.click();
@@ -1548,8 +1554,54 @@ function jobStep() {
 $('#jg-skip').onclick = () => { if (jg) host.send({ c: 'eveJob', k: jg.k, skip: true }); jg = null; $('#job-game').classList.add('hidden'); };
 $('#jg-stage').addEventListener('pointerdown', (e) => jobHit(e.target));
 $('#jg-stage').addEventListener('pointermove', (e) => { if (e.buttons && jg && jg.k === 'sweep') jobHit(document.elementFromPoint(e.clientX, e.clientY)); });
+// Count the till: drag (or tap, then tap a slot) each piece into its matching slot.
+let tDrag = null;
+function tillPlace(el, slot) {
+  if (!jg || !el || !slot) return false;
+  if (slot.dataset.v !== el.dataset.v) {                       // wrong slot: wobble and slide back
+    el.style.transition = 'transform .35s cubic-bezier(.34,1.56,.64,1)'; el.style.transform = '';
+    el.classList.remove('picked'); el.classList.add('nope'); setTimeout(() => el.classList.remove('nope'), 400);
+    SFX.squish && SFX.squish();
+    return false;
+  }
+  const into = slot.querySelector('.jg-in'), n = into.children.length;
+  el.className = 'jg-placed ' + (Number(el.dataset.v) >= 20 ? 'n' : 'c');
+  el.removeAttribute('style'); el.style.setProperty('--k', n);
+  into.appendChild(el);
+  slot.classList.remove('hit'); void slot.offsetWidth; slot.classList.add('hit');
+  jg.sum = Math.round((jg.sum + Number(el.dataset.v)) * 100) / 100;
+  const s = $('#jg-sum'); s.textContent = money(jg.sum); s.classList.remove('bump'); void s.offsetWidth; s.classList.add('bump');
+  SFX.coin(); jobStep();
+  return true;
+}
+$('#jg-stage').addEventListener('pointerdown', (e) => {
+  if (!jg || jg.k !== 'till') return;
+  const el = e.target.closest('.jg-money'), slot = e.target.closest('.jg-tslot');
+  const picked = $('#jg-stage .jg-money.picked');
+  if (!el && slot && picked) { tillPlace(picked, slot); return; }
+  if (!el) return;
+  e.preventDefault();
+  if (picked && picked !== el) picked.classList.remove('picked');
+  tDrag = { el, x: e.clientX, y: e.clientY, moved: false };
+  el.style.transition = 'none'; el.style.zIndex = 99; el.classList.add('drag');
+  el.setPointerCapture(e.pointerId);
+});
+$('#jg-stage').addEventListener('pointermove', (e) => {
+  if (!tDrag) return;
+  const dx = e.clientX - tDrag.x, dy = e.clientY - tDrag.y;
+  if (Math.hypot(dx, dy) > 8) tDrag.moved = true;
+  tDrag.el.style.transform = `translate(${dx}px, ${dy}px) rotate(0deg) scale(1.08)`;
+});
+$('#jg-stage').addEventListener('pointerup', (e) => {
+  if (!tDrag) return;
+  const { el, moved } = tDrag; tDrag = null;
+  el.classList.remove('drag');
+  if (!moved) { el.style.transform = ''; el.classList.toggle('picked'); return; }   // a tap picks it up
+  const under = document.elementsFromPoint(e.clientX, e.clientY).find(n => n.classList && n.classList.contains('jg-tslot'));
+  if (!under || !tillPlace(el, under)) { el.style.transition = 'transform .35s cubic-bezier(.34,1.56,.64,1)'; el.style.transform = ''; }
+});
 function jobHit(t) {
-  if (!jg || !t) return;
+  if (!jg || !t || jg.k === 'till') return;
   const slot = t.closest && t.closest('.jg-slot:not(.empty)'), basket = t.closest && t.closest('.jg-basket:not(.gone)'), dust = t.closest && t.closest('.jg-dust:not(.gone)');
   if (slot) {
     slot.classList.add('empty');
