@@ -101,11 +101,11 @@ A new game starts with the **character creator**: pick your shopkeeper (skin, ha
   - Hired cashier
   - Stocker
 - **Missions:**
-  - A "Next goal" story chain of about 30 goals.
+  - A "Next goal" story chain of 50 goals.
   - Three daily goals.
   - Daily star targets.
   - 💌 mail requests from neighbours: set items aside, get paid at day end.
-  - 15 achievements.
+  - 22 achievements.
 - **The shop cat:** you can pet it.
 - **Look and money:** chibi anime characters with cel shading, and Philippine pesos throughout. Customers pay with ₱20–₱1,000 notes, and you count change from ₱1,000 notes down to 25-sentimo coins. The balance numbers in `shared/data.js` are in units scaled by `PESO` (×50).
 

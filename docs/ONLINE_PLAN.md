@@ -16,7 +16,7 @@ Status: **planned, not built yet**. Today the game saves only in the browser (`l
 | Accounts | Firebase Authentication (Google provider; Play Games provider on Android) | One account across web and Android; free tier |
 | Database | Cloud Firestore | Simple document per player; offline cache; security rules |
 | Web hosting | Firebase Hosting or the current Node server | Either works; static files only |
-| Co-op | Existing Node server (Render, Railway, Fly.io or Cloud Run) | Needs WebSockets; verifies Firebase ID tokens with the Admin SDK |
+| Co-op | Existing Node server, self-hosted in Docker (see README) or on any Node host with WebSockets | Needs WebSockets; verifies Firebase ID tokens with the Admin SDK |
 | Android | Capacitor wrapper around the web game | Reuses all the code; adds native Play Games sign-in |
 
 ## Data model (Firestore)
@@ -28,7 +28,7 @@ users/{uid}
   settings    { muted, coachOff }
 
 saves/{uid}
-  v           save format version (currently 5)
+  v           save format version (currently 6; old saves are upgraded by migrate() in shared/sim.js)
   updatedAt   server timestamp
   device      short device label ("Chrome on Windows")
   summary     { day, level, money, shopName }      shown in the "which save?" prompt
