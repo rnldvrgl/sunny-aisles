@@ -5,18 +5,20 @@ const PREFS = { name: 'Tester', color: '#ff8fab', muted: true, coachOff: true,
   look: { skin: 1, hair: 0, hairColor: '#5a3d2e', eye: '#5a3d2e', shirt: '#fff7ee', apron: '#ff8fab', acc: 'none' } };
 
 // Start with a returning player's prefs (so the character creator is skipped) and fail on any page error.
-async function boot(page, path) {
+async function boot(page, path, prefs = {}) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.addInitScript((prefs) => {
     if (!localStorage.getItem('sunnyAisles.prefs.v1')) localStorage.setItem('sunnyAisles.prefs.v1', JSON.stringify(prefs));
-  }, PREFS);
+  }, { ...PREFS, ...prefs });
   // Don't wait for 'load': web fonts from the CDN can be slow. Wait for the game module instead.
   await page.goto(path, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__game);
   return errors;
 }
+// The guide's tap blocker is four fixed panels inside #coach-block (which has no size of its own).
+const blocking = (page) => page.evaluate(() => !document.getElementById('coach-block').classList.contains('hidden'));
 
 test('solo: the shop loads and the till opens', async ({ page }) => {
   const errors = await boot(page, '/?solo');
@@ -59,6 +61,32 @@ test('camera: dragging pans, the wheel zooms, and a drag is not a tap', async ({
   await page.mouse.click(cx + vp.width * 0.15, cy);
   await expect.poll(async () => JSON.stringify(await me())).not.toBe(JSON.stringify(before));
   expect(await page.evaluate(() => window.__game.world.pan.length())).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('guide: while Lola points at something, taps elsewhere are blocked', async ({ page }) => {
+  const errors = await boot(page, '/?solo', { coachOff: false });
+  await page.waitForFunction(() => window.__game?.host?.state?.players?.me);
+  await expect.poll(() => blocking(page)).toBe(true);   // step one points at Build
+
+  // Tapping the Till button behind the guide does nothing...
+  const till = await page.locator('#btn-till').boundingBox();
+  await page.mouse.click(till.x + till.width / 2, till.y + till.height / 2);
+  await page.waitForTimeout(300);
+  await expect(page.locator('#till-ui')).toBeHidden();
+  // ...and neither do keyboard shortcuts.
+  await page.keyboard.press('KeyT');
+  await page.waitForTimeout(300);
+  await expect(page.locator('#till-ui')).toBeHidden();
+
+  // The highlighted button works (it wobbles while highlighted, so tap its centre directly).
+  const build = await page.locator('#btn-edit').boundingBox();
+  await page.mouse.click(build.x + build.width / 2, build.y + build.height / 2);
+  await expect(page.locator('#edit-done')).toBeVisible();
+
+  // Skipping the guide frees the screen again.
+  await page.locator('#coach-skip').click();
+  await expect.poll(() => blocking(page)).toBe(false);
   expect(errors).toEqual([]);
 });
 

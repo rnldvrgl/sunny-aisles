@@ -484,6 +484,7 @@ const canvas = $('#game');
 const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT';
 window.addEventListener('keydown', (e) => {
   if (typing() || !host || !host.self) return;
+  if (guideBlocking) return;   // the guide is pointing at something: shortcuts wait
   const k = e.code;
   if (k === 'Space' || k === 'Tab') e.preventDefault();
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
@@ -1530,7 +1531,7 @@ function coachStep(s) {
     if (t.stage === 'pay') return { text: 'They’re paying with cash. Take it first.', el: '#till-panel [data-a=cash]' };
     if (t.stage === 'change') {
       const due = round2(t.given - t.total - t.gave);
-      return { text: `Give back <b>${money(due)}</b> in change: tap the notes and coins, then <b>Give change</b>.`, el: '#till-panel .drawer' };
+      return { text: `Give back <b>${money(due)}</b> in change: tap the notes and coins, then <b>Give change</b>.`, el: '#till-panel .drawer', area: '#till-panel' };
     }
     return null;
   };
@@ -1573,21 +1574,40 @@ function coachStep(s) {
 }
 
 let coachSig = '';
+// While the spotlight is on, four panels around the lit hole catch every tap, so only the highlighted
+// thing (and Lola's own buttons, which sit above them) can be used.
+let guideBlocking = false;
+const coachBlock = $('#coach-block');
+function blockAround(r) {
+  guideBlocking = !!r;
+  coachBlock.classList.toggle('hidden', !r);
+  if (!r) return;
+  const vw = innerWidth, vh = innerHeight, [top, left, right, bottom] = coachBlock.children;
+  const t = Math.max(0, r.top), b = Math.min(vh, r.bottom), l = Math.max(0, r.left), rt = Math.min(vw, r.right);
+  Object.assign(top.style, { left: '0px', top: '0px', width: vw + 'px', height: t + 'px' });
+  Object.assign(bottom.style, { left: '0px', top: b + 'px', width: vw + 'px', height: Math.max(0, vh - b) + 'px' });
+  Object.assign(left.style, { left: '0px', top: t + 'px', width: l + 'px', height: Math.max(0, b - t) + 'px' });
+  Object.assign(right.style, { left: rt + 'px', top: t + 'px', width: Math.max(0, vw - rt) + 'px', height: Math.max(0, b - t) + 'px' });
+}
 function updateCoach(s) {
   const box = $('#coach'), hand = $('#coach-hand'), spot = $('#coach-spot');
   const c = !prefs.coachOff && host.solo !== undefined && !isOpen('summary') && !isOpen('levelup') && !isOpen('pause') ? coachStep(s) : null;
   box.classList.toggle('hidden', !c);
-  if (!c) { hand.classList.add('hidden'); spot.classList.add('hidden'); return; }
+  if (!c) { hand.classList.add('hidden'); spot.classList.add('hidden'); blockAround(null); return; }
   box.classList.toggle('top', view !== 'world' || anyModal());
   box.classList.toggle('mid', view === 'edit' && !anyModal());
   const sig = c.text + (c.ok ? 1 : 0);
   if (sig !== coachSig) { coachSig = sig; $('#coach-text').innerHTML = c.text; $('#coach-ok').classList.toggle('hidden', !c.ok); box.classList.remove('speak'); void box.offsetWidth; box.classList.add('speak'); }
   // point the hand at a button or at something in the shop
-  let x = null, y = null, w = 0, h = 0, round = false, offscreen = false;
+  let x = null, y = null, w = 0, h = 0, round = false, offscreen = false, hole = null;
   if (c.el) {
     const el = document.querySelector(c.el);
     const r = el && el.getBoundingClientRect();
-    if (r && r.width && r.height && !el.closest('.hidden')) { x = r.left + r.width / 2; y = r.top + r.height / 2; w = r.width + 18; h = r.height + 18; }
+    if (r && r.width && r.height && !el.closest('.hidden')) {
+      x = r.left + r.width / 2; y = r.top + r.height / 2; w = r.width + 18; h = r.height + 18;
+      const area = c.area && document.querySelector(c.area);
+      if (area) { const a = area.getBoundingClientRect(); hole = { left: a.left - 9, top: a.top - 9, right: a.right + 9, bottom: a.bottom + 9 }; }
+    }
   } else if (c.world) {
     const p = world.project(...c.world);
     if (!p.behind) { x = p.x; y = p.y; w = h = 120; round = true; }
@@ -1605,8 +1625,10 @@ function updateCoach(s) {
   if (x != null) {
     hand.style.left = x + 'px'; hand.style.top = (y + Math.min(h / 2 - 12, 26)) + 'px';
     // spotlight: everything else is dimmed
-    Object.assign(spot.style, { left: x - w / 2 + 'px', top: y - h / 2 + 'px', width: w + 'px', height: h + 'px', borderRadius: round ? '50%' : '18px' });
+    hole ||= { left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 };
+    Object.assign(spot.style, { left: hole.left + 'px', top: hole.top + 'px', width: hole.right - hole.left + 'px', height: hole.bottom - hole.top + 'px', borderRadius: round ? '50%' : '18px' });
   }
+  blockAround(x != null && !offscreen ? hole : null);
 }
 
 // ---------------------------------------------------------------- main loop

@@ -892,3 +892,6 @@ h1, h2, h3, h4, .ribbon h2, .btn, .pill-btn, .dock-btn, .day-btn, .back-btn, .ta
   body:has(#edit-sel:not(.hidden)) #edit-side { display: none; }
 }
 .coach.far .coach-bubble p::after { content: ' (It’s over there: tap the floor to walk closer.)'; color: var(--ink-soft); font-size: var(--fs-sm); }
+
+/* guide: taps outside the spotlight are caught here (below the spotlight and Lola, above everything else) */
+.coach-block > div { position: fixed; z-index: 54; pointer-events: auto; touch-action: none; }
