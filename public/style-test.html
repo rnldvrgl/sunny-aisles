@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Style Test</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+  <script type="importmap">{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  } }</script>
+  <style>
+    :root { --ink: #3a2418; --paper: #fff6e6; --sun: #ffd166; --coral: #ff8f7a; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #f6e3c4; font-family: Fredoka, system-ui, sans-serif; color: var(--ink); }
+    canvas#view { display: block; width: 100vw; height: 100vh; touch-action: none; }
+    .bar { position: fixed; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: min(100vw - 32px, 640px); }
+    .bar button { min-width: 44px; min-height: 44px; padding: 0 14px; font: 600 16px Fredoka, sans-serif; color: var(--ink);
+      background: var(--paper); border: 3px solid var(--ink); border-radius: 14px; box-shadow: 0 4px 0 var(--ink); cursor: pointer; }
+    .bar button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+    .bar button.on { background: var(--sun); }
+    .tag { position: fixed; left: 16px; top: calc(max(12px, env(safe-area-inset-top)) + 48px); max-width: calc(100vw - 64px); padding: 6px 12px; font-weight: 700;
+      background: var(--paper); border: 3px solid var(--ink); border-radius: 12px; box-shadow: 0 3px 0 var(--ink); }
+    #sheet { position: fixed; inset: 64px 16px 132px; overflow: auto; background: #fff6e6ee; border: 3px solid var(--ink); border-radius: 14px; display: none; }
+    #sheet.on { display: block; }
+    #sheet canvas { display: block; width: 1100px; margin: 8px; image-rendering: auto; }
+  </style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div class="tag">Style test · drag to pan · pinch or wheel to zoom</div>
+  <div id="sheet"></div>
+  <div class="bar" id="bar">
+    <button data-pose="walk" class="on">Walk</button>
+    <button data-pose="carry">Carry</button>
+    <button data-pose="idle">Idle</button>
+    <button data-pose="scan">Scan</button>
+    <button data-pose="mop">Mop</button>
+    <button data-pose="wave">Wave</button>
+    <button id="btn-sheet">Sheets</button>
+  </div>
+  <script type="module" src="style-test.js"></script>
+</body>
+</html>
