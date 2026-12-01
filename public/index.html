@@ -85,6 +85,7 @@
       </div>
     </button>
     <div id="checklist" class="checklist hidden"></div>
+    <div id="jobs" class="jobs hidden"><div class="jobs-head" id="jobs-head"></div><div class="jobs-cards" id="jobs-cards"></div></div>
     <div id="combo" class="combo hidden"></div>
 
     <div id="hud-center">
@@ -126,6 +127,17 @@
   </div>
 
   <button id="action-hint" class="hidden"></button>
+  <!-- closing-time mini games -->
+  <div id="job-game" class="job-game hidden">
+    <div class="jg-head"><div class="jg-top"><b id="jg-title"></b><span id="jg-tip"></span></div><div id="jg-how" class="jg-how"></div><div class="jg-bar"><i id="jg-fill"></i></div></div>
+    <div id="jg-stage" class="jg-stage"></div>
+    <button id="jg-skip" class="pill-btn grey">Skip</button>
+  </div>
+  <!-- cash drawer for giving change -->
+  <div id="cash-drawer" class="cash-drawer">
+    <div class="cd-tray"><span class="cd-tray-label">Change for the customer</span><div id="cd-tray" class="cd-tray-items"></div><b id="cd-sum">₱0.00</b></div>
+    <div id="cd-slots" class="cd-slots"></div>
+  </div>
   <div id="hover-tip" class="hover-tip hidden"></div>
   <div id="toasts"></div>
   <div id="anchors"></div>

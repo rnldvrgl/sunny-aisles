@@ -9,6 +9,51 @@ import { icon, pimg, iconize, iconDefs, setProductEmoji } from './art.js';
 setProductEmoji(D.PRODUCTS);
 import { audio, setAmbience } from './audio.js';
 
+// ---- drawn peso notes and coins (for the till and the closing-time games)
+const NOTE_C = { 1000: '#7fb3e0', 500: '#f2c94c', 200: '#8ccf86', 100: '#b9a3e3', 50: '#f08a7a', 20: '#f4a261' };
+const COIN_C = { 10: ['#e8d08a', '#c9c2b8'], 5: ['#f0cf6a', '#d9b44a'], 1: ['#d6dbe2', '#b4bcc8'], 0.25: ['#e3ad7c', '#c48a58'] };
+function moneySVG(v) {
+  if (v >= 20) {
+    const c = NOTE_C[v] || '#9fd3bd';
+    return `<svg class="note-svg" viewBox="0 0 120 60"><rect x="3" y="3" width="114" height="54" rx="8" fill="${c}" stroke="#5a3d2e" stroke-width="3"/>
+      <rect x="10" y="10" width="100" height="40" rx="5" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="2.5"/>
+      <circle cx="34" cy="30" r="13" fill="rgba(255,255,255,.55)" stroke="#5a3d2e" stroke-width="2"/><text x="34" y="36" text-anchor="middle" font-family="Fredoka, sans-serif" font-weight="700" font-size="15" fill="#5a3d2e">₱</text>
+      <text x="84" y="38" text-anchor="middle" font-family="Fredoka, sans-serif" font-weight="700" font-size="22" fill="#5a3d2e">${v}</text></svg>`;
+  }
+  const [a, b] = COIN_C[v] || ['#ddd', '#bbb'];
+  return `<svg class="coin-svg" viewBox="0 0 60 60"><circle cx="30" cy="30" r="26" fill="${b}" stroke="#5a3d2e" stroke-width="3"/><circle cx="30" cy="30" r="19" fill="${a}"/>
+    <text x="30" y="36" text-anchor="middle" font-family="Fredoka, sans-serif" font-weight="700" font-size="${v < 1 ? 13 : 17}" fill="#5a3d2e">${v < 1 ? '25¢' : '₱' + v}</text>
+    <ellipse cx="22" cy="20" rx="6" ry="3" fill="#fff" fill-opacity=".55" transform="rotate(-30 22 20)"/></svg>`;
+}
+const splitMoney = (amt) => { const out = []; let r = Math.round(amt * 100) / 100; for (const v of D.DENOMS) while (r >= v - 1e-6 && out.length < 8) { out.push(v); r = Math.round((r - v) * 100) / 100; } return out; };
+// Fly a copy of some art from one spot to another along a soft arc.
+function flyArt(html, from, to, opts = {}) {
+  const el = document.createElement('div');
+  el.className = 'fly-art ' + (opts.cls || ''); el.innerHTML = html;
+  el.style.left = from.x + 'px'; el.style.top = from.y + 'px';
+  document.body.appendChild(el);
+  const dx = to.x - from.x, dy = to.y - from.y, lift = opts.lift ?? -80;
+  const anim = el.animate([
+    { transform: 'translate(-50%, -50%) scale(1) rotate(0deg)', opacity: 1 },
+    { transform: `translate(calc(-50% + ${dx * 0.5}px), calc(-50% + ${dy * 0.5 + lift}px)) scale(${opts.mid ?? 1.15}) rotate(${opts.spin ?? 12}deg)`, opacity: 1, offset: 0.5 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(${opts.end ?? 0.8}) rotate(0deg)`, opacity: opts.fade ? 0 : 1 },
+  ], { duration: opts.ms || 520, easing: 'cubic-bezier(.3,.7,.4,1)' });
+  anim.onfinish = () => { el.remove(); opts.done && opts.done(); };
+}
+function coinBurst(from, n) {
+  const pill = document.querySelector('.money-pill .coin') || document.querySelector('.money-pill');
+  if (!pill || !from) return;
+  const to = centerOf(pill);
+  for (let i = 0; i < n; i++) {
+    const sx = from.x + (Math.random() - 0.5) * 60, sy = from.y + (Math.random() - 0.5) * 30;
+    setTimeout(() => {
+      // pop up first, then sweep into the money counter
+      flyArt(icon('coin'), { x: sx, y: sy }, to, { cls: 'c coin-fly', ms: 650 + Math.random() * 200, lift: -120 - Math.random() * 80, mid: 1.35, end: 0.55, spin: 25, done: () => { if (i % 2 === 0) SFX.coin(); } });
+    }, i * 70);
+  }
+}
+const centerOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+
 const $ = (s) => document.querySelector(s);
 const SAVE_KEY = 'sunnyAisles.save.v5';
 const PREF_KEY = 'sunnyAisles.prefs.v1';
@@ -290,6 +335,7 @@ function handleEvent(ev) {
     case 'squish': case 'perfectBag': if (view === 'till') toast(ev.text); break;
     case 'cash':
       world.floatText(ev.x, ev.y, ev.text, '#2f7d58');
+      if (view === 'till' || view === 'world') coinBurst(world.project(ev.x, 1.1, ev.y), 3 + Math.min(7, ev.combo || 0) + (ev.exact ? 2 : 0));
       if (ev.tip > 0) setTimeout(() => world.floatText(ev.x, ev.y, `+${money(ev.tip)} tip${ev.combo > 1 ? ` · 🔥×${ev.combo}` : ''}`, '#e8775a', 1.8), 350);
       if (ev.exact && view === 'till' && viewArg === ev.till) toast('✨ Perfect change!');
       if (ev.combo > 1) { const el = $('#combo'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
@@ -310,9 +356,11 @@ let view = 'world', viewArg = null, selRow = 0, snapCam = false;
 const edit = { tab: 'fixture', armed: null, dragging: false, ghost: null, sel: null, moving: false };
 
 function setView(v, arg = null) {
+  if (v !== 'till') $('#cash-drawer').classList.remove('open');
   if (view === 'till' && (v !== 'till' || arg !== viewArg)) host.send({ c: 'tillLeave' });
   view = v; viewArg = arg;
-  $('#hud').classList.toggle('hidden', v !== 'world');
+  $('#hud').classList.toggle('hidden', v !== 'world' && v !== 'till');
+  document.body.dataset.view = v;
   $('#shelf-ui').classList.toggle('hidden', v !== 'shelf');
   $('#till-ui').classList.toggle('hidden', v !== 'till');
   $('#edit-ui').classList.toggle('hidden', v !== 'edit');
@@ -1078,6 +1126,7 @@ function renderShelf(dt) {
 // ---------------------------------------------------------------- till view
 let tillSig = '', changeDraft = [], draftFor = null;
 $('#till-back').onclick = () => setView('world');
+const closeDrawer = () => $('#cash-drawer').classList.remove('open');
 function tillPrimary() {
   const t = S().tills[viewArg];
   if (t.stage === 'scan') { const k = t.belt.findIndex(b => !b.sc); if (k >= 0) host.send({ c: 'scan', i: viewArg, k }); }
@@ -1092,11 +1141,33 @@ $('#till-panel').addEventListener('click', (e) => {
   else if (a === 'scanall') host.send({ c: 'scanAll', i: viewArg });
   else if (a === 'bag') host.send({ c: 'bag', i: viewArg, k: +b.dataset.k });
   else if (a === 'd') { changeDraft.push(Number(b.dataset.v)); SFX.coin(); }
+  else if (a === 'takecash') {
+    // the customer's money flies into the drawer, which slides open
+    flyArt(b.innerHTML, centerOf(b), centerOf($('#cd-slots')), { ms: 600, end: 0.5, fade: true });
+    SFX.cash(); setTimeout(() => host.send({ c: 'cash', i: viewArg }), 380);
+  }
   else if (a === 'undo') changeDraft.pop();
   else if (a === 'clear') changeDraft = [];
-  else if (a === 'give') { host.send({ c: 'change', i: viewArg, v: round2(changeDraft.reduce((x, y) => x + y, 0)) }); changeDraft = []; }
+  else if (a === 'give') {
+    const v = round2(changeDraft.reduce((x, y) => x + y, 0));
+    // the change flies up to the customer's hand
+    $('#cd-tray').querySelectorAll('.tray-item').forEach((it, i) => setTimeout(() => flyArt(it.innerHTML, centerOf(it), { x: innerWidth * 0.62, y: innerHeight * 0.28 }, { ms: 560, end: 0.6, fade: true, lift: -60 }), i * 60));
+    setTimeout(() => host.send({ c: 'change', i: viewArg, v }), 200 + changeDraft.length * 60);
+    changeDraft = [];
+  }
   else if (a === 'auto') { host.send({ c: 'change', i: viewArg, v: round2(t.given - t.total - t.gave) }); changeDraft = []; }
   tillSig = '';
+});
+// build the drawer once: notes on top, coins below
+$('#cd-slots').innerHTML = D.DENOMS.map(v => `<button class="cd-slot ${v >= 20 ? 'n' : 'c'}" data-v="${v}">
+  <span class="cd-stack">${[0, 1, 2].map(i => `<span style="--i:${i}">${moneySVG(v)}</span>`).join('')}</span></button>`).join('');
+$('#cd-slots').addEventListener('click', (e) => {
+  const b = e.target.closest('.cd-slot');
+  if (!b || view !== 'till') return;
+  const v = Number(b.dataset.v), tray = $('#cd-tray');
+  flyArt(moneySVG(v), centerOf(b), { x: tray.getBoundingClientRect().right - 40, y: centerOf(tray).y }, { cls: v >= 20 ? 'n' : 'c', ms: 420, lift: -50, done: () => { changeDraft.push(v); tillSig = ''; } });
+  b.classList.remove('pick'); void b.offsetWidth; b.classList.add('pick');
+  SFX.coin();
 });
 function renderTill() {
   const s = S(), t = s.tills[viewArg];
@@ -1128,8 +1199,8 @@ function renderTill() {
   } else if (t.stage === 'pay' && t.method === 'card') {
     html = `<h3>Paying by card 💳</h3><div class="till-total">${money(t.total)}</div><button class="pill-btn blue" data-a="card">Tap the card reader</button>${q}`;
   } else if (t.stage === 'pay') {
-    html = `<h3>Paying with cash 💵</h3><div class="till-total">${money(t.total)}</div><div>The customer hands you <b>${money(t.given)}</b></div>
-      <button class="pill-btn green" data-a="cash">Take the cash</button>${q}`;
+    html = `<h3>Paying with cash 💵</h3><div class="till-total">${money(t.total)}</div><div class="sub">The customer hands you <b>${money(t.given)}</b>. Tap it to put it in the drawer.</div>
+      <button class="given-money" data-a="takecash">${splitMoney(t.given).slice(0, 5).map(v => `<span class="gm">${moneySVG(v)}</span>`).join('')}</button>${q}`;
   } else if (t.stage === 'change') {
     const due = round2(t.given - t.total - t.gave);
     html = `<h3>Give change</h3>
@@ -1137,13 +1208,17 @@ function renderTill() {
       <div class="change-line"><span>Paid</span><span>${money(t.given)}</span></div>
       ${t.gave ? `<div class="change-line"><span>Already given</span><span>${money(t.gave)}</span></div>` : ''}
       ${s.up.pos ? `<div class="change-line due"><span>🧮 Change due</span><span>${money(due)}</span></div>` : ''}
-      <div class="till-total">${money(draft)}</div>
-      <div class="drawer">${D.DENOMS.map(v => `<button class="${v >= 50 ? 'note' : 'coinb'}" data-a="d" data-v="${v}">${v >= 1 ? '₱' + v.toLocaleString('en-US') : Math.round(v * 100) + ' sentimo'}</button>`).join('')}</div>
+      <div class="change-line"><span>In the tray</span><b>${money(draft)}</b></div>
+      <div class="sub">Tap notes and coins in the drawer below.</div>
       <div class="change-actions"><button class="small-btn" data-a="undo">↶ Undo</button><button class="small-btn" data-a="clear">Clear</button>
       ${s.up.pos ? '<button class="small-btn" data-a="auto">🧮 Auto</button>' : ''}
       <button class="pill-btn green small" data-a="give">Give change</button></div>`;
   }
   $('#till-panel').innerHTML = iconize(html);
+  // the drawer slides up while you give change; the tray shows what you've picked
+  $('#cash-drawer').classList.toggle('open', t.stage === 'change');
+  $('#cd-tray').innerHTML = changeDraft.map(v => `<span class="tray-item ${v >= 20 ? 'n' : 'c'}">${moneySVG(v)}</span>`).join('');
+  $('#cd-sum').textContent = money(draft);
 }
 
 // ---------------------------------------------------------------- edit mode
@@ -1363,6 +1438,7 @@ function clockText(s) {
 // Stack the HUD columns under whatever sits above them, so nothing overlaps at any window size.
 function layoutHUD() {
   const gap = innerHeight < 561 ? 8 : 14;
+  { const dr = $('#dock-right').getBoundingClientRect(), jb = $('#jobs'); const b = Math.round(innerHeight - dr.top + gap); if (jb.dataset.bottom !== String(b)) { jb.dataset.bottom = b; jb.style.bottom = b + 'px'; } }
   const place = (el, top) => { top = Math.round(top); if (el.dataset.top !== String(top)) { el.dataset.top = top; el.style.top = top + 'px'; } };
   const goal = $('#goal-card').getBoundingClientRect();
   const db = $('#delivery-banner');
@@ -1375,6 +1451,8 @@ function layoutHUD() {
   { let top = goal.bottom + gap; const sr = $('#side').getBoundingClientRect(), br = db.getBoundingClientRect();
     if (!db.classList.contains('hidden') && br.left < sr.right && br.right > sr.left) top = Math.max(top, br.bottom + gap);
     place($('#side'), top); }
+  { const jb = $('#jobs'); jb.classList.remove('tight', 'mini');
+    if (!jb.classList.contains('hidden') && !db.classList.contains('hidden')) { const r = jb.getBoundingClientRect(), b = db.getBoundingClientRect(); if (r.top < b.bottom + gap && r.left < b.right && r.right > b.left) { jb.classList.add('tight'); const r2 = jb.getBoundingClientRect(); jb.classList.toggle('mini', r2.top < b.bottom + gap); } } else jb.classList.remove('mini'); }
   const cl = $('#checklist');
   cl.classList.toggle('squeezed', !db.classList.contains('hidden') && innerHeight < 561);
   cl.classList.toggle('compact', !db.classList.contains('hidden') && (innerWidth < 1100 || innerHeight < 700));
@@ -1388,8 +1466,96 @@ function layoutHUD() {
     place(cl, top);
   }
 }
+function renderJobs(s) {
+  const el = $('#jobs'), ph = s.phase;
+  let head = '', cards = '';
+  if (ph === 'closed') {
+    const list = prepList(s), left = list.filter(i => !i.done);
+    head = `☀️ Morning jobs${s.streak ? ` <span class="streak">🔥 ${s.streak}</span>` : ''}`;
+    cards = left.length ? left.map(i => `<button class="job-card morning" data-k="${i.k}"><span class="jc-ico">${i.icon}</span><span class="jc-txt"><b>${i.text}</b><small>Prep bonus</small></span></button>`).join('')
+      : '<div class="job-card done"><span class="jc-ico">✨</span><span class="jc-txt"><b>All set!</b><small>Open the shop for your bonus</small></span></div>';
+  } else if (ph === 'after') {
+    const eve = s.eve || {}, left = D.EVE_JOBS.filter(j => !eve[j.k]);
+    head = '🌙 Closing jobs';
+    cards = left.length ? left.map(j => `<button class="job-card evening" data-job="${j.k}"><span class="jc-ico">${j.icon}</span><span class="jc-txt"><b>${j.name}</b><small>+${money(j.tip * D.PESO)} tip</small></span></button>`).join('')
+      : '<div class="job-card done"><span class="jc-ico">🌙</span><span class="jc-txt"><b>All tidy!</b><small>End the day when you’re ready</small></span></div>';
+  }
+  el.classList.toggle('hidden', !head);
+  const sig = head + cards;
+  if (el.dataset.sig !== sig) { el.dataset.sig = sig; $('#jobs-head').innerHTML = iconize(head); $('#jobs-cards').innerHTML = iconize(cards); }
+}
+$('#jobs').addEventListener('click', (e) => {
+  const m = e.target.closest('[data-k]'), j = e.target.closest('[data-job]');
+  if (m) doChecklist(m.dataset.k);
+  if (j) openJobGame(j.dataset.job);
+});
+
+// ---- closing-time mini games
+let jg = null;
+const DUST = '<svg viewBox="0 0 64 64"><g stroke="#5a3d2e" stroke-width="3"><circle cx="24" cy="36" r="14" fill="#cfc6bd"/><circle cx="40" cy="34" r="16" fill="#dcd4cb"/><circle cx="32" cy="24" r="12" fill="#e6dfd7"/></g><circle cx="28" cy="32" r="2.5" fill="#5a3d2e"/><circle cx="38" cy="32" r="2.5" fill="#5a3d2e"/></svg>';
+function openJobGame(k) {
+  const job = D.EVE_JOBS.find(j => j.k === k), s = S();
+  if (!job || s.phase !== 'after' || (s.eve || {})[k]) return;
+  const stage = $('#jg-stage');
+  $('#jg-title').innerHTML = iconize(`${job.icon} ${job.name}`);
+  $('#jg-tip').textContent = `+${money(job.tip * D.PESO)} tip`;
+  $('#jg-how').textContent = job.how;
+  stage.className = 'jg-stage ' + k; stage.innerHTML = '';
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  let total = 0;
+  if (k === 'till') {
+    stage.innerHTML = `<div class="jg-bag" id="jg-bag">${icon('bag')}</div><div class="jg-drawer">${[1000, 500, 200, 100, 50, 20].map(v => `<button class="jg-slot" data-v="${v}"><span class="cd-stack">${[0, 1, 2].map(i => `<span style="--i:${i}">${moneySVG(v)}</span>`).join('')}</span></button>`).join('')}</div>`;
+    total = 6;
+  } else if (k === 'baskets') {
+    stage.innerHTML = '<div class="jg-stack" id="jg-stack"></div>';
+    total = 7;
+    for (let i = 0; i < total; i++) stage.insertAdjacentHTML('beforeend', `<button class="jg-basket" style="left:${rnd(6, 62)}%;top:${rnd(14, 74)}%;--r:${rnd(-40, 40)}deg">${icon('basket')}</button>`);
+  } else {
+    total = 9;
+    for (let i = 0; i < total; i++) stage.insertAdjacentHTML('beforeend', `<button class="jg-dust" style="left:${rnd(6, 86)}%;top:${rnd(10, 78)}%;--s:${rnd(0.8, 1.25)}">${DUST}</button>`);
+  }
+  jg = { k, total, n: 0 };
+  $('#jg-fill').style.width = '0%';
+  $('#job-game').classList.remove('hidden');
+  SFX.click();
+}
+function jobStep() {
+  if (!jg) return;
+  jg.n++;
+  $('#jg-fill').style.width = Math.round(jg.n / jg.total * 100) + '%';
+  if (jg.n >= jg.total) {
+    const k = jg.k; jg = null;
+    SFX.mission();
+    $('#jg-stage').insertAdjacentHTML('beforeend', '<div class="jg-done">All done! ✨</div>');
+    $('#jg-stage').lastElementChild.innerHTML = iconize($('#jg-stage').lastElementChild.innerHTML);
+    setTimeout(() => { $('#job-game').classList.add('hidden'); host.send({ c: 'eveJob', k }); }, 900);
+  }
+}
+$('#jg-skip').onclick = () => { if (jg) host.send({ c: 'eveJob', k: jg.k, skip: true }); jg = null; $('#job-game').classList.add('hidden'); };
+$('#jg-stage').addEventListener('pointerdown', (e) => jobHit(e.target));
+$('#jg-stage').addEventListener('pointermove', (e) => { if (e.buttons && jg && jg.k === 'sweep') jobHit(document.elementFromPoint(e.clientX, e.clientY)); });
+function jobHit(t) {
+  if (!jg || !t) return;
+  const slot = t.closest && t.closest('.jg-slot:not(.empty)'), basket = t.closest && t.closest('.jg-basket:not(.gone)'), dust = t.closest && t.closest('.jg-dust:not(.gone)');
+  if (slot) {
+    slot.classList.add('empty');
+    slot.querySelectorAll('.cd-stack span').forEach((n, i) => setTimeout(() => flyArt(n.innerHTML, centerOf(n), centerOf($('#jg-bag')), { ms: 480, end: 0.3, fade: true, cls: 'n' }), i * 70));
+    setTimeout(() => { const bag = $('#jg-bag'); bag.classList.remove('gulp'); void bag.offsetWidth; bag.classList.add('gulp'); SFX.coin(); }, 420);
+    jobStep();
+  } else if (basket) {
+    basket.classList.add('gone');
+    const stack = $('#jg-stack'), h = stack.children.length;
+    flyArt(basket.innerHTML, centerOf(basket), { x: centerOf(stack).x, y: stack.getBoundingClientRect().bottom - 30 - h * 16 }, { ms: 450, end: 1, done: () => { stack.insertAdjacentHTML('beforeend', `<span style="--h:${h}">${icon('basket')}</span>`); } });
+    SFX.place(); jobStep();
+  } else if (dust) {
+    dust.classList.add('gone'); SFX.scrub(); jobStep();
+  }
+}
+
 let lastWeather = '', moneyShown = null, moneyAt = 0, deliveryMax = 0;
 function updateHUD() {
+  renderJobs(S());
+  $('#checklist').classList.add('hidden');
   layoutHUD();
   { const s0 = S(); audio.setMood(s0.phase === 'open' || s0.phase === 'closing' ? 'open' : s0.phase === 'summary' || s0.phase === 'after' ? 'night' : 'prep'); setAmbience(s0.weather === 'rain' ? 'rain' : null); }
   const s = S();
@@ -1453,7 +1619,7 @@ function updateHUD() {
   const cl = $('#checklist');
   if (ph === 'closed') {
     const list = prepList(s), sig = JSON.stringify([list, s.streak]);
-    cl.classList.remove('hidden');
+    // (the old checklist card is replaced by the job cards in the corner)
     if (cl.dataset.sig !== sig) {
       cl.dataset.sig = sig;
       const all = list.every(i => i.done);
@@ -1688,6 +1854,7 @@ function frame(now) {
     for (const ev of evs) handleEvent(ev);
     const st = S();
     if (view === 'world') { updateHUD(); showLevelUps(); }
+    else if (view === 'till') updateHUD();
     else if (st.phase === 'summary') updateHUD();
     if (isOpen('whole')) renderWhole();
     if (isOpen('missions')) renderMissions();

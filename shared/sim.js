@@ -2,7 +2,7 @@
 // State is plain JSON. Keys starting with "_" are internal and never sent over the network.
 import {
   W, H, DAY_LEN, START_MONEY, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
-  STAFF_SPEED, MAX_STAFF_LVL, PESO, PAY_NOTES, peso,
+  STAFF_SPEED, MAX_STAFF_LVL, PESO, PAY_NOTES, peso, EVE_JOBS,
   TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
   CATS, PRODUCTS, PRODUCT_BY_ID, FIXTURES, DECOR, SELL_BACK, UPGRADES, upVal, STAFF, RENT, FIXTURE_UPKEEP,
   NEIGHBORS, HEART_XP, MAX_HEARTS, MESS, EMOTES, xpFor, starGoals, starBonus, unlocksAt,
@@ -37,7 +37,7 @@ export function createGame() {
   const s = {
     v: 5, shopName: 'Sunny Aisles',
     money: START_MONEY, rep: 4.0, day: 1, time: 0, phase: 'closed', level: 1, xp: 0, record: 0,
-    prices, licenses, zone: 0, lights: false, weather: 'sunny',
+    prices, licenses, zone: 0, lights: false, weather: 'sunny', eve: {},
     up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])),
     fixtures: [], decor: [], stock: [], pallet: [], deliveries: [], mess: [],
     tills: TILLS.map((t, i) => newTill(i === 0)),
@@ -292,6 +292,20 @@ export function command(s, pid, cmd) {
       break;
     }
     case 'endDay': if (s.phase === 'after') endDay(s); break;
+    case 'eveJob': {
+      const job = EVE_JOBS.find(j => j.k === cmd.k);
+      s.eve = s.eve || {};
+      if (!job || s.phase !== 'after' || s.eve[job.k]) return;
+      s.eve[job.k] = cmd.skip ? 'skip' : 'done';
+      if (!cmd.skip) {
+        const tip = round2(job.tip * PESO * (1 + Math.random() * 0.3));
+        s.money = round2(s.money + tip); s.stats.tips = round2(s.stats.tips + tip);
+        addXp(s, 3);
+        emit(s, { type: 'evejob', player: pid, text: `✨ ${job.name}: done! +${peso(tip)}` });
+      }
+      if (EVE_JOBS.every(j => s.eve[j.k] === 'done')) { s.rep = Math.min(5, s.rep + 0.05); emit(s, { type: 'prep', text: '🌙 The shop is tidy for tonight! Reputation +0.05' }); }
+      break;
+    }
     case 'nextDay': if (s.phase === 'summary') nextDay(s); break;
     case 'lights':
       s.lights = !s.lights;
@@ -1179,7 +1193,7 @@ function rollWeather(s) {
 
 function nextDay(s) {
   const served = s.stats.served;
-  s.day++; s.time = 0; s.phase = 'closed';
+  s.day++; s.time = 0; s.phase = 'closed'; s.eve = {};
   s.stats = newStats(); s.missing = {}; s.combo = 0;
   s.lights = false;
   s.weather = rollWeather(s);

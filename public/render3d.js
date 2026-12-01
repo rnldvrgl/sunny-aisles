@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import * as D from './shared/data.js';
 import { productCanvas } from './art.js';
+import { buildChar3D } from './char3d.js';
 import { drawChibi, drawCat, PROPS, ART, SKIN, HAIR_COLORS, EYE_COLORS, CW, CH } from './sprites.js';
 
 const { W, H } = D;
@@ -252,7 +253,7 @@ export function buildDecorModel(type) {
 }
 
 // ---- 2D sprite characters (drawn in sprites.js), standing in the 3D shop as billboards.
-const CHAR_H = 1.3;
+const CHAR_H = 1.5;
 const texLRU = new Map();
 function lruTex(key, w, h, draw) {
   let t = texLRU.get(key);
@@ -282,6 +283,18 @@ function artSprite(name, h, cy = 0.02) {
   sp.center.set(0.5, cy); sp.scale.set(h * w0 / h0, h, 1); sp.userData.h = h;
   return sp;
 }
+const NOTE_COL = { 1000: '#7fb3e0', 500: '#f2c94c', 200: '#8ccf86', 100: '#b9a3e3', 50: '#f08a7a', 20: '#f4a261' };
+const moneyTex = (v) => canvasTex('money:' + v, 240, 132, (g) => {
+  g.lineJoin = 'round';
+  if (v === 'card') { g.fillStyle = '#7ec4e8'; g.beginPath(); g.roundRect(8, 10, 224, 112, 16); g.fill(); g.lineWidth = 7; g.strokeStyle = '#5a3d2e'; g.stroke(); g.fillStyle = '#5a3d2e'; g.fillRect(8, 34, 224, 20); g.fillStyle = '#ffd36b'; g.beginPath(); g.roundRect(28, 70, 46, 32, 6); g.fill(); g.stroke(); return; }
+  g.save(); g.translate(120, 66); g.rotate(-0.12);
+  g.fillStyle = NOTE_COL[v] || '#9fd3bd'; g.beginPath(); g.roundRect(-108, -52, 216, 104, 14); g.fill(); g.lineWidth = 7; g.strokeStyle = '#5a3d2e'; g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,.65)'; g.lineWidth = 4; g.beginPath(); g.roundRect(-94, -38, 188, 76, 8); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.6)'; g.beginPath(); g.arc(-52, 0, 24, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#5a3d2e'; g.font = '700 46px Fredoka, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(v), 40, 4);
+  g.font = '700 30px Fredoka, sans-serif'; g.fillText('₱', -52, 3);
+  g.restore();
+});
 const bez3 = (out, a, b, c, d, u) => {
   const v = 1 - u;
   return out.set(
@@ -326,13 +339,11 @@ function blobShadow(r = 1) {
 }
 function makeChar(L) {
   const root = new THREE.Group();
-  const body = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.2 }));
-  body.center.set(0.5, 0.03);
-  body.scale.set(CHAR_H * CW / CH, CHAR_H, 1);
-  root.add(body, blobShadow());
-  const bubble = sprite(null, 0.48); bubble.position.y = 1.62; bubble.visible = false; root.add(bubble);
-  const tag = sprite(null, 0.22); tag.position.y = 1.4; tag.visible = false; root.add(tag);
-  return { root, body, L, bubble, tag, angle: 0, view: 'front', frame: 0, face: 'normal', blink: Math.random() * 4, walk: 0, carry: false, basket: false };
+  const model = buildChar3D(L);          // a real 3D chibi (see char3d.js)
+  root.add(model.root, blobShadow());
+  const bubble = sprite(null, 0.5); bubble.position.y = 1.86; bubble.visible = false; root.add(bubble);
+  const tag = sprite(null, 0.24); tag.position.y = 1.62; tag.visible = false; root.add(tag);
+  return { root, model, L, bubble, tag, angle: 0, view: 'front', frame: 0, face: 'normal', blink: Math.random() * 4, walk: 0, carry: false, basket: false };
 }
 function setFace(ch, kind, dt) {
   ch.blink -= dt;
@@ -350,35 +361,39 @@ function facingView(angle, camPos, camLook) {
   return right > 0 ? 'right' : 'left';
 }
 
-// Character preview for the creator: the same drawings on a plain 2D canvas.
+// Character preview for the creator: the 3D character on a little stage. Drag to turn it.
 export class CharPreview {
   constructor(canvas) {
-    this.canvas = canvas; this.g = canvas.getContext('2d');
-    this.spin = 0; this.t = 0; this.drag = null; this.blink = 2;
+    this.canvas = canvas; this.spin = 0.35; this.t = 0; this.drag = null; this.blink = 2;
+    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.scene = new THREE.Scene();
+    this.scene.add(new THREE.HemisphereLight('#fff6ea', '#caa27c', 2.2));
+    const sun = new THREE.DirectionalLight('#fff1dc', 1.6); sun.position.set(2, 4, 3); this.scene.add(sun);
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 0.08, 40), mat('#f6dcb8')); ped.position.y = -0.04; this.scene.add(ped);
+    this.camera = new THREE.PerspectiveCamera(28, 1, 0.1, 20);
+    this.camera.position.set(0, 1.05, 3.6); this.camera.lookAt(0, 0.74, 0);
     canvas.addEventListener('pointerdown', (e) => { this.drag = e.clientX; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener('pointermove', (e) => { if (this.drag != null) { this.spin += (e.clientX - this.drag) * 0.012; this.drag = e.clientX; } });
-    canvas.addEventListener('pointerup', () => { this.drag = null; this.spin = Math.round(this.spin / (Math.PI / 2)) * (Math.PI / 2); });
+    canvas.addEventListener('pointerup', () => { this.drag = null; });
   }
-  set(look, color) { this.L = lookSpec(look, color); }
+  set(look, color) {
+    const L = lookSpec(look, color);
+    if (this.L && this.L.key === L.key) return;
+    this.L = L;
+    if (this.model) this.scene.remove(this.model.root);
+    this.model = buildChar3D(L); this.scene.add(this.model.root);
+  }
   render(dt) {
-    const c = this.canvas, dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
-    if (!w || !h || !this.L) return;
-    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const c = this.canvas, w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h || !this.model) return;
+    if (this._w !== w || this._h !== h) { this._w = w; this._h = h; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
     this.t += dt; this.blink -= dt; if (this.blink < -0.13) this.blink = 2.5 + Math.random() * 3;
-    const g = this.g;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
-    // pedestal
-    g.fillStyle = '#f6dcb8'; g.beginPath(); g.ellipse(w / 2, h * 0.86, w * 0.3, h * 0.06, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = 'rgba(90,61,46,.18)'; g.beginPath(); g.ellipse(w / 2, h * 0.86, w * 0.14, h * 0.025, 0, 0, Math.PI * 2); g.fill();
-    const a = ((this.spin % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-    const view = a < Math.PI / 4 || a > Math.PI * 7 / 4 ? 'front' : a < Math.PI * 3 / 4 ? 'right' : a < Math.PI * 5 / 4 ? 'back' : 'left';
-    const s = Math.min(w / CW, (h * 0.86) / CH) * 0.92;
-    g.translate(w / 2 - (CW * s) / 2, h * 0.86 - CH * s + Math.sin(this.t * 2.4) * 2 * dpr);
-    g.scale(s, s);
-    if (view === 'left') { g.translate(CW, 0); g.scale(-1, 1); }
+    if (this.drag == null) this.spin += dt * 0.25;
+    this.model.root.rotation.y = this.spin;
     const face = this.blink < 0 ? 'blink' : Math.sin(this.t * 0.7) > 0.6 ? 'happy' : 'normal';
-    drawChibi(g, this.L, view === 'front' ? 'front' : view === 'back' ? 'back' : 'side', 0, face);
+    this.model.update(dt, { walk: false, face });
+    this.renderer.render(this.scene, this.camera);
   }
 }
 
@@ -675,8 +690,9 @@ export class World {
     const wallC = '#fbe9d0', wainC = '#9fd3bd';
     const tiles = canvasTex('walltiles', 128, 128, (g) => { g.fillStyle = wainC; g.fillRect(0, 0, 128, 128); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 4; for (let i = 0; i <= 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(128, i); g.stroke(); } });
     this.rightWall = new THREE.Group(); S.add(this.rightWall);
+    this.leftWall = new THREE.Group(); S.add(this.leftWall);
     for (const side of [0, 1]) {
-      const G = side ? this.rightWall : S;
+      const G = side ? this.rightWall : this.leftWall;
       const x = side ? 0.15 : 0.85, fx = side ? -0.02 : 1.02;
       G.add(box(0.3, WALL_H, H - 1.3, wallC, x, WALL_H / 2, H / 2 + 0.35));
       const tt = tiles.clone(); tt.wrapS = tt.wrapT = THREE.RepeatWrapping; tt.repeat.set(H - 2, 1.2); tt.needsUpdate = true;
@@ -819,7 +835,7 @@ export class World {
     this.truckState = 'away'; this.truckT = 0; this.lastPallet = null; this.doorHold = 0;
     const cour = makeChar(lookSpec({ body: 'boy', skin: 2, hair: 6, hairColor: '#2d2a3a', eye: '#7a4a2a', shirt: '#7ec4cf', apron: '#f4a261', acc: 'cap' }, '#f4a261'));
     cour.root.visible = false; S.add(cour.root);
-    cour.stack = [0, 1].map(i => { const b = artSprite('carton', 0.36, 0.5); b.position.set(0, 1.12 + i * 0.3, 0.05); b.visible = false; cour.root.add(b); return b; });
+    cour.stack = [0, 1].map(i => { const b = artSprite('carton', 0.34, 0.5); b.position.set(0, 0.98 + i * 0.27, 0.3); b.visible = false; cour.root.add(b); return b; });
     this.courier = Object.assign(cour, { queue: 0, busy: false, leg: 0, hold: 0, x: 0, y: 0 });
     this.flyers = []; this.toPallet = 0;
   }
@@ -883,7 +899,8 @@ export class World {
   buildTill(T, i) {
     const S = this.scene, ty = T.y;
     const g = new THREE.Group();
-    g.add(box(0.9, 0.88, 1.96, '#9fd3bd', 2.5, 0.44, ty + 1));
+    g.position.y = -0.2;
+    g.add(box(0.9, 0.88 - 0.2, 1.96, '#9fd3bd', 2.5, 0.44 + 0.1, ty + 1));
     g.add(box(0.98, 0.06, 2.02, '#f4c38f', 2.5, 0.9, ty + 1));
     // belt (customer end at +z), scanner, bag (cashier's left)
     const beltTex = canvasTex('belt', 32, 256, (c) => { c.fillStyle = '#4b4048'; c.fillRect(0, 0, 32, 256); c.fillStyle = '#6a5d66'; for (let y = 0; y < 256; y += 32) c.fillRect(0, y, 32, 6); });
@@ -911,9 +928,10 @@ export class World {
     const staff = makeChar(staffLook('cashier'));
     staff.root.position.set(1.5, 0, ty + 1); staff.root.visible = false; S.add(staff.root);
     const lock = sprite(null, 0.28); lock.position.set(2.5, 1.7, ty + 1); S.add(lock);
+    const hand = sprite(moneyTex(100), 0.26); hand.visible = false; hand.renderOrder = 6; S.add(hand);
     g.userData.pick = { kind: 'till', i };
     this.pickables.push(g);
-    return { g, lab, belt: bt, screen: scr, scrTex, scrSig: '', bag, staff, lock, items: [], ty, locked: null };
+    return { g, lab, belt: bt, screen: scr, scrTex, scrSig: '', bag, staff, lock, hand, items: [], ty, locked: null };
   }
 
   // ---------------- dynamic fixtures / decor
@@ -1019,8 +1037,8 @@ export class World {
       // Portrait: look down more steeply (the camera backs off a lot to fit the width and
       // must stay above the left wall), aimed so the counter sits above the till panel.
       const portrait = a < 1;
-      const look = portrait ? v3(1.95, 0.9, ty + 1.05) : v3(2.55, 0.9, ty + 1.05 + (a > 1.2 ? 0.45 : 0));
-      const dir = (portrait ? v3(-0.4, 1.6, 0) : v3(-1.1, 1.6, 0)).normalize();
+      const look = portrait ? v3(2.4, 0.95, ty + 1.05) : v3(2.95, 1.0, ty + 1.05 + (a > 1.2 ? 0.45 : 0));
+      const dir = (portrait ? v3(-0.9, 1.25, 0) : v3(-1.55, 1.0, 0)).normalize();   // over the counter, at the customer
       const d = Math.max(2.0, this.fitDist(a > 1.2 ? 3.2 : 2.2, 1.7));
       return { look, pos: look.clone().addScaledVector(dir, d) };
     }
@@ -1058,7 +1076,7 @@ export class World {
 
   // ---------------- per-frame sync
   update(s, ctx, dt) {
-    this.t += dt;
+    this.t += dt; this._dt = dt;
     this.resize();
     const t = this.t;
     const { me, selfPos, solo, view } = ctx;
@@ -1182,7 +1200,7 @@ export class World {
       if (c.reg && view !== 'till') {
         const h = Math.min(D.MAX_HEARTS, Math.floor((s.friends[c.reg] || 0) / D.HEART_XP));
         setSprite(ch.tag, label(`${c.reg} ${h ? '💛'.repeat(h) : '🤍'}`, '#7a4a10', '#fff1c8'), 0.2);
-        ch.tag.position.y = ch.bubble.visible ? 2.05 : 1.32;
+        ch.tag.position.y = ch.bubble.visible ? 2.32 : 1.55;
       } else ch.tag.visible = false;
     }
     for (const p of Object.values(s.players)) {
@@ -1208,9 +1226,9 @@ export class World {
       ch.root.visible = role !== 'bagger' || (anyOp && view !== 'till');
       ch.carry = !!(w.carry && w.carry.length) && role === 'porter';
       setSprite(ch.tag, label(`${st.icon} ${st.name} ${'★'.repeat(w.lvl)}`, '#ffffff', new THREE.Color(st.color).multiplyScalar(0.7).getStyle()), 0.19);
-      ch.tag.position.y = 1.32;
+      ch.tag.position.y = 1.55;
       const busy = role === 'janitor' && w.task ? '🧽' : role === 'stocker' && w.carry ? 'P:' + w.carry[0].p : null;
-      if (busy) { setSprite(ch.bubble, busy.startsWith('P:') ? bubbleProd(busy.slice(2)) : bubbleTex(busy), 0.38); ch.bubble.position.y = 1.6; } else ch.bubble.visible = false;
+      if (busy) { setSprite(ch.bubble, busy.startsWith('P:') ? bubbleProd(busy.slice(2)) : bubbleTex(busy), 0.38); ch.bubble.position.y = 1.85; } else ch.bubble.visible = false;
     }
     for (const [id, ch] of this.chars) if (!alive.has(id)) { this.scene.remove(ch.root); this.chars.delete(id); }
 
@@ -1251,6 +1269,7 @@ export class World {
 
     // Edit mode
     this.editGrid.visible = view === 'edit';
+    this.leftWall.visible = view !== 'till';   // the till camera stands where the wall is
     this.editGridParts.forEach((m, i) => { m.visible = i <= s.zone; });
     this.updateGhost(ctx.ghost);
     if (view === 'edit' && ctx.editSel) {
@@ -1329,21 +1348,20 @@ export class World {
     // route: truck → shop door → pallet → back
     const path = [[STOP - 1.2, -3.7], [9, -1.2], [9, 1.0], [P.x + 0.5, P.y + 1.25]];
     if (!C.busy && C.queue && this.truckState === "parked" && Math.abs(this.truck.position.x - STOP) < 0.2 && !(pend != null && pend < 1.2)) {
-      C.busy = true; C.carry = Math.min(3, C.queue); C.queue -= C.carry; C.leg = 1; C.dir = 1; C.hold = 0.35;
+      C.busy = true; C.boxes = Math.min(3, C.queue); C.queue -= C.boxes; C.leg = 1; C.dir = 1; C.hold = 0.35;
       [C.x, C.y] = path[0]; C.root.userData.px = null;
     }
     C.root.visible = C.busy;
     if (!C.busy) return;
-    C.stack.forEach((b, i) => { b.visible = C.dir > 0 && i < C.carry - 1; b.position.y = 1.12 + i * 0.3 + Math.sin(this.t * 9 + i) * 0.015; });
-    C.carry && (C.basket = false);
+    C.stack.forEach((b, i) => { b.visible = C.dir > 0 && i < C.boxes - 1; b.position.y = 0.98 + i * 0.27 + Math.sin(this.t * 9 + i) * 0.015; });
     if (C.hold > 0) { C.hold -= dt; }
     else {
       const [tx, ty] = path[C.leg], dx = tx - C.x, dy = ty - C.y, d = Math.hypot(dx, dy), sp = 3.4 * dt;
       if (d <= sp) {
         C.x = tx; C.y = ty;
         if (C.dir > 0 && C.leg === path.length - 1) {          // drop the boxes on the pallet
-          this.toPallet = Math.max(0, this.toPallet - C.carry); C.dir = -1; C.hold = 0.45; C.face = 'happy';
-          this.floatText(P.x + 0.5, P.y + 0.5, `📦 +${C.carry}`, '#9a6a12', 1.3);
+          this.toPallet = Math.max(0, this.toPallet - C.boxes); C.dir = -1; C.hold = 0.45; C.face = 'happy';
+          this.floatText(P.x + 0.5, P.y + 0.5, `📦 +${C.boxes}`, '#9a6a12', 1.3);
         } else if (C.dir < 0 && C.leg === 0) { C.busy = false; C.root.visible = false; return; }
         else C.leg += C.dir;
         if (C.dir > 0 && C.leg === 2) this.doorHold = 1.5;
@@ -1352,11 +1370,8 @@ export class World {
     }
     const [nx, ny] = path[Math.max(0, Math.min(path.length - 1, C.leg))];
     this.moveChar(C, C.x, C.y, Math.atan2(nx - C.x, ny - C.y), dt, false);
-    C.carry && (C.carryOn = C.dir > 0);
-    C.carry = C.dir > 0 ? C.carry : C.carry;
     setFace(C, C.dir > 0 ? 'normal' : 'happy', dt);
-    const tex = charTex(C.L, C.view, C.frame, C.face, C.dir > 0, false);
-    if (C.body.material.map !== tex) { C.body.material.map = tex; C.body.material.needsUpdate = true; }
+    C.carry = C.dir > 0; this.paintChar(C);
   }
 
   updateTill(s, st, i, dt, focused) {
@@ -1375,11 +1390,11 @@ export class World {
     const belt = st.belt || [];
     while (T.items.length < belt.length) {
       const sp = sprite(null, 0.17); sp.userData.belt = T.items.length; sp.userData.till = i; sp.renderOrder = 3;
-      sp.position.set(2.62, 0.99, T.ty + 1.95); this.scene.add(sp); T.items.push(sp);
+      sp.position.set(2.62, 0.79, T.ty + 1.95); this.scene.add(sp); T.items.push(sp);
     }
     const unscanned = belt.map((b, k) => (b.sc ? -1 : k)).filter(k => k >= 0);
     const bagged = belt.map((b, k) => [b, k]).filter(([b]) => b.sc).sort((a, b) => (a[0].bg || 99) - (b[0].bg || 99)).map(([, k]) => k);
-    const bagTop = v3(2.62, 1.24, T.ty + 0.16);
+    const bagTop = v3(2.62, 1.04, T.ty + 0.16);
     const gap = Math.min(0.16, 1.1 / Math.max(1, unscanned.length));
     let moving = false;
     T.items.forEach((sp, k) => {
@@ -1387,12 +1402,12 @@ export class World {
       if (!b) { sp.visible = false; sp.userData.belt = -1; return; }
       setSprite(sp, productTex(b.p), focused ? 0.19 : 0.22);
       sp.userData.belt = k;
-      if (sp.userData.fresh !== st.cust) { sp.userData.fresh = st.cust; sp.userData.hop = null; sp.userData.inBag = false; sp.position.set(2.62, 0.99, T.ty + 1.95); }
+      if (sp.userData.fresh !== st.cust) { sp.userData.fresh = st.cust; sp.userData.hop = null; sp.userData.inBag = false; sp.position.set(2.62, 0.79, T.ty + 1.95); }
       sp.material.opacity = 1; sp.material.rotation = 0;
       if (b.sc) {
         // beep → a little hop over the scanner → into the bag
         const j = bagged.indexOf(k), shownFrom = Math.max(0, bagged.length - 3);
-        const rest = v3(2.62 + ((j % 3) - 1) * 0.07, 1.2 + (j % 2) * 0.02, T.ty + 0.16 + ((j % 3) - 1) * 0.02);
+        const rest = v3(2.62 + ((j % 3) - 1) * 0.07, 1 + (j % 2) * 0.02, T.ty + 0.16 + ((j % 3) - 1) * 0.02);
         if (!sp.userData.inBag) {
           if (!sp.userData.hop) sp.userData.hop = { t: 0, from: sp.position.clone() };
           const h = sp.userData.hop; h.t += dt;
@@ -1405,7 +1420,7 @@ export class World {
         sp.visible = !sp.userData.inBag || j >= shownFrom;
         return;
       }
-      const gx = 2.62, gy = 0.99, gz = T.ty + 0.82 + unscanned.indexOf(k) * gap;
+      const gx = 2.62, gy = 0.79, gz = T.ty + 0.82 + unscanned.indexOf(k) * gap;
       if (st.stage === 'belt' && sp.position.z > T.ty + 1.9) moving = true;
       const kk = Math.min(1, dt * 8);
       sp.position.x += (gx - sp.position.x) * kk; sp.position.y += (gy - sp.position.y) * kk; sp.position.z += (gz - sp.position.z) * kk;
@@ -1419,6 +1434,14 @@ export class World {
     const wob = Math.sin((1 - T.pop) * Math.PI * 2) * T.pop * 0.12;
     T.bag.scale.set(0.42 * 96 / 112 * (1 - wob), 0.42 * (1 + wob), 1);
 
+    // the customer holds out their note (or card), wiggling it a little
+    const cust = st.cust != null && this.chars.get('c' + st.cust);
+    if (cust && (st.stage === 'pay' || (st.stage === 'change' && st.method === 'card'))) {
+      const bills = st.method === 'card' ? 'card' : [1000, 500, 200, 100, 50, 20].find(v => v <= st.given) || 20;
+      setSprite(T.hand, moneyTex(bills), focused ? 0.3 : 0.24);
+      T.hand.position.set(cust.root.position.x - 0.45, 0.8 + Math.sin(this.t * 5) * 0.025, cust.root.position.z + 0.15);
+      T.hand.material.rotation = Math.sin(this.t * 3) * 0.08;
+    } else T.hand.visible = false;
     // register screen
     const sig = `${st.stage}|${st.total}|${st.method}|${st.given}|${st.gave}|${belt.length}|${s.up.pos}`;
     if (sig !== T.scrSig) {
@@ -1432,8 +1455,8 @@ export class World {
         g.fillText(`${belt.filter(b => b.sc).length}/${belt.length} items`, 128, 40);
         g.font = '700 48px Fredoka, sans-serif'; g.fillText(D.peso(st.total), 128, 98);
         g.font = '600 22px Fredoka, sans-serif';
-        if (st.stage === 'pay') g.fillText(st.method === 'card' ? '💳 Card' : `💵 Cash ${D.peso(st.given, false)}`, 128, 138);
-        if (st.stage === 'change') g.fillText(s.up.pos ? `Change ${D.peso(st.given - st.total - st.gave)}` : `Given ${D.peso(st.given, false)}`, 128, 138);
+        if (st.stage === 'pay') g.fillText(st.method === 'card' ? 'CARD' : `CASH  ${D.peso(st.given, false)}`, 128, 138);
+        if (st.stage === 'change') g.fillText(s.up.pos ? `CHANGE  ${D.peso(st.given - st.total - st.gave)}` : `CASH  ${D.peso(st.given, false)}`, 128, 138);
       }
       T.scrTex.needsUpdate = true;
     }
@@ -1585,8 +1608,9 @@ export class World {
   }
   // Draw the sprite frame that matches the character's view, step and mood.
   paintChar(ch) {
-    const tex = charTex(ch.L, ch.view, ch.frame, ch.face, ch.carry, ch.basket);
-    if (ch.body.material.map !== tex) { ch.body.material.map = tex; ch.body.material.needsUpdate = true; }
+    ch.model.root.rotation.y = ch.angle;
+    ch.model.update(this._dt || 0.016, { walk: ch.walk > 0, face: ch.face, carry: ch.carry, basket: ch.basket });
+    return;
     // a soft bounce while walking, a slow breath while standing
     ch.phase = (ch.phase ?? Math.random() * 6) + 0.016 * (ch.walk ? 11 : 2.2);
     const bob = ch.walk ? Math.abs(Math.sin(ch.phase)) * 0.045 : 0;

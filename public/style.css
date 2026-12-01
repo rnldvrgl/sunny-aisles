@@ -1236,3 +1236,133 @@ h1, h2, h3, h4, .ribbon h2, .btn, .pill-btn, .dock-btn, .day-btn, .back-btn, .ta
 .checklist.squeezed { display: none; }
 .row .meta .pi.sm, .pi-row .pi.sm { width: 34px; height: 34px; }
 @media (max-width: 760px), (max-height: 560px) { .row .meta .pi.sm, .pi-row .pi.sm { width: 24px; height: 24px; } }
+
+/* =====================================================================
+   v12: morning / closing job cards, closing-time mini games, cash drawer
+   ===================================================================== */
+.jobs { position: absolute; right: 16px; bottom: 170px; display: grid; justify-items: end; gap: 8px; pointer-events: none; z-index: 5; max-width: min(620px, 70vw); }
+.jobs-head { background: var(--paper-tex), var(--paper); border: 3px solid var(--line); border-radius: 999px; padding: 6px 22px; font-family: var(--display); font-weight: 600; font-size: var(--fs-lg); box-shadow: 0 3px 0 rgba(74,59,50,.1); pointer-events: auto; }
+.jobs-head .streak { margin-left: 8px; color: #e8775a; }
+.jobs-cards { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.job-card { pointer-events: auto; display: flex; align-items: center; gap: 10px; min-width: 220px; padding: 10px 18px 10px 10px; border-radius: 24px; cursor: pointer; text-align: left;
+  border: 4px solid rgba(0,0,0,.12); color: #fff; font-family: var(--display); box-shadow: inset 0 -7px 0 rgba(0,0,0,.16), 0 5px 0 rgba(74,59,50,.18);
+  animation: card-in .45s cubic-bezier(.34, 1.56, .64, 1) backwards; transition: transform .18s cubic-bezier(.34, 1.56, .64, 1); }
+.job-card:nth-child(2) { animation-delay: .06s; } .job-card:nth-child(3) { animation-delay: .12s; } .job-card:nth-child(4) { animation-delay: .18s; }
+.job-card:hover { transform: translateY(-4px) rotate(-1deg); }
+.job-card:active { transform: scale(.95); }
+.job-card.morning { background: linear-gradient(#ffd97a, #f2b02c); }
+.job-card.evening { background: linear-gradient(#c7b2f5, #8f6fe0); }
+.job-card.done { background: linear-gradient(#a8e6b8, #5fbf85); cursor: default; }
+.job-card .jc-ico { width: 58px; height: 58px; flex: 0 0 auto; display: grid; place-items: center; font-size: 40px; }
+.job-card .jc-ico .ic-inline { width: 58px; height: 58px; margin: 0; filter: drop-shadow(0 3px 0 rgba(90,61,46,.2)); }
+.job-card .jc-txt { display: grid; }
+.job-card b { font-size: var(--fs-md); text-shadow: 0 2px 0 rgba(0,0,0,.2); }
+.job-card small { font-size: var(--fs-sm); opacity: .95; text-shadow: 0 1px 0 rgba(0,0,0,.2); }
+@keyframes card-in { from { opacity: 0; transform: translateY(20px) scale(.85); } }
+@media (max-width: 760px), (max-height: 560px) {
+  .jobs { right: 6px; max-width: calc(100vw - 12px); }
+  .job-card { min-width: 0; padding: 6px 10px 6px 6px; border-radius: 18px; }
+  .job-card .jc-ico, .job-card .jc-ico .ic-inline { width: 38px; height: 38px; }
+  .job-card small { display: none; }
+  .jobs-head { font-size: var(--fs-md); padding: 4px 14px; }
+}
+
+/* closing-time mini games */
+.job-game { position: fixed; inset: 0; z-index: 30; background: rgba(250, 236, 214, .82); backdrop-filter: blur(4px); display: grid; grid-template-rows: auto 1fr; padding: 16px; animation: fade-in .25s; }
+@keyframes fade-in { from { opacity: 0; } }
+.jg-head { justify-self: center; width: min(760px, 100%); background: var(--paper-tex), var(--paper); border: 4px solid var(--line); border-radius: 28px; padding: 12px 22px 14px; box-shadow: var(--shadow); font-family: var(--display); }
+.jg-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.jg-top b { font-size: var(--fs-xl); } .jg-top b .ic-inline { width: 1.3em; height: 1.3em; }
+.jg-top span { color: #2f9e6a; font-weight: 600; font-size: var(--fs-md); }
+.jg-how { color: var(--ink-soft); font-size: var(--fs-md); margin: 2px 0 8px; font-family: var(--text); }
+.jg-bar { height: 16px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.jg-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7fd39f, #4caf7d); border-radius: 99px; transition: width .35s cubic-bezier(.34, 1.56, .64, 1); }
+.jg-stage { position: relative; margin: 18px auto 70px; width: min(1000px, 100%); border-radius: 32px; overflow: hidden; touch-action: none; }
+.jg-stage.till { background: linear-gradient(#e9b98a, #d9a46c); border: 5px solid #b98557; display: flex; align-items: center; gap: 4%; padding: 3%; }
+.jg-stage.baskets { background: repeating-conic-gradient(#f7efe2 0 25%, #e6efe4 0 50%) 0 0 / 120px 120px; border: 5px solid #e2cfb2; }
+.jg-stage.sweep { background: repeating-conic-gradient(#f7efe2 0 25%, #e6efe4 0 50%) 0 0 / 120px 120px; border: 5px solid #e2cfb2; cursor: crosshair; }
+#jg-skip { position: fixed; right: 20px; bottom: 20px; font-size: var(--fs-lg); padding: 12px 34px; }
+.jg-bag { width: 30%; aspect-ratio: 1; flex: 0 0 auto; filter: drop-shadow(0 8px 0 rgba(90,61,46,.25)); }
+.jg-bag svg { width: 100%; height: 100%; }
+.jg-bag.gulp { animation: gulp .4s cubic-bezier(.34, 1.56, .64, 1); }
+@keyframes gulp { 40% { transform: scale(1.12, .92); } 70% { transform: scale(.96, 1.06); } }
+.jg-drawer { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; background: #8a5a35; border: 5px solid #5a3d2e; border-radius: 20px; padding: 14px; }
+.jg-slot, .cd-slot { position: relative; background: #a8723f; border: 3px solid #5a3d2e; border-radius: 14px; aspect-ratio: 1.5; cursor: pointer; padding: 0; box-shadow: inset 0 6px 0 rgba(0,0,0,.18); }
+.jg-slot.empty { cursor: default; }
+.jg-slot.empty .cd-stack { visibility: hidden; }
+.cd-stack { position: absolute; inset: 12% 8%; }
+.cd-stack span { position: absolute; inset: 0; transform: translate(calc(var(--i) * 3px), calc(var(--i) * -4px)) rotate(calc((var(--i) - 1) * 3deg)); }
+.cd-stack svg { width: 100%; height: 100%; display: block; }
+.jg-basket, .jg-dust { position: absolute; width: 13%; aspect-ratio: 1; border: 0; background: none; padding: 0; cursor: pointer; transform: rotate(var(--r, 0deg)) scale(var(--s, 1)); transition: transform .2s; filter: drop-shadow(0 5px 0 rgba(90,61,46,.18)); }
+.jg-basket svg, .jg-dust svg { width: 100%; height: 100%; }
+.jg-basket:hover { transform: rotate(0deg) scale(1.08); }
+.jg-basket.gone { visibility: hidden; }
+.jg-dust.gone { animation: poof .35s forwards; pointer-events: none; }
+@keyframes poof { to { transform: scale(1.6); opacity: 0; filter: blur(4px); } }
+.jg-stack { position: absolute; right: 6%; bottom: 8%; width: 16%; aspect-ratio: .7; border-radius: 16px; background: rgba(90,61,46,.08); border: 3px dashed rgba(90,61,46,.3); }
+.jg-stack span { position: absolute; left: 0; right: 0; bottom: calc(var(--h) * 16px); animation: card-in .25s; }
+.jg-stack svg { width: 100%; }
+.jg-done { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--display); font-weight: 700; font-size: clamp(36px, 6vw, 64px); color: #2f9e6a; text-shadow: 0 4px 0 #fff, 0 8px 0 rgba(0,0,0,.08); animation: card-in .5s cubic-bezier(.34, 1.56, .64, 1); background: rgba(255,250,240,.4); }
+.jg-stage.till, .jg-stage.baskets, .jg-stage.sweep { min-height: min(58vh, 560px); }
+@media (max-width: 760px) { .jg-stage.till { flex-direction: column; } .jg-bag { width: 36%; } .jg-basket, .jg-dust { width: 20%; } }
+
+/* flying money / baskets */
+.fly-art { position: fixed; z-index: 60; pointer-events: none; width: 110px; }
+.fly-art.c { width: 52px; }
+.fly-art svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 4px 2px rgba(90,61,46,.25)); }
+
+/* the customer's money on the till panel */
+.given-money { display: flex; justify-content: center; margin: 10px auto 6px; padding: 10px 16px 14px; border: 3px dashed #c9b391; border-radius: 18px; background: #fffaf0; cursor: pointer; animation: nudge 1.4s ease-in-out infinite; }
+.given-money .gm { width: 110px; margin: 0 -26px; transform: rotate(calc(var(--r, 0) * 1deg)); }
+.given-money .gm:nth-child(odd) { --r: -6; } .given-money .gm:nth-child(even) { --r: 5; }
+.given-money .gm .coin-svg { width: 52px; }
+.given-money svg { width: 100%; height: auto; display: block; }
+
+/* the cash drawer slides up from the bottom while you give change */
+.cash-drawer { position: fixed; left: 50%; bottom: 0; transform: translate(-50%, 110%); width: min(980px, calc(100vw - 16px)); z-index: 9;
+  display: grid; grid-template-columns: minmax(150px, 22%) 1fr; gap: 12px; padding: 14px 14px 18px; background: linear-gradient(#a8723f, #8a5a35);
+  border: 5px solid #5a3d2e; border-bottom: 0; border-radius: 28px 28px 0 0; box-shadow: 0 -10px 30px rgba(74,59,50,.3); transition: transform .45s cubic-bezier(.34, 1.4, .64, 1); }
+.cash-drawer.open { transform: translate(-50%, 0); }
+.cd-tray { background: #fff6e6; border: 4px solid #5a3d2e; border-radius: 18px; padding: 8px; display: grid; grid-template-rows: auto 1fr auto; text-align: center; font-family: var(--display); }
+.cd-tray-label { font-size: var(--fs-sm); color: var(--ink-soft); }
+.cd-tray-items { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 2px; min-height: 60px; }
+.tray-item.n { width: 64px; margin: -6px -10px; } .tray-item.c { width: 30px; }
+.tray-item svg { width: 100%; height: auto; display: block; animation: card-in .25s; }
+.cd-tray b { font-size: var(--fs-xl); color: #2f7d58; }
+.cd-slots { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.cd-slot.c { aspect-ratio: 1; }
+.cd-slot.c .cd-stack { inset: 14% 22%; }
+.cd-slot:hover { filter: brightness(1.08); }
+.cd-slot.pick { animation: gulp .3s; }
+@media (max-width: 760px), (max-height: 560px) {
+  .cash-drawer { grid-template-columns: 1fr; padding: 8px 8px 10px; gap: 6px; }
+  .cd-slots { grid-template-columns: repeat(5, 1fr); gap: 5px; }
+  .cd-tray { grid-template-columns: auto 1fr auto; grid-template-rows: none; align-items: center; padding: 4px 8px; }
+  .cd-tray-items { min-height: 34px; }
+}
+body:has(.cash-drawer.open) .till-panel { top: 96px; bottom: auto; transform: none; }
+@media (max-width: 760px), (max-height: 560px) { body:has(.cash-drawer.open) .till-panel { top: 56px; } }
+.cd-slots { min-width: 0; grid-auto-rows: auto; }
+.cd-slot { min-width: 0; aspect-ratio: 1.7; }
+.cd-slot.c { aspect-ratio: 1.7; }
+.cd-slot.c .cd-stack { inset: 10% 30%; }
+.cash-drawer { max-height: 46vh; }
+@media (max-width: 760px), (max-height: 560px) { .cd-slot, .cd-slot.c { aspect-ratio: 1.4; } }
+.fly-art.coin-fly { width: 46px; }
+.jobs.tight .job-card { min-width: 0; padding: 6px 12px 6px 6px; }
+.jobs.tight .job-card small { display: none; }
+.jobs.tight .job-card .jc-ico, .jobs.tight .job-card .jc-ico .ic-inline { width: 40px; height: 40px; }
+.jobs.mini .jobs-head { display: none; }
+.jobs.mini .jobs-cards { flex-wrap: nowrap; gap: 6px; }
+.jobs.mini .job-card { padding: 5px; }
+.jobs.mini .job-card .jc-txt { display: none; }
+/* product cards: the picture column fits the (bigger) picture, text never runs under it */
+.cards { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
+.pcard { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+.pcard > * { min-width: 0; }
+.pcard .i { padding: 6px; }
+.pcard b, .pcard .m { overflow-wrap: anywhere; }
+/* till view: only your money stays on screen (coins fly into it) */
+body[data-view=till] #hud > *:not(#hud-tr) { display: none !important; }
+body[data-view=till] #hud-tr > *:not(.money-pill) { display: none !important; }
+.fly-art.coin-fly { width: 64px; }
