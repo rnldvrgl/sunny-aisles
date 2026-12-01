@@ -8,7 +8,9 @@ import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS } from './render3d.js
 import { icon, pimg } from './art.js';
 
 const $ = (s) => document.querySelector(s);
-const SAVE_KEY = 'sunnyAisles.save.v5';
+// The save format version lives inside the save (s.v) and is upgraded by migrate() in sim.js.
+// Saves from before v6 used a versioned key; it is read as a fallback and kept as a backup.
+const SAVE_KEY = 'sunnyAisles.save', LEGACY_SAVE_KEY = 'sunnyAisles.save.v5';
 const PREF_KEY = 'sunnyAisles.prefs.v1';
 const P = (id) => D.PRODUCT_BY_ID[id];
 const money = (v) => D.peso(v);
@@ -16,6 +18,7 @@ const key = (x, y) => x + ',' + y;
 
 // ---------------------------------------------------------------- storage
 function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
+const loadSave = () => loadJSON(SAVE_KEY) || loadJSON(LEGACY_SAVE_KEY);
 function saveJSON(k, v) { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* storage unavailable */ } }
 const prefs = Object.assign({ name: '', color: D.PLAYER_COLORS[0], muted: false }, loadJSON(PREF_KEY));
 const savePrefs = () => saveJSON(PREF_KEY, prefs);
@@ -147,7 +150,7 @@ const randomLook = () => ({ skin: Math.floor(Math.random() * 6), hair: Math.floo
   shirt: pickOne(SHIRTS), apron: pickOne(D.PLAYER_COLORS), acc: pickOne(ACCS)[0] });
 let draft = null;
 
-const hasSave = () => !!loadJSON(SAVE_KEY);
+const hasSave = () => !!loadSave();
 function renderTitle() {
   $('#btn-continue').classList.toggle('hidden', !hasSave());
   const who = $('#title-who');
@@ -159,7 +162,7 @@ const escapeHtml = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<
 function titleError(text) { $('#title-error').textContent = text || ''; }
 function showTitle() { $('#creator').classList.add('hidden'); $('#title').classList.remove('hidden'); titleView = 'title'; renderTitle(); }
 
-$('#btn-continue').onclick = () => startSolo(loadJSON(SAVE_KEY));
+$('#btn-continue').onclick = () => startSolo(loadSave());
 let confirmNew = false;
 $('#btn-solo').onclick = (e) => {
   if (hasSave() && !confirmNew) { confirmNew = true; e.target.textContent = 'Start over? Tap again'; return; }
@@ -231,7 +234,8 @@ function ensureWorld() {
 }
 function startSolo(saved) {
   if (!ensureWorld()) return;
-  host = new LocalHost(saved);
+  try { host = new LocalHost(saved); }
+  catch (err) { console.error(err); return titleError(err.message || 'This save could not be loaded'); }
   if (!saved) { host.state.shopName = prefs.shop || 'Sunny Aisles'; prefs.coachOff = false; prefs.coachDone = false; savePrefs(); }
   enterGame();
 }
@@ -1461,7 +1465,7 @@ function renderReceipt(s) {
 
 // Dev shortcut: /?solo jumps straight into a solo game (continues the save if there is one).
 if (new URLSearchParams(location.search).has('solo')) {
-  if (ensureWorld()) { host = new LocalHost(loadJSON(SAVE_KEY)); enterGame(); }
+  if (ensureWorld()) { host = new LocalHost(loadSave()); enterGame(); }
   window.__game = { get host() { return host; }, get world() { return world; }, setView, openModal, get view() { return view; } };
 }
 

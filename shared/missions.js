@@ -1,5 +1,6 @@
 // Story milestones ("Next goal"), daily goals and achievements.
 import { PRODUCT_BY_ID, CATS, FIXTURES, DECOR, EXPANSIONS, HEART_XP, MAX_HEARTS, CAT_NAME, STAFF, MAX_STAFF_LVL, PESO, peso } from './data.js';
+import { pick, randInt } from './rng.js';
 
 export const countFix = (s, type) => s.fixtures.filter(f => f.type === type).length;
 export const cozy = (s) => s.decor.reduce((a, d) => a + DECOR[d.type].cozy, 0) + (s.cat && s.cat.fed && s.cat.petted ? 3 : 0);
@@ -76,13 +77,12 @@ export const STORY = [
 for (const m of STORY) m.money = Math.round(m.money * PESO);
 
 // ---- Daily goals ---------------------------------------------------------------
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const TEMPLATES = [
   (s) => { const n = 4 + s.level * 2; return { kind: 'serve', n, text: `Serve ${n} customers` }; },
   (s) => {
     const shown = [...new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter(Boolean))];
     if (!shown.length) return null;
-    const p = pick(shown), n = 3 + s.level;
+    const p = pick(s, shown), n = 3 + s.level;
     return { kind: 'sell', p, n, text: `Sell ${n} ${PRODUCT_BY_ID[p].icon} ${PRODUCT_BY_ID[p].name}` };
   },
   (s) => { const n = (30 + s.level * 25) * PESO; return { kind: 'revenue', n, text: `Take in ${peso(n, false)} at the till` }; },
@@ -98,7 +98,7 @@ const round = (v) => Math.max(1, Math.round(v));
 export function makeDaily(s) {
   const pool = TEMPLATES.slice(), out = [];
   while (out.length < 3 && pool.length) {
-    const g = pool.splice(Math.floor(Math.random() * pool.length), 1)[0](s);
+    const g = pool.splice(randInt(s, pool.length), 1)[0](s);
     if (g) out.push({ ...g, money: (12 + s.level * 5) * PESO, xp: 8 + s.level * 2, done: false });
   }
   return out;

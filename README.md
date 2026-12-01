@@ -5,7 +5,7 @@ A cozy anime-style corner-shop game for the browser, with prices in Philippine p
 ## Run it
 
 ```bash
-npm start          # or: node server.js   (Node 18+, no npm dependencies)
+npm start          # or: node server.js   (Node 20+, no npm dependencies)
 ```
 
 Open http://localhost:3000. three.js loads from the jsDelivr CDN, so the browser needs internet access.
