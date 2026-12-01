@@ -14,6 +14,42 @@ Open http://localhost:3000. three.js loads from the jsDelivr CDN, so the browser
 - **Co-op:** one player clicks "Create co-op room" and shares the 4-letter code. Friends enter it and click "Join".
   - Same Wi-Fi: friends open `http://<your-PC-IP>:3000`.
   - Over the internet: deploy to any Node host that supports WebSockets. It listens on `PORT`.
+- **Debug:** add `?debug` to the URL for an fps / draw-call overlay.
+
+### Self-hosting with Docker
+
+```bash
+docker compose up -d                    # http://<host>:3000
+SA_PORT=8080 docker compose up -d       # or pick the host port
+```
+
+- The container has no npm dependencies, runs as a non-root user with a read-only filesystem, and reports health at `/healthz`.
+- Co-op rooms live in memory, so restarting the container ends any open rooms. Solo saves are in each player's browser and are not affected.
+- For play over the internet, put it behind a reverse proxy with HTTPS. On an `https://` page the game connects with `wss://`, and Google sign-in (planned) needs HTTPS too. The proxy must pass WebSocket upgrades on `/ws`. For nginx:
+
+  ```nginx
+  location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 1h;   # co-op sockets stay open for a whole session
+  }
+  ```
+
+  Caddy and Nginx Proxy Manager pass WebSockets on their own; in Nginx Proxy Manager, turn on "Websockets Support".
+- Players' browsers still load three.js and the fonts from public CDNs.
+
+## Tests
+
+```bash
+npm test                                   # headless sim tests (node --test, no install needed)
+npm install && npx playwright install chromium
+npm run test:e2e                           # browser smoke tests: solo + two-player co-op
+```
+
+The sim is seeded (`createGame({ seed })`), so the same seed and commands always replay the same game. GitHub Actions runs both suites on every push and pull request.
 
 ## How a day works
 
