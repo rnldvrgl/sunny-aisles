@@ -1,5 +1,5 @@
-// Sunny Aisles server: serves the game files and hosts online co-op rooms.
-// Zero dependencies — includes a minimal WebSocket implementation (RFC 6455, text frames).
+// Sunny Aisles server: serves the built game (dist/) and hosts online co-op rooms.
+// No runtime npm dependencies: includes a minimal WebSocket implementation (RFC 6455, text frames).
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -9,13 +9,19 @@ import { createGame, addPlayer, removePlayer, command, step, serialize } from '.
 import { MAX_PLAYERS, PLAYER_COLORS, W, H } from './shared/data.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const DIST = path.join(ROOT, 'dist');   // the built client (`npm run build`)
+const DEV = !!process.env.SA_DEV;       // `npm run dev`: Vite serves the pages, this process only runs co-op
 const PORT = Number(process.env.PORT) || 3000;
 const TICK = 1 / 20;
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
-  '.json': 'application/json', '.ico': 'image/x-icon',
+  '.json': 'application/json', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webp': 'image/webp',
 };
+if (!DEV && !fs.existsSync(path.join(DIST, 'index.html'))) {
+  console.error('No built client in dist/. Run `npm run build` first (or `npm run dev` while working).');
+  process.exit(1);
+}
 
 // ---------------------------------------------------------------- static files
 const server = http.createServer((req, res) => {
@@ -24,15 +30,17 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ ok: true, rooms: rooms.size, uptime: Math.round(process.uptime()) }));
   }
-  let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (DEV) { res.writeHead(404); return res.end('Dev mode: open the Vite server (http://localhost:5173)'); }
+  let urlPath;
+  try { urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
   if (urlPath === '/') urlPath = '/index.html';
-  let base = path.join(ROOT, 'public');
-  if (urlPath.startsWith('/shared/')) { base = path.join(ROOT, 'shared'); urlPath = urlPath.slice(7); }
-  const file = path.normalize(path.join(base, urlPath));
-  if (!file.startsWith(base + path.sep)) { res.writeHead(403); return res.end(); }
+  const file = path.normalize(path.join(DIST, urlPath));
+  if (!file.startsWith(DIST + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    // Vite puts content hashes in asset names, so those can be cached for good; pages must revalidate.
+    const cache = urlPath.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': cache });
     res.end(data);
   });
 });

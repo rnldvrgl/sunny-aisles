@@ -1,5 +1,22 @@
 # Changelog
 
+## M1 · Look and feel (in progress)
+
+### Added
+- **Camera pan and zoom** in the shop and in Edit mode: drag to pan, pinch or scroll to zoom. A drag never counts as a tap, and walking re-centres the camera. Limits are in `data.js` (`CAMERA`).
+- **Style test page** (`/style-test.html`): the proposed soft, matte 3D chibi look in one corner of the shop. It isn't part of the game yet.
+
+### Changed
+- **The client is built with Vite.** `public/` is now `client/`, and three.js is bundled from npm instead of the jsDelivr CDN. Use `npm start` to build and serve, or `npm run dev` for hot reload with co-op proxied. The Docker image builds the client in its first stage.
+- **Node 22.18+ is required.** It runs TypeScript directly, which the upcoming TypeScript move relies on. CI tests on Node 22 and 24.
+
+### Fixed
+- **Lola's guide:** while she highlights something, taps outside the spotlight and keyboard shortcuts are blocked, so players can't wander off mid-step. Skip guide always works.
+
+### Notes and decisions
+- The user picked Vite + React + shadcn with TypeScript everywhere over Next.js. A canvas game with its own WebSocket server doesn't need server rendering or routing, and the Docker image stays small.
+- The first style test (outlined 2D sprites) was rejected; the soft 3D chibi direction replaced it. The art follows the cozy genre feel; the reference game's names, characters, art, UI and text aren't copied.
+
 ## M0 · Foundations
 
 The game plays exactly as before. These changes are under the hood, and existing saves load.

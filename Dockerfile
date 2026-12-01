@@ -1,10 +1,20 @@
-# Sunny Aisles: static game files + co-op WebSocket server. No npm dependencies at runtime.
+# Sunny Aisles: the built game + the co-op WebSocket server.
+# Stage 1 builds the client with Vite; the final image has no node_modules at all.
+FROM node:22-alpine AS build
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY vite.config.js ./
+COPY client ./client
+COPY shared ./shared
+RUN npm run build
+
 FROM node:22-alpine
 ENV NODE_ENV=production PORT=3000
 WORKDIR /app
 COPY --chown=node:node package.json server.js ./
 COPY --chown=node:node shared ./shared
-COPY --chown=node:node public ./public
+COPY --chown=node:node --from=build /src/dist ./dist
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

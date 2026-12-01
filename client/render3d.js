@@ -1,7 +1,7 @@
 // three.js renderer: a cozy shop diorama with a follow camera and close-up views
 // (shelf, till, edit). Everything is built from code — no model files.
 import * as THREE from 'three';
-import * as D from './shared/data.js';
+import * as D from '../shared/data.js';
 import { productCanvas } from './art.js';
 import { drawChibi, drawCat, PROPS, SKIN, HAIR_COLORS, EYE_COLORS, CW, CH } from './sprites.js';
 

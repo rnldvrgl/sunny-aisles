@@ -1,9 +1,9 @@
-import * as D from './shared/data.js';
+import * as D from '../shared/data.js';
 import {
   createGame, restoreGame, addPlayer, removePlayer, command, step, movePlayer, serialize, round2, playerSpeed,
   grid, bfs, walkable, canPlace, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages,
-} from './shared/sim.js';
-import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from './shared/missions.js';
+} from '../shared/sim.js';
+import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from '../shared/missions.js';
 import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS } from './render3d.js';
 import { icon, pimg } from './art.js';
 import { createDebugOverlay } from './debug.js';

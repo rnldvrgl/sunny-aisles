@@ -5,14 +5,21 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "start": "node server.js",
+    "dev": "node scripts/dev.js",
+    "build": "vite build",
+    "start": "npm run build && node server.js",
+    "serve": "node server.js",
     "test": "node --test test/*.test.js",
     "test:e2e": "playwright test"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.18"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1"
+    "@playwright/test": "^1.65.1",
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "three": "^0.160.0"
   }
 }
