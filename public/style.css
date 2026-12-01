@@ -1439,3 +1439,15 @@ body:has(.cash-drawer.open) .till-panel { display: none; }
   .cd-give { font-size: var(--fs-md); padding: 9px 16px; }
 }
 .row.future { border-left-color: #cbbba8; background: #f7f1e8; }
+
+/* v14: tap-to-pay hint, bigger money in the drawer, drawer opens after the register does */
+.tap-hint { margin: 10px auto 4px; padding: 10px 16px; border-radius: 16px; background: #fff1c8; border: 3px dashed #e3b33a; font-family: var(--display); font-weight: 600; font-size: var(--fs-md); color: #7a4a10; animation: nudge 1.4s ease-in-out infinite; }
+.tap-hint .ic-inline { width: 1.5em; height: 1.5em; }
+.cash-drawer { max-height: 56vh; transition-delay: 0s; }
+.cash-drawer.open { transition-delay: .3s; }
+.cd-slot, .cd-slot.c { aspect-ratio: 1.25; }
+.cd-stack { inset: 5% 3%; }
+.cd-slot.c .cd-stack { inset: 6% 14%; }
+.cd-slot:active { transform: scale(.94); }
+.tray-item.n { width: 84px; } .tray-item.c { width: 40px; }
+@media (max-width: 760px), (max-height: 560px) { .cd-slot, .cd-slot.c { aspect-ratio: 1.1; } .tray-item.n { width: 56px; } .tray-item.c { width: 28px; } }

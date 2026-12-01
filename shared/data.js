@@ -124,6 +124,20 @@ export const PRODUCTS = [
   P('dumpling', 'Dumplings', '🥟', 'frozen', 2.2, 4.8, 12, 11, 2),
 ];
 export const PRODUCT_BY_ID = Object.fromEntries(PRODUCTS.map(p => [p.id, p]));
+// How big each product is on a shelf: small things pack in (more per row, 3 deep),
+// big sacks and loaves take room (fewer per row, stacked).
+export const SIZES = {
+  s: { cap: 1.5, w: 0.2, h: 0.2, deep: 3 },
+  m: { cap: 1, w: 0.27, h: 0.27, deep: 2 },
+  l: { cap: 0.5, w: 0.4, h: 0.36, deep: 1 },
+};
+const SIZE_OF = {
+  lolly: 's', candy: 's', choc: 's', soda: 's', juice: 's', apple: 's', tomato: 's', carrot: 's', avocado: 's', peanuts: 's', butter: 's', bagel: 's', croissant: 's',
+  rice: 'l', flour: 'l', bread: 'l', baguette: 'l', pizza: 'l', popcorn: 'l',
+};
+export const sizeOf = (id) => SIZES[SIZE_OF[id] || 'm'];
+// How many of a product fit on one row of a fixture.
+export const rowCap = (type, id) => Math.max(2, Math.round(FIXTURES[type].cap * (id ? sizeOf(id).cap : 1)));
 export const WT_NAME = { 3: 'heavy', 2: 'normal', 1: 'fragile' };
 
 // ---- Fixtures & decor (placed in Edit mode) -----------------------------------------

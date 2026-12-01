@@ -909,7 +909,15 @@ export class World {
     belt.rotation.x = -Math.PI / 2; belt.position.set(2.62, 0.935, ty + 1.36); belt.receiveShadow = true; g.add(belt);
     g.add(box(0.04, 0.05, 1.24, '#d8d2c8', 2.4, 0.945, ty + 1.36), box(0.04, 0.05, 1.24, '#d8d2c8', 2.84, 0.945, ty + 1.36));
     g.add(box(0.36, 0.02, 0.26, '#7fd4ff', 2.62, 0.935, ty + 0.56, { emissive: '#2f8fbf' }));
-    const bag = artSprite('bag', 0.42); bag.position.set(2.62, 0.93, ty + 0.16); bag.visible = false; g.add(bag);
+    const bag = new THREE.Group();
+    { const K = '#d9b38c', bw = 0.36, bh = 0.34, bd = 0.26, t = 0.015;
+      bag.add(box(bw, t, bd, K, 0, t / 2, 0));
+      for (const s of [-1, 1]) { bag.add(box(t, bh, bd, K, s * bw / 2, bh / 2, 0)); bag.add(box(bw, bh, t, K, 0, bh / 2, s * bd / 2)); }
+      const fold = box(bw + 0.01, 0.04, bd + 0.01, '#c99f72', 0, bh - 0.02, 0); bag.add(fold);
+      const dot = cyl(0.06, 0.06, 0.006, '#e8625a', -bw / 2 - 0.004, bh * 0.45, 0); dot.rotation.z = Math.PI / 2; bag.add(dot);
+      for (const s of [-1, 1]) { const hd = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.008, 6, 16, Math.PI), mat('#b98557')); hd.position.set(0, bh, s * 0.07); bag.add(hd); }
+    }
+    bag.position.set(2.55, 0.93, ty + 0.18); bag.visible = false; g.add(bag);
     // register screen on the far edge, facing the cashier
     const scr = document.createElement('canvas'); scr.width = 256; scr.height = 160;
     const scrTex = new THREE.CanvasTexture(scr); scrTex.colorSpace = THREE.SRGBColorSpace;
@@ -919,7 +927,23 @@ export class World {
     screen.rotation.y = -Math.PI / 2; screen.position.set(2.865, 1.5, ty + 0.3); g.add(screen);
     // card reader & drawer
     g.add(box(0.14, 0.06, 0.2, '#4a3b32', 2.22, 0.96, ty + 0.62));
-    g.add(box(0.1, 0.01, 0.12, '#bff0dc', 2.22, 0.995, ty + 0.62, { emissive: '#3fb27f' }));
+    const readerLight = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.012, 0.12), new THREE.MeshToonMaterial({ color: '#bff0dc', emissive: '#3fb27f', emissiveIntensity: 0.4 }));
+    readerLight.position.set(2.22, 0.995, ty + 0.62); g.add(readerLight);
+    g.add(box(0.06, 0.05, 0.34, '#3e3640', 2.33, 0.95, ty + 0.62));                 // the swipe slot
+    g.add(box(0.012, 0.03, 0.34, '#1f1a22', 2.33, 0.97, ty + 0.62));
+    const tcan = document.createElement('canvas'); tcan.width = 256; tcan.height = 176;
+    const ttex = new THREE.CanvasTexture(tcan); ttex.colorSpace = THREE.SRGBColorSpace;
+    const tscreen = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.11), new THREE.MeshBasicMaterial({ map: ttex }));
+    tscreen.rotation.set(-Math.PI / 2 + 0.35, 0, -Math.PI / 2); tscreen.position.set(2.2, 1.0, ty + 0.62); g.add(tscreen);
+    // the cash drawer: tucked under the counter top, slides out toward the cashier
+    const drawer = new THREE.Group();
+    drawer.add(box(0.5, 0.12, 0.62, '#e9b98a', 0, 0, 0));
+    drawer.add(box(0.46, 0.02, 0.58, '#8a5a35', 0, 0.06, 0));
+    [['#7fb3e0', -0.21], ['#f2c94c', -0.07], ['#8ccf86', 0.07], ['#b9a3e3', 0.21]].forEach(([c, z]) => {
+      for (let k = 0; k < 3; k++) { const n = box(0.3, 0.012, 0.12, c, 0.04, 0.075 + k * 0.012, z); n.castShadow = false; drawer.add(n); }
+    });
+    for (const z of [-0.1, 0.1]) for (const x of [-0.17]) { const c = cyl(0.04, 0.04, 0.03, '#e3c35a', x, 0.085, z); drawer.add(c); }
+    drawer.position.set(2.27, 0.78, ty + 1.05); g.add(drawer);
     g.add(box(0.04, 0.16, 1.2, '#e9b98a', 2.03, 0.65, ty + 1));
     // customer-facing sign
     const lab = sprite(label(`Till ${i + 1}`), 0.24); lab.position.set(2.9, 1.95, ty + 1.2); g.add(lab);
@@ -931,7 +955,7 @@ export class World {
     const hand = sprite(moneyTex(100), 0.26); hand.visible = false; hand.renderOrder = 6; S.add(hand);
     g.userData.pick = { kind: 'till', i };
     this.pickables.push(g);
-    return { g, lab, belt: bt, screen: scr, scrTex, scrSig: '', bag, staff, lock, hand, items: [], ty, locked: null };
+    return { g, lab, belt: bt, screen: scr, scrTex, scrSig: '', bag, staff, lock, hand, items: [], ty, locked: null, drawer, readerLight, open: 0, tcan, ttex, tsig: '' };
   }
 
   // ---------------- dynamic fixtures / decor
@@ -949,16 +973,12 @@ export class World {
         F.sign.add(F.board);
         for (const sx of [-0.4, 0.4]) { const str = cyl(0.008, 0.008, 0.7, '#8a6a52', sx, 0.52, 0); str.castShadow = false; F.sign.add(str); }
         F.sign.position.set(0, 2.2, 0.15); m.group.add(F.sign);
-        const cap = D.FIXTURES[f.type].cap, cols = Math.ceil(cap / 2);
+        // enough spots for the smallest products; each row is laid out for whatever it holds
+        const maxSlots = Math.round(D.FIXTURES[f.type].cap * 1.6) + 2;
+        F.layoutKey = [];
         for (const r of m.rows) {
           const row = [];
-          for (let k = 0; k < cap; k++) {
-            const col = Math.floor(k / 2), back = k % 2;
-            const sp = sprite(null, back ? 0.25 : 0.27);
-            sp.position.set(r.x0 + (r.x1 - r.x0) * (cols === 1 ? 0.5 : col / (cols - 1)) + (back ? 0.04 : 0), r.y - 0.01 + back * 0.03, r.z + 0.08 - back * 0.17);
-            sp.userData.y0 = sp.position.y;
-            sp.visible = false; m.group.add(sp); row.push(sp);
-          }
+          for (let k = 0; k < maxSlots; k++) { const sp = sprite(null, 0.27); sp.visible = false; m.group.add(sp); row.push(sp); }
           F.slots.push(row);
         }
         m.group.userData.pick = { kind: 'fixture', id: f.id };
@@ -966,11 +986,11 @@ export class World {
         this.fixtures.set(f.id, F);
       }
       F.group.position.set(f.x + F.w / 2, 0, f.y + 0.5);
-      const cap = D.FIXTURES[f.type].cap;
       if (F.bump) F.bump.t += 1 / 60;
       f.rows.forEach((row, ri) => {
         const sps = F.slots[ri];
-        const shown = row.p ? Math.max(0, Math.min(cap, row.n - (F.inflight[ri] || 0))) : 0;
+        if (F.layoutKey[ri] !== (row.p || '')) { F.layoutKey[ri] = row.p || ''; this.layoutRow(F.rows[ri], sps, row.p); }
+        const shown = row.p ? Math.max(0, Math.min(sps.length, row.n - (F.inflight[ri] || 0))) : 0;
         const tex = row.p ? productTex(row.p) : null;
         sps.forEach((sp, k) => {
           if (k < shown) { setSprite(sp, tex); sp.material.opacity = 1; }
@@ -1001,6 +1021,21 @@ export class World {
       o.traverse(c => { if (c.userData.fish != null) c.position.x = -0.5 + c.userData.fish * 0.5 + Math.sin(this.t * 0.8 + c.userData.fish * 2) * 0.25; });
     }
     for (const [id, o] of this.decor) if (!seenD.has(id)) { this.removeObj(o); this.decor.delete(id); }
+  }
+  // Place a row's items by product size: small things three deep and many across,
+  // big sacks one deep and stacked two high. Fill left to right, front to back, then up.
+  layoutRow(r, sps, p) {
+    const sz = D.sizeOf(p), span = r.x1 - r.x0 + 0.24;
+    const cols = Math.max(1, Math.floor(span / sz.w)), deep = sz.deep, per = cols * deep;
+    const dz = Math.min(0.2, 0.5 / deep);
+    sps.forEach((sp, k) => {
+      const layer = Math.floor(k / per), idx = k % per, col = Math.floor(idx / deep), d = idx % deep;
+      const x = r.x0 - 0.12 + (col + 0.5) * span / cols + (d % 2 ? sz.w * 0.12 : 0);
+      sp.position.set(x, r.y - 0.02 + layer * sz.h * 0.8 + d * 0.025, r.z + 0.1 - d * dz);
+      sp.userData.y0 = sp.position.y;
+      sp.userData.h = sz.h * (1 - d * 0.05);
+      sp.renderOrder = layer * 4 + (deep - d);
+    });
   }
   removeObj(o) {
     this.scene.remove(o);
@@ -1168,6 +1203,7 @@ export class World {
     setSprite(this.openSign, s.phase === 'open' ? label('OPEN', '#ffffff', '#4caf7d') : label('CLOSED', '#ffffff', '#e86c6c'), 0.26);
     this.updateTruck(s, dt);
     this.updateFlyers(dt);
+    if (this.anims) for (let k = this.anims.length - 1; k >= 0; k--) { const a = this.anims[k]; a.t += dt; const u = Math.min(1, a.t / a.dur); a.step(u); if (u >= 1) { this.anims.splice(k, 1); a.end && a.end(); } }
     this.doorHold = Math.max(0, this.doorHold - dt);
     const near = this.doorHold > 0 || s.customers.some(c => c.y < 2.3 && Math.abs(c.x - 9) < 1.6);
     for (const d of this.doors) d.position.x += ((d.userData.home + (near ? d.userData.sx * 0.8 : 0)) - d.position.x) * Math.min(1, dt * 6);
@@ -1376,6 +1412,21 @@ export class World {
 
   updateTill(s, st, i, dt, focused) {
     const T = this.tills[i];
+    const want = st.stage === 'change' || T.forceOpen > 0 ? 1 : 0;
+    T.forceOpen = Math.max(0, (T.forceOpen || 0) - dt);
+    T.open += (want - T.open) * Math.min(1, dt * 7);
+    T.drawer.position.x = 2.27 - T.open * 0.42;
+    T.readerLight.material.emissiveIntensity = 0.4 + (T.glow || 0) * 2; T.glow = Math.max(0, (T.glow || 0) - dt * 1.5);
+    { const card = st.stage === 'pay' && st.method === 'card', tsig = card + '|' + st.total + '|' + (T.glow > 0) + '|' + (this.paying ? 1 : 0);
+      if (tsig !== T.tsig) {
+        T.tsig = tsig; const g2 = T.tcan.getContext('2d');
+        g2.fillStyle = T.glow > 0 ? '#c9f2d6' : '#e3f6ef'; g2.fillRect(0, 0, 256, 176);
+        g2.fillStyle = '#2f4858'; g2.textAlign = 'center';
+        if (T.glow > 0) { g2.font = '700 40px Fredoka, sans-serif'; g2.fillText('Approved ✓', 128, 104); }
+        else if (card) { g2.font = '600 24px Fredoka, sans-serif'; g2.fillText('AMOUNT', 128, 46); g2.font = '700 46px Fredoka, sans-serif'; g2.fillText(D.peso(st.total), 128, 104); g2.font = 'italic 600 24px Fredoka, sans-serif'; g2.fillText(this.paying ? 'Reading…' : 'Swipe card', 128, 150); }
+        else { g2.font = '600 30px Fredoka, sans-serif'; g2.fillText('Card ready', 128, 100); }
+        T.ttex.needsUpdate = true;
+      } }
     const locked = !st.open;
     if (T.locked !== locked) {
       T.locked = locked;
@@ -1394,7 +1445,7 @@ export class World {
     }
     const unscanned = belt.map((b, k) => (b.sc ? -1 : k)).filter(k => k >= 0);
     const bagged = belt.map((b, k) => [b, k]).filter(([b]) => b.sc).sort((a, b) => (a[0].bg || 99) - (b[0].bg || 99)).map(([, k]) => k);
-    const bagTop = v3(2.62, 1.04, T.ty + 0.16);
+    const bagTop = v3(2.55, 1.08, T.ty + 0.18);
     const gap = Math.min(0.16, 1.1 / Math.max(1, unscanned.length));
     let moving = false;
     T.items.forEach((sp, k) => {
@@ -1407,7 +1458,7 @@ export class World {
       if (b.sc) {
         // beep → a little hop over the scanner → into the bag
         const j = bagged.indexOf(k), shownFrom = Math.max(0, bagged.length - 3);
-        const rest = v3(2.62 + ((j % 3) - 1) * 0.07, 1 + (j % 2) * 0.02, T.ty + 0.16 + ((j % 3) - 1) * 0.02);
+        const rest = v3(2.55 + ((j % 3) - 1) * 0.08, 0.83 + Math.min(4, Math.floor(j / 3)) * 0.035, T.ty + 0.18 + ((j % 2) - 0.5) * 0.08);   // inside the bag
         if (!sp.userData.inBag) {
           if (!sp.userData.hop) sp.userData.hop = { t: 0, from: sp.position.clone() };
           const h = sp.userData.hop; h.t += dt;
@@ -1416,8 +1467,9 @@ export class World {
           sp.material.rotation = Math.sin(u * Math.PI) * 0.6;
           if (u >= 1) { sp.userData.inBag = true; T.pop = 1; }
         } else sp.position.copy(rest);
-        setSprite(sp, productTex(b.p), sp.userData.inBag ? 0.14 : 0.19);
+        setSprite(sp, productTex(b.p), sp.userData.inBag ? 0.17 : 0.19);
         sp.visible = !sp.userData.inBag || j >= shownFrom;
+        sp.renderOrder = sp.userData.inBag ? 0 : 3;
         return;
       }
       const gx = 2.62, gy = 0.79, gz = T.ty + 0.82 + unscanned.indexOf(k) * gap;
@@ -1432,11 +1484,12 @@ export class World {
     T.bag.visible = !!st.cust && st.stage !== 'idle';
     T.pop = Math.max(0, (T.pop || 0) - dt * 4);
     const wob = Math.sin((1 - T.pop) * Math.PI * 2) * T.pop * 0.12;
-    T.bag.scale.set(0.42 * 96 / 112 * (1 - wob), 0.42 * (1 + wob), 1);
+    T.bag.scale.set(1 - wob * 0.6, 1 + wob, 1 - wob * 0.6);
 
     // the customer holds out their note (or card), wiggling it a little
     const cust = st.cust != null && this.chars.get('c' + st.cust);
-    if (cust && (st.stage === 'pay' || (st.stage === 'change' && st.method === 'card'))) {
+    if (this.paying && T.hand.visible) { /* animating */ }
+    else if (cust && st.stage === 'pay') {
       const bills = st.method === 'card' ? 'card' : [1000, 500, 200, 100, 50, 20].find(v => v <= st.given) || 20;
       setSprite(T.hand, moneyTex(bills), focused ? 0.3 : 0.24);
       T.hand.position.set(cust.root.position.x - 0.45, 0.8 + Math.sin(this.t * 5) * 0.025, cust.root.position.z + 0.15);
@@ -1545,6 +1598,39 @@ export class World {
     const p = F.group.position;
     return [p.x, row.y + 0.05, p.z + row.z + 0.15];
   }
+  // the customer's money / card under the pointer (till view)
+  pickHand(cx, cy, i) {
+    const h = this.tills[i] && this.tills[i].hand;
+    if (!h || !h.visible || this.paying) return false;
+    const p = this.project(h.position.x, h.position.y, h.position.z);
+    return Math.hypot(p.x - cx, p.y - cy) < 110;
+  }
+  // card: it moves onto the reader, swipes twice, the light turns green, then done()
+  payCard(i, done) {
+    const T = this.tills[i], h = T.hand, from = h.position.clone(), r = v3(2.33, 0.97 - 0.2 + 0.09, T.ty + 0.5);
+    this.paying = true;
+    const w0 = h.scale.x, h0 = h.scale.y;
+    this.anim(1.1, (u) => {
+      const f = 1 - 0.55 * Math.min(1, u / 0.35); h.scale.set(w0 * f, h0 * f, 1);
+      if (u < 0.35) { const k = u / 0.35; h.position.lerpVectors(from, r, 1 - (1 - k) ** 3); h.position.y += Math.sin(k * Math.PI) * 0.15; }
+      else { const k = (u - 0.35) / 0.65; h.position.set(r.x, r.y, r.z + (k < 0.5 ? k * 2 : 2 - k * 2) * 0.26); }   // swipe along the slot and back
+      h.material.rotation = -0.2;
+    }, () => { T.glow = 1; this.paying = false; done(); });
+  }
+  // cash: the note flies into the register drawer, which slides open
+  payCash(i, done) {
+    const T = this.tills[i], h = T.hand, from = h.position.clone();
+    this.paying = true; T.forceOpen = 1.2;
+    const w0 = h.scale.x, h0 = h.scale.y;
+    this.anim(0.7, (u) => {
+      const f = 1 - 0.65 * u; h.scale.set(w0 * f, h0 * f, 1);
+      const to = v3(T.drawer.position.x, 0.78 - 0.2 + 0.12, T.drawer.position.z);
+      const e = 1 - (1 - u) ** 3;
+      h.position.lerpVectors(from, to, e); h.position.y += Math.sin(u * Math.PI) * 0.25;
+      h.material.rotation = u * 1.2;
+    }, () => { this.paying = false; done(); });
+  }
+  anim(dur, step, end) { (this.anims = this.anims || []).push({ t: 0, dur, step, end }); }
   // Which shelf row is under the pointer (shelf view), or -1.
   pickRow(fid, cx, cy) {
     const F = this.fixtures.get(fid);

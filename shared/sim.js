@@ -2,7 +2,7 @@
 // State is plain JSON. Keys starting with "_" are internal and never sent over the network.
 import {
   W, H, DAY_LEN, START_MONEY, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
-  STAFF_SPEED, MAX_STAFF_LVL, PESO, PAY_NOTES, peso, EVE_JOBS,
+  STAFF_SPEED, MAX_STAFF_LVL, PESO, PAY_NOTES, peso, EVE_JOBS, rowCap,
   TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
   CATS, PRODUCTS, PRODUCT_BY_ID, FIXTURES, DECOR, SELL_BACK, UPGRADES, upVal, STAFF, RENT, FIXTURE_UPKEEP,
   NEIGHBORS, HEART_XP, MAX_HEARTS, MESS, EMOTES, xpFor, starGoals, starBonus, unlocksAt,
@@ -195,7 +195,7 @@ export const stockCount = (s, p) => s.stock.reduce((a, b) => a + (b.p === p ? b.
 export const storageCap = (s) => upVal(s, 'storage');
 export const boxesUsed = (s) => s.stock.length + s.pallet.length + s.deliveries.length + ((s.staff && s.staff.porter && s.staff.porter.carry) || []).length;
 export const onShelf = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? r.n : 0), 0), 0);
-export const shelfCapFor = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? FIXTURES[f.type].cap : 0), 0), 0);
+export const shelfCapFor = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? rowCap(f.type, id) : 0), 0), 0);
 export const incoming = (s, id) => s.pallet.concat(s.deliveries, (s.staff && s.staff.porter && s.staff.porter.carry) || []).reduce((a, b) => a + (b.p === id ? b.n : 0), 0);
 
 function takeStock(s, p, n) {
@@ -361,7 +361,7 @@ export function command(s, pid, cmd) {
         return;
       }
       if (!fits(f, prod)) return shelfMsg(s, pid, `${prod.name} doesn't go on a ${FIXTURES[f.type].name.toLowerCase()}`, `It needs a fixture for ${CATS[prod.cat].name.toLowerCase()}`);
-      const cap = FIXTURES[f.type].cap;
+      const cap = rowCap(f.type, prod.id);
       if (row.n >= cap) return emit(s, { type: 'rowFull', player: pid });
       if (!stockCount(s, prod.id)) return shelfMsg(s, pid, `No ${prod.name} left in the stockroom`, 'Order more from the wholesaler');
       const want = Math.max(1, Math.min(cap - row.n, Math.floor(Number(cmd.n) || cap)));
@@ -1028,8 +1028,7 @@ const WORKERS = {
     if (!w.task) {
       let best = null, br = 0.6;
       for (const f of s.fixtures) {
-        const cap = FIXTURES[f.type].cap;
-        f.rows.forEach((row, r) => { if (row.p && row.n / cap < br && stockCount(s, row.p) > 0) { br = row.n / cap; best = [f, r]; } });
+        f.rows.forEach((row, r) => { const cap = rowCap(f.type, row.p); if (row.p && row.n / cap < br && stockCount(s, row.p) > 0) { br = row.n / cap; best = [f, r]; } });
       }
       if (best) return sendWorker(s, w, { k: 'stock', f: best[0].id, r: best[1] }, new Set(accessTiles(best[0]).map(([x, y]) => key(x, y))));
       w.carry = null;
@@ -1041,7 +1040,7 @@ const WORKERS = {
     if (!moveAlong(w, dt, 2 * sp)) return;
     w.fx = 0; w.fy = -1;
     w.t += dt;
-    const cap = FIXTURES[f.type].cap;
+    const cap = rowCap(f.type, (row || {}).p);
     while (w.t > 0.3 / sp) {
       w.t -= 0.3 / sp;
       if (row.n >= cap || !takeStock(s, row.p, 1)) { w.task = null; w.carry = null; emit(s, { type: 'stock', f: f.id, r: w.task ? w.task.r : 0, text: '✓', worker: true }); return; }

@@ -376,7 +376,7 @@ function setView(v, arg = null) {
   }
   if (v === 'shelf') {
     const f = S().fixtures.find(f => f.id === arg);
-    selRow = Math.max(0, f ? f.rows.findIndex(r => !r.p || r.n < D.FIXTURES[f.type].cap) : 0);
+    selRow = Math.max(0, f ? f.rows.findIndex(r => !r.p || r.n < D.rowCap(f.type, r.p)) : 0);
   }
 }
 function openShelf(id) { setView('shelf', id); }
@@ -614,6 +614,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (view === 'world') tapWorld(e.clientX, e.clientY);
   else if (view === 'till') {
     const t = S().tills[viewArg];
+    if (t.stage === 'pay' && world.pickHand(e.clientX, e.clientY, viewArg)) { takePayment(); return; }
     if (t.stage === 'scan') { const k = world.pickBelt(e.clientX, e.clientY, viewArg); if (k >= 0) host.send({ c: 'scan', i: viewArg, k }); }
   } else if (view === 'edit') editTap(e.clientX, e.clientY, e.pointerType === 'touch');
 });
@@ -670,7 +671,7 @@ window.addEventListener('pointercancel', () => { pointerHeld = false; });
 
 // ---------------------------------------------------------------- shared helpers for screens
 const onShelf = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? r.n : 0), 0), 0);
-const shelfCapFor = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? D.FIXTURES[f.type].cap : 0), 0), 0);
+const shelfCapFor = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? D.rowCap(f.type, id) : 0), 0), 0);
 const incoming = (s, id) => s.pallet.concat(s.deliveries).reduce((a, b) => a + (b.p === id ? b.n : 0), 0);
 
 // What the shop is running out of: product -> suggested number of boxes.
@@ -921,7 +922,7 @@ const HELP = `<p>Your shop starts completely empty. Follow the <b>Next goal</b> 
   <li><b>Order:</b> 🚚 <b>Wholesaler</b> → pick boxes → Order. They arrive on the pallet by the door: tap it to bring them in.</li>
   <li><b>Stock by hand:</b> tap the shelf, pick a row and <b>hold 🧺</b>. Items go up one by one. Tap a price tag to set prices.</li>
   <li><b>Morning prep:</b> turn on the 💡 lights, tidy up messes, feed ${D.CAT_NAME} 🐱 and stock every row. Finish the checklist before opening for a bonus and a 🔥 streak.</li>
-  <li><b>Till:</b> tap items to scan, then <b>pack the bag</b>: heavy at the bottom, fragile on top. Tap the card reader, or count exact change.</li>
+  <li><b>Till:</b> tap items to scan them straight into the bag: heavy first, fragile last. Tap the customer's card to swipe it, or tap their cash to put it in the register and count the change from the drawer.</li>
   <li><b>Happy customers</b> tip you, build a 🔥 combo, and regulars become friends who bring gifts.</li>
   <li><b>Grow:</b> level up to unlock licenses (Snacks, Sweets, Drinks, Dairy…), new fixtures, decor, upgrades and shop expansions.</li>
 </ol>
@@ -1030,8 +1031,8 @@ function togglePop(mode) { popMode = popMode === mode ? null : mode; popSig = ''
 function shelfFill(n) {
   const f = curFix(), row = curRow();
   if (!row) return false;
-  const cap = D.FIXTURES[f.type].cap;
-  if (row.n >= cap) { toast('Row full! ✨'); return false; }
+  const cap = D.rowCap(f.type, row.p);
+  if (row.p && row.n >= cap) { toast('Row full! ✨'); return false; }
   if (row.p && stockCount(S(), row.p) > 0) { host.send({ c: 'fill', f: f.id, r: selRow, p: row.p, n }); return true; }
   if (row.p && row.n > 0) { shelfMessage(`No ${P(row.p).name} left in the stockroom`, 'Order more from the wholesaler', true); return false; }
   const fitting = fittingStock(f);
@@ -1088,8 +1089,9 @@ function renderShelf(dt) {
       E.sig = sig;
       E.tag.className = 'tag-el' + (selRow === r ? ' sel' : '') + (row.p ? '' : ' empty');
       E.tag.innerHTML = row.p ? `${pimg(row.p, 'pi sm')}${money(s.prices[row.p])}` : (selRow === r ? '+ Empty row' : 'Empty');
-      E.cnt.className = 'count-el' + (!row.p ? ' hidden' : row.n === 0 ? ' out' : row.n < def.cap * 0.35 ? ' low' : '');
-      E.cnt.textContent = `${row.n}/${def.cap}`;
+      const rc = D.rowCap(f.type, row.p);
+      E.cnt.className = 'count-el' + (!row.p ? ' hidden' : row.n === 0 ? ' out' : row.n < rc * 0.35 ? ' low' : '');
+      E.cnt.textContent = `${row.n}/${rc}`;
     }
   });
   const row = f.rows[selRow];
@@ -1127,10 +1129,18 @@ function renderShelf(dt) {
 let tillSig = '', changeDraft = [], draftFor = null;
 $('#till-back').onclick = () => setView('world');
 const closeDrawer = () => $('#cash-drawer').classList.remove('open');
+// paying: the card goes onto the reader, cash goes into the register drawer
+function takePayment() {
+  const t = S().tills[viewArg];
+  if (!t || t.stage !== 'pay' || world.paying) return;
+  const i = viewArg;
+  if (t.method === 'card') { SFX.click(); world.payCard(i, () => { SFX.beep(); host.send({ c: 'card', i }); }); }
+  else { SFX.cash(); world.payCash(i, () => host.send({ c: 'cash', i })); }
+}
 function tillPrimary() {
   const t = S().tills[viewArg];
   if (t.stage === 'scan') { const k = t.belt.findIndex(b => !b.sc); if (k >= 0) host.send({ c: 'scan', i: viewArg, k }); }
-  else if (t.stage === 'pay') host.send({ c: t.method === 'card' ? 'card' : 'cash', i: viewArg });
+  else if (t.stage === 'pay') takePayment();
 }
 const tillClick = (e) => {
   const b = e.target.closest('button[data-a]');
@@ -1200,10 +1210,9 @@ function renderTill() {
       <div class="bag-items">${t.belt.map((b, k) => b.bg ? '' : `<button class="w${P(b.p).wt}" data-a="bag" data-k="${k}"><span class="i">${pimg(b.p)}</span><small>${D.WT_NAME[P(b.p).wt]}</small></button>`).join('')}</div>
       <div class="bag-stack">${inBag.map(b => pimg(b.p, 'pi sm')).join('') || '<span class="sub" style="font-size:13px">empty bag</span>'}</div>${q}`;
   } else if (t.stage === 'pay' && t.method === 'card') {
-    html = `<h3>Paying by card 💳</h3><div class="till-total">${money(t.total)}</div><button class="pill-btn blue" data-a="card">Tap the card reader</button>${q}`;
+    html = `<h3>Paying by card 💳</h3><div class="till-total">${money(t.total)}</div><div class="tap-hint">👆 Tap their card to swipe it</div>${q}`;
   } else if (t.stage === 'pay') {
-    html = `<h3>Paying with cash 💵</h3><div class="till-total">${money(t.total)}</div><div class="sub">The customer hands you <b>${money(t.given)}</b>. Tap it to put it in the drawer.</div>
-      <button class="given-money" data-a="takecash">${splitMoney(t.given).slice(0, 5).map(v => `<span class="gm">${moneySVG(v)}</span>`).join('')}</button>${q}`;
+    html = `<h3>Paying with cash 💵</h3><div class="till-total">${money(t.total)}</div><div class="sub">The customer hands you <b>${money(t.given)}</b>.</div><div class="tap-hint">👆 Tap their money to put it in the register</div>${q}`;
   } else if (t.stage === 'change') {
     const due = round2(t.given - t.total - t.gave);
     html = `<h3>Give change</h3><div class="sub">Pick notes and coins from the drawer below.</div>`;
@@ -1699,7 +1708,7 @@ function renderReceipt(s) {
   const tm = [];
   for (const m of s.mail.filter(m => m.state === 'new' || m.state === 'ready')) tm.push(['💌', `${m.who} wants ${m.n} ${P(m.p).name}`]);
   if (s.pallet.length + s.deliveries.length) tm.push(['📦', `${s.pallet.length + s.deliveries.length} boxes waiting for you`]);
-  const lowRows = s.fixtures.flatMap(f => f.rows).filter(r => r.p && r.n < D.FIXTURES.wood.cap * 0.3).length;
+  const lowRows = s.fixtures.flatMap(f => f.rows).filter(r => r.p && r.n < D.rowCap('wood', r.p) * 0.3).length;
   if (lowRows) tm.push(['🧺', `${lowRows} shelf row${lowRows > 1 ? 's' : ''} running low`]);
   if (next) tm.push([next.icon, next.text]);
   $('#sum-tomorrow').innerHTML = iconize(tm.slice(0, 4).map(([i, t]) => `<div class="n-row"><span class="n-ico">${i}</span><span>${t}</span></div>`).join(''));
@@ -1740,8 +1749,9 @@ function coachStep(s) {
       const left = t.belt.map((b, k) => [b, k]).filter(([b]) => !b.bg).sort((a, b) => P(b[0].p).wt - P(a[0].p).wt);
       return { text: 'Pack the bag: <b>heavy</b> things first, <b>fragile</b> things on top so nothing gets squished.', el: left.length ? `#till-panel [data-a=bag][data-k="${left[0][1]}"]` : null };
     }
-    if (t.stage === 'pay' && t.method === 'card') return { text: 'They’re paying by card. Tap the card reader.', el: '#till-panel [data-a=card]' };
-    if (t.stage === 'pay') return { text: 'They’re paying with cash. Take it first.', el: '#till-panel [data-a=cash]' };
+    const hp = world.tills[viewArg] && world.tills[viewArg].hand, hw = hp && hp.visible ? [hp.position.x, hp.position.y, hp.position.z] : null;
+    if (t.stage === 'pay' && t.method === 'card') return { text: 'They’re paying by card. Tap their card to swipe it on the reader.', world: hw };
+    if (t.stage === 'pay') return { text: 'They’re paying with cash. Tap their money to put it in the register.', world: hw };
     if (t.stage === 'change') {
       const due = round2(t.given - t.total - t.gave);
       return { text: `Give back <b>${money(due)}</b> in change: tap the notes and coins, then <b>Give change</b>.`, el: '#till-panel .drawer' };
