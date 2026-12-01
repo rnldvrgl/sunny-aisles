@@ -1132,7 +1132,7 @@ function tillPrimary() {
   if (t.stage === 'scan') { const k = t.belt.findIndex(b => !b.sc); if (k >= 0) host.send({ c: 'scan', i: viewArg, k }); }
   else if (t.stage === 'pay') host.send({ c: t.method === 'card' ? 'card' : 'cash', i: viewArg });
 }
-$('#till-panel').addEventListener('click', (e) => {
+const tillClick = (e) => {
   const b = e.target.closest('button[data-a]');
   if (!b) return;
   const s = S(), t = s.tills[viewArg], a = b.dataset.a;
@@ -1157,7 +1157,7 @@ $('#till-panel').addEventListener('click', (e) => {
   }
   else if (a === 'auto') { host.send({ c: 'change', i: viewArg, v: round2(t.given - t.total - t.gave) }); changeDraft = []; }
   tillSig = '';
-});
+};
 // build the drawer once: notes on top, coins below
 $('#cd-slots').innerHTML = D.DENOMS.map(v => `<button class="cd-slot ${v >= 20 ? 'n' : 'c'}" data-v="${v}">
   <span class="cd-stack">${[0, 1, 2].map(i => `<span style="--i:${i}">${moneySVG(v)}</span>`).join('')}</span></button>`).join('');
@@ -1169,6 +1169,9 @@ $('#cd-slots').addEventListener('click', (e) => {
   b.classList.remove('pick'); void b.offsetWidth; b.classList.add('pick');
   SFX.coin();
 });
+$('#till-panel').addEventListener('click', tillClick);
+$('#cd-info').addEventListener('click', tillClick);
+let lastLeft = null;
 function renderTill() {
   const s = S(), t = s.tills[viewArg];
   if (!t || !t.open) return setView('world');
@@ -1203,20 +1206,22 @@ function renderTill() {
       <button class="given-money" data-a="takecash">${splitMoney(t.given).slice(0, 5).map(v => `<span class="gm">${moneySVG(v)}</span>`).join('')}</button>${q}`;
   } else if (t.stage === 'change') {
     const due = round2(t.given - t.total - t.gave);
-    html = `<h3>Give change</h3>
-      <div class="change-line"><span>Total</span><span>${money(t.total)}</span></div>
-      <div class="change-line"><span>Paid</span><span>${money(t.given)}</span></div>
-      ${t.gave ? `<div class="change-line"><span>Already given</span><span>${money(t.gave)}</span></div>` : ''}
-      ${s.up.pos ? `<div class="change-line due"><span>🧮 Change due</span><span>${money(due)}</span></div>` : ''}
-      <div class="change-line"><span>In the tray</span><b>${money(draft)}</b></div>
-      <div class="sub">Tap notes and coins in the drawer below.</div>
-      <div class="change-actions"><button class="small-btn" data-a="undo">↶ Undo</button><button class="small-btn" data-a="clear">Clear</button>
+    html = `<h3>Give change</h3><div class="sub">Pick notes and coins from the drawer below.</div>`;
+    const left = round2(due - draft);
+    const state = left > 0.004 ? 'short' : left < -0.004 ? 'over' : 'exact';
+    const info = `<div class="cd-sums"><span>Total <b>${money(t.total)}</b></span><span>Paid <b>${money(t.given)}</b></span>${t.gave ? `<span>Given <b>${money(t.gave)}</b></span>` : ''}</div>
+      <div class="cd-left ${state}" id="cd-left"><small>${state === 'over' ? 'Too much by' : state === 'exact' ? 'Exact change!' : 'Change left'}</small><b>${state === 'exact' ? '✓ ' + money(due) : money(Math.abs(left))}</b></div>
+      <div class="cd-acts"><button class="small-btn" data-a="undo">↶ Undo</button><button class="small-btn" data-a="clear">Clear</button>
       ${s.up.pos ? '<button class="small-btn" data-a="auto">🧮 Auto</button>' : ''}
-      <button class="pill-btn green small" data-a="give">Give change</button></div>`;
+      <button class="pill-btn ${state === 'exact' ? 'green' : state === 'over' ? 'red' : 'yellow'} cd-give" data-a="give">Give change</button></div>`;
+    $('#cd-info').innerHTML = iconize(info);
+    if (lastLeft !== null && lastLeft !== left) { const el = $('#cd-left'); el.classList.add(state === 'over' ? 'shake' : state === 'exact' ? 'cheer' : 'tick'); }
+    lastLeft = left;
   }
   $('#till-panel').innerHTML = iconize(html);
   // the drawer slides up while you give change; the tray shows what you've picked
   $('#cash-drawer').classList.toggle('open', t.stage === 'change');
+  if (t.stage !== 'change') lastLeft = null;
   $('#cd-tray').innerHTML = changeDraft.map(v => `<span class="tray-item ${v >= 20 ? 'n' : 'c'}">${moneySVG(v)}</span>`).join('');
   $('#cd-sum').textContent = money(draft);
 }

@@ -1240,10 +1240,10 @@ h1, h2, h3, h4, .ribbon h2, .btn, .pill-btn, .dock-btn, .day-btn, .back-btn, .ta
 /* =====================================================================
    v12: morning / closing job cards, closing-time mini games, cash drawer
    ===================================================================== */
-.jobs { position: absolute; right: 16px; bottom: 170px; display: grid; justify-items: end; gap: 8px; pointer-events: none; z-index: 5; max-width: min(620px, 70vw); }
-.jobs-head { background: var(--paper-tex), var(--paper); border: 3px solid var(--line); border-radius: 999px; padding: 6px 22px; font-family: var(--display); font-weight: 600; font-size: var(--fs-lg); box-shadow: 0 3px 0 rgba(74,59,50,.1); pointer-events: auto; }
-.jobs-head .streak { margin-left: 8px; color: #e8775a; }
-.jobs-cards { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.dayjobs { position: absolute; right: 16px; bottom: 170px; display: grid; justify-items: end; gap: 8px; pointer-events: none; z-index: 5; max-width: min(620px, 70vw); }
+.dayjobs-head { background: var(--paper-tex), var(--paper); border: 3px solid var(--line); border-radius: 999px; padding: 6px 22px; font-family: var(--display); font-weight: 600; font-size: var(--fs-lg); box-shadow: 0 3px 0 rgba(74,59,50,.1); pointer-events: auto; }
+.dayjobs-head .streak { margin-left: 8px; color: #e8775a; }
+.dayjobs-cards { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .job-card { pointer-events: auto; display: flex; align-items: center; gap: 10px; min-width: 220px; padding: 10px 18px 10px 10px; border-radius: 24px; cursor: pointer; text-align: left;
   border: 4px solid rgba(0,0,0,.12); color: #fff; font-family: var(--display); box-shadow: inset 0 -7px 0 rgba(0,0,0,.16), 0 5px 0 rgba(74,59,50,.18);
   animation: card-in .45s cubic-bezier(.34, 1.56, .64, 1) backwards; transition: transform .18s cubic-bezier(.34, 1.56, .64, 1); }
@@ -1260,11 +1260,11 @@ h1, h2, h3, h4, .ribbon h2, .btn, .pill-btn, .dock-btn, .day-btn, .back-btn, .ta
 .job-card small { font-size: var(--fs-sm); opacity: .95; text-shadow: 0 1px 0 rgba(0,0,0,.2); }
 @keyframes card-in { from { opacity: 0; transform: translateY(20px) scale(.85); } }
 @media (max-width: 760px), (max-height: 560px) {
-  .jobs { right: 6px; max-width: calc(100vw - 12px); }
+  .dayjobs { right: 6px; max-width: calc(100vw - 12px); }
   .job-card { min-width: 0; padding: 6px 10px 6px 6px; border-radius: 18px; }
   .job-card .jc-ico, .job-card .jc-ico .ic-inline { width: 38px; height: 38px; }
   .job-card small { display: none; }
-  .jobs-head { font-size: var(--fs-md); padding: 4px 14px; }
+  .dayjobs-head { font-size: var(--fs-md); padding: 4px 14px; }
 }
 
 /* closing-time mini games */
@@ -1349,13 +1349,13 @@ body:has(.cash-drawer.open) .till-panel { top: 96px; bottom: auto; transform: no
 .cash-drawer { max-height: 46vh; }
 @media (max-width: 760px), (max-height: 560px) { .cd-slot, .cd-slot.c { aspect-ratio: 1.4; } }
 .fly-art.coin-fly { width: 46px; }
-.jobs.tight .job-card { min-width: 0; padding: 6px 12px 6px 6px; }
-.jobs.tight .job-card small { display: none; }
-.jobs.tight .job-card .jc-ico, .jobs.tight .job-card .jc-ico .ic-inline { width: 40px; height: 40px; }
-.jobs.mini .jobs-head { display: none; }
-.jobs.mini .jobs-cards { flex-wrap: nowrap; gap: 6px; }
-.jobs.mini .job-card { padding: 5px; }
-.jobs.mini .job-card .jc-txt { display: none; }
+.dayjobs.tight .job-card { min-width: 0; padding: 6px 12px 6px 6px; }
+.dayjobs.tight .job-card small { display: none; }
+.dayjobs.tight .job-card .jc-ico, .dayjobs.tight .job-card .jc-ico .ic-inline { width: 40px; height: 40px; }
+.dayjobs.mini .dayjobs-head { display: none; }
+.dayjobs.mini .dayjobs-cards { flex-wrap: nowrap; gap: 6px; }
+.dayjobs.mini .job-card { padding: 5px; }
+.dayjobs.mini .job-card .jc-txt { display: none; }
 /* product cards: the picture column fits the (bigger) picture, text never runs under it */
 .cards { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
 .pcard { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
@@ -1366,3 +1366,76 @@ body:has(.cash-drawer.open) .till-panel { top: 96px; bottom: auto; transform: no
 body[data-view=till] #hud > *:not(#hud-tr) { display: none !important; }
 body[data-view=till] #hud-tr > *:not(.money-pill) { display: none !important; }
 .fly-art.coin-fly { width: 64px; }
+
+/* =====================================================================
+   v13: cozy list cards (white cards with a coloured edge, a big icon
+   tile, bold titles) inside a warm tan tray; folder tabs; and the
+   cash drawer's own number panel with change left / exact / too much.
+   ===================================================================== */
+.sheet-body { background: #ecdcc4; border-radius: 22px; padding: 12px; box-shadow: inset 0 4px 0 rgba(120,84,56,.12); }
+.sheet-body .hint, .sheet-body .section-title { color: #8a6a52; }
+.section-title { font-family: var(--display); letter-spacing: .5px; margin: 6px 4px 10px; }
+.rows { gap: 12px; }
+.row, .pcard, .job, .bdg, .letter {
+  background: #fffdf8; border: 0; border-left: 9px solid #7ec4e8; border-radius: 24px;
+  box-shadow: 0 5px 0 rgba(120,84,56,.16), 0 10px 18px rgba(120,84,56,.08); padding: 12px 16px 12px 12px;
+}
+.row { gap: 14px; min-height: 84px; }
+.row.cur { border-left-color: #f4a261; box-shadow: 0 0 0 3px #ffd9a8, 0 5px 0 rgba(120,84,56,.16); }
+.row.done { opacity: 1; border-left-color: #6fcf97; background: #f6fbf4; }
+.row.done b { color: #6a8a6a; }
+.row.locked { border-left-color: #cbbba8; background: #f7f1e8; }
+.pcard { border-left-color: #f08a7a; gap: 6px 14px; }
+.row b, .pcard b, .job b, .letter b { font-family: var(--display); font-weight: 700; font-size: var(--fs-lg); color: #4a3b42; }
+.row .meta, .pcard .m, .job .meta, .letter p { font-family: var(--display); font-weight: 600; color: #8a7466; }
+.pcard .m .cost, .row .cost { color: #e8625a; }
+.row .icon, .pcard .i {
+  flex: 0 0 auto; width: 84px; height: 84px; border-radius: 24px; border: 0; background: #f6ecdd;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; align-content: center; gap: 0; padding: 4px;
+}
+.row .icon .ic-inline, .row .icon .pi { width: 60px; height: 60px; margin: 0; }
+/* several icons in one tile (e.g. a row of stars) share the tile instead of spilling */
+.row .icon:has(> .ic-inline + .ic-inline) .ic-inline { width: 30px; height: 30px; margin: -2px; }
+.row .bar { height: 12px; border-radius: 99px; margin-top: 8px; background: #efe4d4; }
+.row .bar div { background: linear-gradient(90deg, #7fd39f, #4caf7d); border-radius: 99px; }
+.row .pill-btn, .job .pill-btn { padding: 10px 22px; font-size: var(--fs-md); }
+/* folder tabs */
+.tabs { gap: 6px; padding: 0 6px; }
+.tab { background: #e2c9a6; color: #8a6a52; border: 0; border-radius: 18px 18px 0 0; padding: 10px 20px 8px; font-size: var(--fs-md); font-weight: 600; box-shadow: inset 0 -4px 0 rgba(0,0,0,.06); }
+.tab.active { background: #ecdcc4; color: #4a3b42; box-shadow: none; }
+.tab .ic-inline { width: 1.4em; height: 1.4em; }
+@media (max-width: 760px), (max-height: 560px) {
+  .row .icon, .pcard .i { width: 58px; height: 58px; border-radius: 18px; }
+  .row .icon .ic-inline, .row .icon .pi { width: 42px; height: 42px; }
+  .row { min-height: 64px; padding: 8px 10px 8px 8px; gap: 10px; border-left-width: 7px; }
+  .sheet-body { padding: 8px; }
+  .tab { padding: 7px 12px 6px; }
+}
+
+/* ---- cash drawer: the numbers sit right on the drawer */
+.cash-drawer { grid-template-columns: minmax(150px, 22%) 1fr; grid-template-rows: auto 1fr; }
+.cd-info { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: #fff6e6; border: 4px solid #5a3d2e; border-radius: 20px; padding: 8px 12px; font-family: var(--display); }
+.cd-sums { display: grid; gap: 2px; font-size: var(--fs-sm); color: #8a7466; }
+.cd-sums b { color: #4a3b42; margin-left: 4px; }
+.cd-left { flex: 1; min-width: 180px; display: grid; justify-items: center; padding: 4px 14px; border-radius: 16px; background: #fff1c8; border: 3px solid #e8c25a; }
+.cd-left small { font-size: var(--fs-sm); font-weight: 600; color: #8a6a12; }
+.cd-left b { font-size: var(--fs-2xl); line-height: 1.05; color: #7a4a10; }
+.cd-left.exact { background: #dff5e6; border-color: #6fcf97; } .cd-left.exact small, .cd-left.exact b { color: #2f7d58; }
+.cd-left.over { background: #ffe1dc; border-color: #f08a7a; } .cd-left.over small, .cd-left.over b { color: #c0453a; }
+.cd-left.tick { animation: left-tick .3s cubic-bezier(.34, 1.56, .64, 1); }
+.cd-left.cheer { animation: left-cheer .6s cubic-bezier(.34, 1.56, .64, 1); }
+.cd-left.shake { animation: left-shake .45s; }
+@keyframes left-tick { 40% { transform: scale(1.08); } }
+@keyframes left-cheer { 30% { transform: scale(1.15) rotate(-2deg); } 60% { transform: scale(.97) rotate(1deg); } }
+@keyframes left-shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+.cd-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cd-give { font-size: var(--fs-lg); padding: 12px 26px; }
+.red { background: linear-gradient(#ff9c8c, #e8625a); }
+body:has(.cash-drawer.open) .till-panel { display: none; }
+@media (max-width: 760px), (max-height: 560px) {
+  .cd-info { gap: 8px; padding: 6px 8px; }
+  .cd-sums { grid-auto-flow: column; gap: 10px; }
+  .cd-left { min-width: 0; } .cd-left b { font-size: var(--fs-xl); }
+  .cd-give { font-size: var(--fs-md); padding: 9px 16px; }
+}
+.row.future { border-left-color: #cbbba8; background: #f7f1e8; }
