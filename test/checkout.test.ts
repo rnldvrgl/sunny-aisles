@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newShop, cmd, readyShop, runUntil, restock } from './helpers.ts';
-import { PAY_NOTES, PRODUCT_BY_ID, peso } from '../shared/data.ts';
+import { PAY_NOTES, peso } from '../shared/data.ts';
 import { round2 } from '../shared/sim.ts';
-import type { GameState as S, Till, BeltItem } from '../shared/types.ts';
+import type { GameState as S, Till } from '../shared/types.ts';
 
 // Open a ready shop with the player on till 0, and wait for a customer to reach the scanner.
 function nextCustomerAtScan(s: S): Till {
@@ -20,12 +20,6 @@ function openShop(seed: number, rows?: string[]): S {
   return s;
 }
 const scanAll = (s: S, t: Till) => t.belt.forEach((it, k) => cmd(s, 'me', { c: 'scan', i: 0, k }));
-const bagHeavyFirst = (s: S, t: Till) => {
-  while (t.stage === 'bag') {
-    const k = t.belt.map((it, k): [BeltItem, number] => [it, k]).filter(([it]) => !it.bg).sort(([a], [b]) => PRODUCT_BY_ID[b.p].wt - PRODUCT_BY_ID[a.p].wt)[0][1];
-    cmd(s, 'me', { c: 'bag', i: 0, k });
-  }
-};
 
 test('peso formatting', () => {
   assert.equal(peso(1234.5), '₱1,234.50');
@@ -41,11 +35,8 @@ test('scanning totals the belt; card and cash both settle correctly', () => {
     const t = nextCustomerAtScan(s);
     const expectTotal = round2(t.belt.reduce((a, it) => a + it.price, 0));
     scanAll(s, t);
-    assert.equal(t.stage, 'bag');
     assert.equal(t.total, expectTotal, 'total is the sum of the scanned prices');
-    bagHeavyFirst(s, t);
-    assert.equal(t.stage, 'pay');
-    assert.equal(t.bad, 0, 'heavy-first bagging makes no mistakes');
+    assert.equal(t.stage, 'pay', 'the last scan goes straight to payment: no bagging step');
 
     const money0 = s.money, gifts0 = s.stats.gifts, total = t.total;
     seen.add(t.method);
@@ -79,7 +70,7 @@ test('giving too much change loses the difference', () => {
   const s = openShop(5);
   for (let n = 0; n < 15; n++) {
     const t = nextCustomerAtScan(s);
-    scanAll(s, t); bagHeavyFirst(s, t);
+    scanAll(s, t);
     if (t.method === 'cash' && t.given > t.total) {
       const due = round2(t.given - t.total), money0 = s.money, gifts0 = s.stats.gifts, total = t.total;
       cmd(s, 'me', { c: 'cash', i: 0 });
@@ -95,23 +86,31 @@ test('giving too much change loses the difference', () => {
   assert.fail('no cash customer with change in 15 tries');
 });
 
-test('putting something heavy on a fragile item squishes it', () => {
-  const s = openShop(21, ['pasta', 'rice', 'pretzel']);   // pretzels are fragile, rice is heavy
+test('each scanned item drops into the bag in the order it was scanned', () => {
+  const s = openShop(21);
   for (let n = 0; n < 15; n++) {
     const t = nextCustomerAtScan(s);
-    scanAll(s, t);
-    const fragile = t.belt.findIndex(it => PRODUCT_BY_ID[it.p].wt === 1);
-    const heavy = t.belt.findIndex(it => PRODUCT_BY_ID[it.p].wt > 1);
-    if (fragile >= 0 && heavy >= 0) {
-      cmd(s, 'me', { c: 'bag', i: 0, k: fragile });
-      cmd(s, 'me', { c: 'bag', i: 0, k: heavy });
-      assert.equal(t.bad, 1);
-      assert.ok(s.events.some(e => e.type === 'squish'));
-      return;
-    }
-    bagHeavyFirst(s, t);
-    cmd(s, 'me', { c: t.method ?? 'card', i: 0 });
-    if (t.stage === 'change') cmd(s, 'me', { c: 'change', i: 0, v: round2(t.given - t.total) });
+    if (t.belt.length < 2) { scanAll(s, t); cmd(s, 'me', { c: t.method ?? 'card', i: 0 }); if (t.stage === 'change') cmd(s, 'me', { c: 'change', i: 0, v: round2(t.given - t.total) }); continue; }
+    const scanned0 = s.stats.scanned;
+    const order = [t.belt.length - 1, 0];
+    for (const k of order) cmd(s, 'me', { c: 'scan', i: 0, k });
+    assert.equal(t.belt[order[0]].bg, 1, 'first scanned is first in the bag');
+    assert.equal(t.belt[order[1]].bg, 2);
+    assert.equal(s.stats.scanned, scanned0 + 2, 'scans are counted');
+    cmd(s, 'me', { c: 'scan', i: 0, k: order[0] });
+    assert.equal(s.stats.scanned, scanned0 + 2, 'an item can only be scanned once');
+    return;
   }
-  assert.fail('no basket with a fragile and a heavier item in 15 tries');
+  assert.fail('no basket with two or more items in 15 tries');
+});
+
+test('a till helper scans the belt while you are on the till', () => {
+  const s = openShop(8);
+  Object.assign(s, { level: 10, money: 1e6 });
+  cmd(s, 'me', { c: 'hire', role: 'bagger' });
+  assert.ok(s.staff.bagger, 'hired');
+  const t = nextCustomerAtScan(s);
+  const ok = runUntil(s, () => t.stage === 'pay', 20).ok;
+  assert.ok(ok, 'the helper scanned everything without the player tapping');
+  assert.ok(t.belt.every(b => b.sc && b.bg), 'and everything is in the bag');
 });

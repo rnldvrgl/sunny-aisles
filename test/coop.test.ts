@@ -51,7 +51,6 @@ test('two players finishing the same sale only get paid once', () => {
   const t = s.tills[0];
   assert.ok(runUntil(s, (s) => t.stage === 'scan', 120, (s) => restock(s, 'a')).ok);
   t.belt.forEach((it, k) => cmd(s, 'a', { c: 'scan', i: 0, k }));
-  while (t.stage === 'bag') cmd(s, 'a', { c: 'bag', i: 0, k: t.belt.findIndex(b => !b.bg) });
   const money0 = s.money, served0 = s.stats.served, gifts0 = s.stats.gifts;
   const method = t.method, total = t.total, due = round2(t.given - t.total);
   for (const pid of ['a', 'b']) {

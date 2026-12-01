@@ -39,7 +39,7 @@ export const STORY: StoryGoal[] = [
   { text: `Feed ${CAT_NAME} the cat`, icon: '🐱', n: 1, val: s => s.life.fed, money: 5, xp: 5, hint: 'Tap the food bowl next to the cat bed' },
   { text: 'Open the shop', icon: '🔑', n: 1, val: s => s.life.opened, money: 15, xp: 5, ui: '#btn-day' },
   { text: 'Serve 3 customers at the till', icon: '🧾', n: 3, val: s => s.life.served, money: 20, xp: 10, hint: 'Press 🧾 Till when someone is waiting', ui: '#btn-till' },
-  { text: 'Pack a perfect bag', icon: '🛍️', n: 1, val: s => s.life.perfectBags, money: 15, xp: 10, hint: 'Heavy things first, fragile things last' },
+  { text: 'Scan 10 items at the till', icon: '🛍️', n: 10, val: s => s.life.scanned, money: 15, xp: 10, hint: 'Tap each item on the belt: it beeps and goes in the bag' },
   { text: 'Give perfect change 3 times', icon: '🪙', n: 3, val: s => s.life.exact, money: 25, xp: 10 },
   lvl(2),
   lic('snacks'),
@@ -98,7 +98,7 @@ const TEMPLATES: Template[] = [
   },
   (s) => { const n = (30 + s.level * 25) * PESO; return { kind: 'revenue', n, text: `Take in ${peso(n, false)} at the till` }; },
   (s) => { const n = 2 + Math.floor(s.level / 2); return { kind: 'exact', n, text: `Give perfect change ${n} times` }; },
-  (s) => { const n = 2 + Math.floor(s.level / 2); return { kind: 'bags', n, text: `Pack ${n} perfect bags` }; },
+  (s) => { const n = 8 + s.level * 4; return { kind: 'scan', n, text: `Scan ${n} items` }; },
   (s) => { const n = 15 + s.level * 5; return { kind: 'stock', n, text: `Stock ${n} items` }; },
   (s) => { const n = 3 + s.level; return { kind: 'happy', n, text: `Make ${n} customers really happy` }; },
   (s) => { const n = 3 + Math.floor(s.level / 2); return { kind: 'combo', n, text: `Reach a ×${n} happy combo` }; },
@@ -122,7 +122,7 @@ export function dailyProgress(s: S, g: DailyGoal): number {
     case 'sell': return (g.p && st.byProd[g.p]) || 0;
     case 'revenue': return Math.floor(st.revenue);
     case 'exact': return st.exact;
-    case 'bags': return st.perfectBags;
+    case 'scan': return st.scanned;
     case 'stock': return st.stocked;
     case 'happy': return st.happy;
     case 'combo': return st.bestCombo;
@@ -137,7 +137,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'serve500', icon: '🏪', name: 'Town favourite', text: 'Serve 500 customers', val: s => s.life.served, n: 500 },
   { id: 'exact25', icon: '🪙', name: 'Counting coins', text: 'Give perfect change 25 times', val: s => s.life.exact, n: 25 },
   { id: 'exact200', icon: '🧮', name: 'Human calculator', text: 'Give perfect change 200 times', val: s => s.life.exact, n: 200 },
-  { id: 'bags50', icon: '🛍️', name: 'Bagging pro', text: 'Pack 50 perfect bags', val: s => s.life.perfectBags, n: 50 },
+  { id: 'scan500', icon: '🛍️', name: 'Beep beep', text: 'Scan 500 items', val: s => s.life.scanned, n: 500 },
   { id: 'combo10', icon: '🔥', name: 'On fire', text: 'Reach a ×10 happy combo', val: s => s.life.bestCombo, n: 10 },
   { id: 'streak7', icon: '✅', name: 'Early bird', text: 'Keep a 7-day prep streak', val: s => s.life.bestStreak, n: 7 },
   { id: 'rev1k', icon: '💵', name: 'First fifty thousand', text: `Take in ${peso(1000 * PESO, false)}`, val: s => Math.floor(s.life.revenue), n: 1000 * PESO },

@@ -177,7 +177,7 @@ const UPGRADE_DEFS = {
   storage: { name: 'Bigger stockroom', icon: '📦', desc: 'Room for more boxes', levels: [20, 35, 60, 100], costs: [120, 300, 700], need: [2, 4, 8], fmt: v => `${v} boxes` },
   hands:   { name: 'Quick hands', icon: '🧤', desc: 'Stock shelves faster', levels: [1, 1.6, 2.4], costs: [150, 400], need: [3, 7], fmt: v => `×${v}` },
   scanner: { name: 'Scanner gun', icon: '🔫', desc: 'Scan the whole belt in one go', levels: [0, 1], costs: [250], need: [5], fmt: v => v ? 'yes' : 'no' },
-  pos:     { name: 'Smart POS', icon: '🧮', desc: 'Shows the change due and counts it for you', levels: [0, 1], costs: [350], need: [6], fmt: v => v ? 'yes' : 'no' },
+  pos:     { name: 'Smart POS', icon: '🧮', desc: 'Counts the change out of the drawer for you in one tap', levels: [0, 1], costs: [350], need: [6], fmt: v => v ? 'yes' : 'no' },
 } satisfies Record<string, Upgrade>;
 export type UpgradeId = keyof typeof UPGRADE_DEFS;
 export const UPGRADES: Record<UpgradeId, Upgrade> = UPGRADE_DEFS;
@@ -190,7 +190,7 @@ export interface StaffDef { name: string; icon: string; color: string; desc: str
 const STAFF_DEFS = {
   janitor: { name: 'Janitor', icon: '🧹', color: '#7ec4cf', desc: 'Mops up spills and litter all day', cost: 220, wage: 8, lvl: 3, train: [200, 450], home: [7, 9] },
   porter:  { name: 'Porter', icon: '📦', color: '#f4a261', desc: 'Carries deliveries from the door into the stockroom', cost: 260, wage: 10, lvl: 4, train: [220, 500], home: [12, 3] },
-  bagger:  { name: 'Bagger', icon: '🛍️', color: '#ff8fab', desc: 'Packs bags perfectly while you work the till', cost: 280, wage: 10, lvl: 4, train: [240, 520], home: [1, 3] },
+  bagger:  { name: 'Till helper', icon: '🛍️', color: '#ff8fab', desc: 'Scans the belt for you while you take payments', cost: 280, wage: 10, lvl: 4, train: [240, 520], home: [1, 3] },
   opener:  { name: 'Morning helper', icon: '☀️', color: '#ffd166', desc: `Turns on the lights and feeds ${'Mochi'} every morning`, cost: 300, wage: 8, lvl: 5, train: [250, 550], home: [6, 2] },
   stocker: { name: 'Stocker', icon: '🧺', color: '#95d5b2', desc: 'Refills shelves from the stockroom', cost: 450, wage: 15, lvl: 6, train: [350, 700], home: [6, 6] },
   buyer:   { name: 'Buyer', icon: '📋', color: '#b39cd0', desc: 'Re-orders stock before it runs out (always keeps ₱3,000 in the till)', cost: 500, wage: 18, lvl: 7, train: [400, 800], home: [15, 8] },

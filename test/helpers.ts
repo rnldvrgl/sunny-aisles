@@ -1,8 +1,8 @@
 // Helpers for headless sim tests. Everything goes through the public sim API (createGame, command,
 // step), the same calls the solo host and the co-op server make.
 import { createGame, addPlayer, command, step, serialize } from '../shared/sim.ts';
-import { PLAYER_COLORS, PRODUCT_BY_ID, DAY_LEN } from '../shared/data.ts';
-import type { GameState, GameEvent, BeltItem } from '../shared/types.ts';
+import { PLAYER_COLORS, DAY_LEN } from '../shared/data.ts';
+import type { GameState, GameEvent } from '../shared/types.ts';
 
 type S = GameState;
 type Tick = (s: S) => void;
@@ -62,7 +62,7 @@ export function restock(s: S, pid = 'me'): void {
   for (const f of s.fixtures) f.rows.forEach((row, r) => { if (row.p) cmd(s, pid, { c: 'fill', f: f.id, r }); });
 }
 
-// A careful player at till `i`: scans, bags heaviest first and pays the exact change.
+// A careful player at till `i`: scans every item (it goes into the bag by itself) and pays the exact change.
 export interface PayLog { method: string | null; total: number; given: number }
 export function cashier(pid: string, i = 0, log: PayLog[] = []): Tick {
   return (s) => {
@@ -70,11 +70,7 @@ export function cashier(pid: string, i = 0, log: PayLog[] = []): Tick {
     if (t.op !== pid) cmd(s, pid, { c: 'tillJoin', i });
     restock(s, pid);
     if (t.stage === 'scan') t.belt.forEach((it, k) => { if (!it.sc) cmd(s, pid, { c: 'scan', i, k }); });
-    else if (t.stage === 'bag') {
-      const k = t.belt.map((it, k): [BeltItem, number] => [it, k]).filter(([it]) => !it.bg)
-        .sort(([a], [b]) => PRODUCT_BY_ID[b.p].wt - PRODUCT_BY_ID[a.p].wt)[0][1];
-      cmd(s, pid, { c: 'bag', i, k });
-    } else if (t.stage === 'pay') {
+    else if (t.stage === 'pay') {
       log.push({ method: t.method, total: t.total, given: t.given });
       cmd(s, pid, { c: t.method ?? 'card', i });
     } else if (t.stage === 'change') cmd(s, pid, { c: 'change', i, v: Math.round((t.given - t.total) * 100) / 100 });

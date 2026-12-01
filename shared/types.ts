@@ -34,8 +34,9 @@ export interface Customer extends Walker {
   _fix: number; _seen: number[]; _qpos?: number;
 }
 
-export type TillStage = 'idle' | 'belt' | 'scan' | 'bag' | 'pay' | 'change';
-export interface BeltItem { p: string; price: number; sc: number; bg: number }   // sc: scanned; bg: bag order (0 = not yet)
+export type TillStage = 'idle' | 'belt' | 'scan' | 'pay' | 'change';
+// sc: scanned; bg: its place in the bag (scanning drops an item straight into the bag; 0 = still on the belt)
+export interface BeltItem { p: string; price: number; sc: number; bg: number }
 export interface Till {
   open: boolean; staff: boolean; op: string | null; line: number[]; cust: number | null;
   stage: TillStage; belt: BeltItem[]; total: number; method: 'card' | 'cash' | null; given: number; gave: number; bad: number; t: number;
@@ -53,16 +54,16 @@ export interface Mail { id: number; who: string; p: string; n: number; reward: n
 
 export interface Stats {
   sold: number; revenue: number; spent: number; served: number; happy: number; sad: number; exact: number; stocked: number; lost: number; tips: number;
-  perfectBags: number; bestCombo: number; cleaned: number; expenses: number; rewards: number; bonus: number; mailPay: number; prepBonus: number;
+  scanned: number; bestCombo: number; cleaned: number; expenses: number; rewards: number; bonus: number; mailPay: number; prepBonus: number;
   gifts: number; stars: number; byProd: Record<string, number>; newRecord?: boolean; wages?: number;
 }
 export interface Life {
   served: number; sold: number; revenue: number; days: number; orders: number; unloaded: number; stocked: number; exact: number; opened: number;
-  mail: number; pets: number; fed: number; lights: number; cleaned: number; perfectBags: number; bestCombo: number; bestStreak: number;
+  mail: number; pets: number; fed: number; lights: number; cleaned: number; scanned: number; bestCombo: number; bestStreak: number;
   bestStars: number; threeStars: number; goals: number;
 }
 
-export type DailyKind = 'serve' | 'sell' | 'revenue' | 'exact' | 'bags' | 'stock' | 'happy' | 'combo' | 'tips';
+export type DailyKind = 'serve' | 'sell' | 'revenue' | 'exact' | 'scan' | 'stock' | 'happy' | 'combo' | 'tips';
 export interface DailyGoal { kind: DailyKind; p?: string; n: number; text: string; money: number; xp: number; done: boolean }
 
 // Events are one-tick messages for the UI (toasts, sounds, effects). Each type carries its own fields.

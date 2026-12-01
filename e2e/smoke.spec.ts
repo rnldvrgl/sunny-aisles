@@ -1,6 +1,7 @@
 // Smoke tests: the game boots in a real browser, a solo shop opens its till, and two players can share a room.
 import { test, expect } from '@playwright/test';
 import type { Page, Locator } from '@playwright/test';
+import { SAVE_V } from '../shared/sim.ts';
 
 const PREFS = { name: 'Tester', color: '#ff8fab', muted: true, coachOff: true,
   look: { skin: 1, hair: 0, hairColor: '#5a3d2e', eye: '#5a3d2e', shirt: '#fff7ee', apron: '#ff8fab', acc: 'none' } };
@@ -33,7 +34,7 @@ test('solo: the shop loads and the till opens', async ({ page }) => {
   await expect(page.locator('#game')).toBeVisible();
   await page.waitForFunction(() => window.__game?.host?.state?.players?.me);
   const s = await page.evaluate(() => { const s = window.__game.host!.state; return { v: s.v, day: s.day, phase: s.phase, rng: typeof s.rng }; });
-  expect(s).toEqual({ v: 6, day: 1, phase: 'closed', rng: 'number' });
+  expect(s).toEqual({ v: SAVE_V, day: 1, phase: 'closed', rng: 'number' });
 
   await page.locator('#btn-till').click();
   await expect(page.locator('#till-ui')).toBeVisible();

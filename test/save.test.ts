@@ -40,6 +40,16 @@ test('loading the same save twice plays on identically', () => {
   assert.equal(serialize(back), serialize(s));
 });
 
+test('v6 to v7: perfect bags become items scanned, and a daily bag goal becomes a scan goal', () => {
+  const d = migrate({ ...V5 });
+  assert.equal(d.life?.scanned, V5.life.sold);
+  assert.ok(!('perfectBags' in (d.life ?? {})));
+  const g = d.daily?.find(g => g.kind === 'scan');
+  assert.ok(g, 'the "Pack 2 perfect bags" goal was converted');
+  assert.equal(g.n, 8);
+  assert.equal(g.text, 'Scan 8 items');
+});
+
 test('the real v5 save migrates to the current version and is playable', () => {
   const s = restoreGame(V5);
   assert.equal(s.v, SAVE_V);

@@ -838,7 +838,7 @@ function workerStatus(s, role, w) {
   if (role === 'stocker') return t && w.carry ? `🧺 Stocking ${P(w.carry[0].p).name}` : '☕ Shelves look good';
   if (role === 'opener') return s.phase === 'closed' ? (t ? '☀️ Morning rounds' : '✅ Morning done') : '😴 Back tomorrow morning';
   if (role === 'buyer') return '📋 Keeping an eye on stock';
-  if (role === 'bagger') return s.tills.some(t => t.op) ? '🛍️ Bagging at your till' : '☕ Waiting for you at the till';
+  if (role === 'bagger') return s.tills.some(t => t.op) ? '🛍️ Scanning at your till' : '☕ Waiting for you at the till';
   return '';
 }
 function renderStaff() {
@@ -1097,7 +1097,6 @@ $('#till-back').onclick = () => setView('world');
 function tillPrimary() {
   const t = S().tills[viewArg];
   if (t.stage === 'scan') { const k = t.belt.findIndex(b => !b.sc); if (k >= 0) host.send({ c: 'scan', i: viewArg, k }); }
-  else if (t.stage === 'bag') { const k = t.belt.findIndex(b => !b.bg); if (k >= 0) host.send({ c: 'bag', i: viewArg, k }); }
   else if (t.stage === 'pay') host.send({ c: t.method === 'card' ? 'card' : 'cash', i: viewArg });
 }
 $('#till-panel').addEventListener('click', (e) => {
@@ -1107,7 +1106,6 @@ $('#till-panel').addEventListener('click', (e) => {
   if (a === 'card') host.send({ c: 'card', i: viewArg });
   else if (a === 'cash') host.send({ c: 'cash', i: viewArg });
   else if (a === 'scanall') host.send({ c: 'scanAll', i: viewArg });
-  else if (a === 'bag') host.send({ c: 'bag', i: viewArg, k: +b.dataset.k });
   else if (a === 'd') { changeDraft.push(Number(b.dataset.v)); SFX.coin(); }
   else if (a === 'undo') changeDraft.pop();
   else if (a === 'clear') changeDraft = [];
@@ -1132,14 +1130,9 @@ function renderTill() {
   } else if (t.stage === 'belt') {
     html = `<h3>Putting items on the belt…</h3>${q}`;
   } else if (t.stage === 'scan') {
-    html = `<h3>Scan the items</h3><div class="sub">Click each item on the belt (or press Space)</div>
+    html = `<h3>Scan the items</h3><div class="sub">Tap each item on the belt (or press Space): it beeps and drops into the bag</div>
       <div class="till-total">${money(t.total)}</div><div class="sub">${scanned}/${t.belt.length} scanned</div>
       ${s.up.scanner ? '<button class="pill-btn yellow" data-a="scanall">🔫 Scan all</button>' : ''}${q}`;
-  } else if (t.stage === 'bag') {
-    const inBag = t.belt.filter(b => b.bg).sort((a, b) => a.bg - b.bg);
-    html = `<h3>Pack the bag 🛍️</h3><div class="sub">Heavy things first · fragile things last</div>
-      <div class="bag-items">${t.belt.map((b, k) => b.bg ? '' : `<button class="w${P(b.p).wt}" data-a="bag" data-k="${k}"><span class="i">${pimg(b.p)}</span><small>${D.WT_NAME[P(b.p).wt]}</small></button>`).join('')}</div>
-      <div class="bag-stack">${inBag.map(b => pimg(b.p, 'pi sm')).join('') || '<span class="sub" style="font-size:13px">empty bag</span>'}</div>${q}`;
   } else if (t.stage === 'pay' && t.method === 'card') {
     html = `<h3>Paying by card 💳</h3><div class="till-total">${money(t.total)}</div><button class="pill-btn blue" data-a="card">Tap the card reader</button>${q}`;
   } else if (t.stage === 'pay') {
@@ -1151,7 +1144,8 @@ function renderTill() {
       <div class="change-line"><span>Total</span><span>${money(t.total)}</span></div>
       <div class="change-line"><span>Paid</span><span>${money(t.given)}</span></div>
       ${t.gave ? `<div class="change-line"><span>Already given</span><span>${money(t.gave)}</span></div>` : ''}
-      ${s.up.pos ? `<div class="change-line due"><span>🧮 Change due</span><span>${money(due)}</span></div>` : ''}
+      <div class="change-line due"><span>Change due</span><span>${money(due)}</span></div>
+      <div class="change-line"><span>${draft > due + 0.001 ? 'Too much by' : 'Still to count'}</span><span>${money(Math.abs(round2(due - draft)))}</span></div>
       <div class="till-total">${money(draft)}</div>
       <div class="drawer">${D.DENOMS.map(v => `<button class="${v >= 50 ? 'note' : 'coinb'}" data-a="d" data-v="${v}">${v >= 1 ? '₱' + v.toLocaleString('en-US') : Math.round(v * 100) + ' sentimo'}</button>`).join('')}</div>
       <div class="change-actions"><button class="small-btn" data-a="undo">↶ Undo</button><button class="small-btn" data-a="clear">Clear</button>
@@ -1405,7 +1399,7 @@ function renderReceipt(s) {
     '<div class="r-cut"></div>' +
     line('Customers', `${st.sold} items`, `${st.served}${st.newRecord ? ' <em>· New record!</em>' : ''}`) +
     line('Shop rating', '', `★ ${s.rep.toFixed(1)}`) +
-    line('Happy combo', `${st.perfectBags} perfect bags · ${st.exact} exact change`, `🔥 ×${st.bestCombo}`) +
+    line('Happy combo', `${st.scanned} items scanned · ${st.exact} exact change`, `🔥 ×${st.bestCombo}`) +
     '<div class="r-cut"></div>' +
     line('Takings', '', money(st.revenue)) +
     (st.tips ? line('Tips', '', plus(st.tips), 'pos') : '') +
@@ -1467,10 +1461,6 @@ function coachStep(s) {
     if (t.stage === 'scan') {
       const k = t.belt.findIndex(b => !b.sc), sp = world.tills[viewArg].items[k];
       return { text: 'Tap each item on the belt to scan it. <i>Beep!</i>', world: sp ? [sp.position.x, sp.position.y, sp.position.z] : null };
-    }
-    if (t.stage === 'bag') {
-      const left = t.belt.map((b, k) => [b, k]).filter(([b]) => !b.bg).sort((a, b) => P(b[0].p).wt - P(a[0].p).wt);
-      return { text: 'Pack the bag: <b>heavy</b> things first, <b>fragile</b> things on top so nothing gets squished.', el: left.length ? `#till-panel [data-a=bag][data-k="${left[0][1]}"]` : null };
     }
     if (t.stage === 'pay' && t.method === 'card') return { text: 'They’re paying by card. Tap the card reader.', el: '#till-panel [data-a=card]' };
     if (t.stage === 'pay') return { text: 'They’re paying with cash. Take it first.', el: '#till-panel [data-a=cash]' };

@@ -14,10 +14,17 @@
 
 - **React UI shell:** React 19 with Tailwind CSS 4 and shadcn components, mounted over the game canvas. `client/src/game/bridge.ts` publishes a snapshot of the game each frame; components select only what they show, so they re-render only when it changes, and act through `actions` (send a command, open a panel). The **top bar** (level, rating, day and clock, open / end day, customers and stars, money, stockroom, room code) is the first React component, in the pastel look with drawn icons instead of emoji. The rest of the UI moves over screen by screen.
 
+- **Checkout, more like a real till:** tapping an item on the belt scans it and drops it into the bag by itself; there is no separate bagging step. The till always shows the **change due** and how much is still to count while you pick notes and coins from the drawer. Smart POS now counts the change for you in one tap.
+  - **Save v7.** "Perfect bags" become **items scanned** (`stats.scanned`, `life.scanned`). Old saves carry over their items-sold count. A daily "Pack N perfect bags" goal becomes "Scan 4N items".
+  - The story goal "Pack a perfect bag" is now "Scan 10 items at the till" (same place in the chain). The achievement "Bagging pro" is now "Beep beep" (scan 500 items). The daily goal pool has "Scan N items" instead of perfect bags.
+  - The **Bagger** staff role is now the **Till helper**: it scans the belt for you while you take payments. The save key stays `bagger`.
+  - The small tip bonus for a perfect bag is gone, along with squished items.
+
 ### Fixed
 - **Lola's guide:** while she highlights something, taps outside the spotlight and keyboard shortcuts are blocked, so players can't wander off mid-step. Skip guide always works.
 
 ### Notes and decisions
+- Checkout follows the user's direction. The reference game's fan wiki only says "tap to scan, then card or cash and count the change", so the details (auto-bagging, an always-visible change guide, the till helper) are our own design.
 - The user picked Vite + React + shadcn with TypeScript everywhere over Next.js. A canvas game with its own WebSocket server doesn't need server rendering or routing, and the Docker image stays small.
 - The first style test (outlined 2D sprites) was rejected; the soft 3D chibi direction replaced it. The art follows the cozy genre feel; the reference game's names, characters, art, UI and text aren't copied.
 

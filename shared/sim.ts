@@ -37,13 +37,13 @@ const isEdit = (s: S): boolean => s.phase === 'closed' || s.phase === 'after';
 // ---------------------------------------------------------------- creation
 
 const newStats = (): Stats => ({ sold: 0, revenue: 0, spent: 0, served: 0, happy: 0, sad: 0, exact: 0, stocked: 0, lost: 0, tips: 0,
-  perfectBags: 0, bestCombo: 0, cleaned: 0, expenses: 0, rewards: 0, bonus: 0, mailPay: 0, prepBonus: 0, gifts: 0, stars: 0, byProd: {} });
+  scanned: 0, bestCombo: 0, cleaned: 0, expenses: 0, rewards: 0, bonus: 0, mailPay: 0, prepBonus: 0, gifts: 0, stars: 0, byProd: {} });
 const newLife = (): Life => ({ served: 0, sold: 0, revenue: 0, days: 0, orders: 0, unloaded: 0, stocked: 0, exact: 0, opened: 0,
-  mail: 0, pets: 0, fed: 0, lights: 0, cleaned: 0, perfectBags: 0, bestCombo: 0, bestStreak: 0, bestStars: 0, threeStars: 0, goals: 0 });
+  mail: 0, pets: 0, fed: 0, lights: 0, cleaned: 0, scanned: 0, bestCombo: 0, bestStreak: 0, bestStars: 0, threeStars: 0, goals: 0 });
 const emptyRows = (type: FixtureType) => Array.from({ length: FIXTURES[type].rows }, () => ({ p: null, n: 0 }));
 const newTill = (open: boolean): Till => ({ open, staff: false, op: null, line: [], cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0 });
 
-export const SAVE_V = 6;
+export const SAVE_V = 7;
 
 // A new game. Pass { seed } for a reproducible game (tests, replays); otherwise a random seed is picked.
 export function createGame(opts: { seed?: number } = {}): S {
@@ -75,6 +75,17 @@ export function createGame(opts: { seed?: number } = {}): S {
 // Save migrations: MIGRATIONS[v] upgrades a save from version v to v + 1. Never edit an old step.
 const MIGRATIONS: Record<number, (d: SaveData) => void> = {
   5: (d) => { d.rng = newSeed(); },   // v6: seeded random numbers
+  // v7: no more manual bagging. "Perfect bags" become "items scanned"; a daily bag goal becomes a scan goal.
+  6: (d) => {
+    for (const k of ['stats', 'life'] as const) {
+      const o = d[k] as unknown as Record<string, number> | undefined;
+      if (o) { o.scanned = o.sold || 0; delete o.perfectBags; }
+    }
+    for (const g of d.daily || []) {
+      const old = g as unknown as { kind: string; n: number; text: string };
+      if (old.kind === 'bags') { old.kind = 'scan'; old.n = old.n * 4; old.text = `Scan ${old.n} items`; }
+    }
+  },
 };
 // Returns an upgraded copy of a saved game. Throws if the save is from a newer version.
 export function migrate(saved: SaveData): SaveData & { v: number } {
@@ -476,13 +487,6 @@ export function command(s: S, pid: string, raw: unknown): void {
       for (const it of t.belt) if (!it.sc && t.stage === 'scan') scan(s, t, it);
       break;
     }
-    case 'bag': {
-      const t = T(cmd.i);
-      if (!t || t.stage !== 'bag') return;
-      const it = t.belt[Number(cmd.k)];
-      if (it && it.sc && !it.bg) bagItem(s, t, it);
-      break;
-    }
     case 'card': { const t = T(cmd.i); if (t && t.stage === 'pay' && t.method === 'card') finish(s, Number(cmd.i), pid); break; }
     case 'cash': {
       const t = T(cmd.i);
@@ -861,35 +865,15 @@ function resetTill(t: Till): void {
   Object.assign(t, { cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0 });
 }
 
+// Scanning rings the item up and drops it straight into the customer's bag.
 function scan(s: S, t: Till, it: BeltItem): void {
   it.sc = 1;
+  it.bg = t.belt.filter(b => b.bg).length + 1;
   t.total = round2(t.total + it.price);
   t.t = 0;
-  emit(s, { type: 'beep' });
-  if (t.belt.every(b => b.sc)) { t.stage = 'bag'; t.bad = 0; }
-}
-
-// Heavy goods go in first; putting something heavier on top of a lighter item is a mistake,
-// and on top of something fragile it squishes it.
-function bagItem(s: S, t: Till, it: BeltItem): void {
-  const last = t.belt.filter(b => b.bg).sort((a, b) => a.bg - b.bg).pop();
-  it.bg = (last ? last.bg : 0) + 1;
-  const c = s.customers.find(c => c.id === t.cust);
-  if (last && PRODUCT_BY_ID[it.p].wt > PRODUCT_BY_ID[last.p].wt) {
-    t.bad++;
-    if (PRODUCT_BY_ID[last.p].wt === 1) {
-      if (c) { c.mood -= 8; cEmote(c, '😱'); }
-      emit(s, { type: 'squish', text: `Oops! The ${PRODUCT_BY_ID[last.p].icon} got squished` });
-    } else if (c) c.mood -= 3;
-  } else emit(s, { type: 'bagged' });
-  if (t.belt.every(b => b.bg)) {
-    if (!t.bad && t.belt.length >= 2) {
-      s.stats.perfectBags++; s.life.perfectBags++;
-      if (c) { c.mood += 6; cEmote(c, '🥰'); }
-      emit(s, { type: 'perfectBag', text: '🛍️ Perfect bag!' });
-    }
-    toPay(s, t);
-  }
+  s.stats.scanned++; s.life.scanned++;
+  emit(s, { type: 'beep', till: s.tills.indexOf(t), p: it.p });
+  if (t.belt.every(b => b.sc)) toPay(s, t);
 }
 
 function toPay(s: S, t: Till): void {
@@ -922,7 +906,7 @@ function finish(s: S, i: number, pid: string | null): void {
   s.stats.bestCombo = Math.max(s.stats.bestCombo, s.combo);
   s.life.bestCombo = Math.max(s.life.bestCombo, s.combo);
   let tip = 0;
-  if (happy) tip = Math.round((0.25 * PESO + total * 0.06) * (1 + Math.min(s.combo, 10) * 0.1) + (exact ? 0.25 * PESO : 0) + (!t.bad && items >= 2 ? 0.25 * PESO : 0));
+  if (happy) tip = Math.round((0.25 * PESO + total * 0.06) * (1 + Math.min(s.combo, 10) * 0.1) + (exact ? 0.25 * PESO : 0));
   s.money = round2(s.money + received + tip);
   s.stats.tips = round2(s.stats.tips + tip);
   s.stats.revenue = round2(s.stats.revenue + total);
@@ -970,18 +954,14 @@ function updateTill(s: S, i: number, dt: number): void {
   if (!s.customers.some(c => c.id === t.cust)) return resetTill(t);
   t.t += dt;
   if (t.stage === 'belt' && t.t > 0.8) { t.stage = 'scan'; t.t = 0; }
-  const heaviest = () => t.belt.filter(b => !b.bg).sort((a, b) => PRODUCT_BY_ID[b.p].wt - PRODUCT_BY_ID[a.p].wt)[0];
-  // A hired bagger packs for you while you work the till.
-  const bagger = s.staff.bagger;
-  if (t.op && bagger && t.stage === 'bag' && t.t > 0.4 / workerSpeed(bagger.lvl)) { const it = heaviest(); if (it) { bagItem(s, t, it); t.t = 0; } }
+  // A till helper (staff role 'bagger') scans the belt for you while you handle the payment.
+  const helper = s.staff.bagger;
+  if (t.op && helper && t.stage === 'scan' && t.t > 0.5 / workerSpeed(helper.lvl)) { const it = t.belt.find(b => !b.sc); if (it) scan(s, t, it); }
   if (t.op || !t.staff) return;
-  // The hired cashier works on their own and always bags neatly.
+  // The hired cashier runs the whole checkout on their own.
   const sp = workerSpeed(s.cashierLvl);
   if (t.stage === 'scan' && t.t > 0.6 / sp) { const it = t.belt.find(b => !b.sc); if (it) scan(s, t, it); }
-  else if (t.stage === 'bag' && t.t > 0.5 / sp) {
-    const it = heaviest();
-    if (it) { bagItem(s, t, it); t.t = 0; }
-  } else if ((t.stage === 'pay' || t.stage === 'change') && t.t > 1.2 / sp) {
+  else if ((t.stage === 'pay' || t.stage === 'change') && t.t > 1.2 / sp) {
     if (t.method === 'cash') t.gave = round2(t.given - t.total);
     finish(s, i, null);
   }
