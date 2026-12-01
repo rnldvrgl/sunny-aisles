@@ -2,9 +2,9 @@
 // in arrival order, between ticks: these tests send two players' commands in the same gap.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newShop, cmd, readyShop, runUntil, restock } from './helpers.js';
-import { removePlayer, stockCount, onShelf, round2 } from '../shared/sim.js';
-import { FIXTURES } from '../shared/data.js';
+import { newShop, cmd, readyShop, runUntil, restock } from './helpers.ts';
+import { removePlayer, stockCount, onShelf, round2 } from '../shared/sim.ts';
+import { FIXTURES } from '../shared/data.ts';
 
 test('two players cannot work the same till; leaving frees it', () => {
   const s = newShop(1, ['a', 'b']);
@@ -55,11 +55,11 @@ test('two players finishing the same sale only get paid once', () => {
   const money0 = s.money, served0 = s.stats.served, gifts0 = s.stats.gifts;
   const method = t.method, total = t.total, due = round2(t.given - t.total);
   for (const pid of ['a', 'b']) {
-    cmd(s, pid, { c: method, i: 0 });
+    cmd(s, pid, { c: method ?? 'card', i: 0 });
     if (method === 'cash') cmd(s, pid, { c: 'change', i: 0, v: due });
   }
   assert.equal(s.stats.served, served0 + 1, 'one sale');
   const paid = s.events.filter(e => e.type === 'cash');
   assert.equal(paid.length, 1);
-  assert.equal(round2(s.money - money0), round2(total + paid[0].tip + s.stats.gifts - gifts0), 'paid exactly once');
+  assert.equal(round2(s.money - money0), round2(total + Number(paid[0].tip) + s.stats.gifts - gifts0), 'paid exactly once');
 });

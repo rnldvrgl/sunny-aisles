@@ -1,4 +1,4 @@
-// Vite builds the browser game from client/ into dist/, which server.js serves.
+// Vite builds the browser game from client/ into dist/, which server.ts serves.
 // `npm run dev` runs this dev server (hot reload) next to the co-op server, and proxies /ws to it.
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';

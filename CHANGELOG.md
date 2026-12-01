@@ -8,7 +8,9 @@
 
 ### Changed
 - **The client is built with Vite.** `public/` is now `client/`, and three.js is bundled from npm instead of the jsDelivr CDN. Use `npm start` to build and serve, or `npm run dev` for hot reload with co-op proxied. The Docker image builds the client in its first stage.
-- **Node 22.18+ is required.** It runs TypeScript directly, which the upcoming TypeScript move relies on. CI tests on Node 22 and 24.
+- **Node 22.18+ is required.** It runs TypeScript directly, so the server and tests need no build step. CI tests on Node 22 and 24.
+- **TypeScript:** `shared/` (rules, data, missions, rng), the server, the tests and the configs are now `.ts`, type-checked with `npm run typecheck` (strict mode; CI runs it too). The game state, saves and commands have one set of types in `shared/types.ts`. Data tables give their keys as types (`CatId`, `FixtureType`, …), and ids that arrive from players are checked with `isKey()` before use. The client UI is converted as it moves to React.
+- A stocker carrying goods now records `{ p, n: 1 }` like every other carried box (it was `{ p }`), so all carried boxes share one type. Saves are unaffected.
 
 ### Fixed
 - **Lola's guide:** while she highlights something, taps outside the spotlight and keyboard shortcuts are blocked, so players can't wander off mid-step. Skip guide always works.

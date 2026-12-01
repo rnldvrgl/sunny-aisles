@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { newShop, cmd, readyShop, run, runUntil, cashier, saveOf, DAY_LEN } from './helpers.js';
-import { restoreGame, migrate, addPlayer, serialize, SAVE_V } from '../shared/sim.js';
+import { newShop, cmd, readyShop, run, runUntil, cashier, saveOf, DAY_LEN } from './helpers.ts';
+import { restoreGame, migrate, addPlayer, serialize, SAVE_V } from '../shared/sim.ts';
 
 const V5 = JSON.parse(fs.readFileSync(new URL('./fixtures/save-v5.json', import.meta.url), 'utf8'));
 
 // Play a day, end it and start the next morning: a typical moment for the autosave.
-function dayTwo(seed) {
+function dayTwo(seed: number) {
   const s = newShop(seed);
   readyShop(s);
   cmd(s, 'me', { c: 'open' });

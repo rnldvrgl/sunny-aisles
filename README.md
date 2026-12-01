@@ -15,7 +15,7 @@ Open http://localhost:3000. The game is bundled with Vite (three.js included), s
 - **Solo:** "New shop". Progress saves automatically in your browser. `http://localhost:3000/?solo` skips the title screen.
 - **Co-op:** one player clicks "Create co-op room" and shares the 4-letter code. Friends enter it and click "Join".
   - Same Wi-Fi: friends open `http://<your-PC-IP>:3000`.
-  - Over the internet: deploy to any Node host that supports WebSockets (run `npm run build`, then `node server.js`). It listens on `PORT`.
+  - Over the internet: deploy to any Node host that supports WebSockets (run `npm run build`, then `node server.ts`). It listens on `PORT`.
 - **Debug:** add `?debug` to the URL for an fps / draw-call overlay.
 
 ### Self-hosting with Docker
@@ -46,7 +46,8 @@ SA_PORT=8080 docker compose up -d       # or pick the host port
 ## Tests
 
 ```bash
-npm test                                   # headless sim tests (node --test, no install needed)
+npm test                                   # headless sim tests (node --test runs the TypeScript directly; no install needed)
+npm run typecheck                          # tsc over shared/, server, tests and configs
 npm install && npx playwright install chromium
 npm run test:e2e                           # browser smoke tests: solo + two-player co-op
 ```
@@ -109,7 +110,7 @@ A new game starts with the **character creator**: pick your shopkeeper (skin, ha
   - 💌 mail requests from neighbours: set items aside, get paid at day end.
   - 22 achievements.
 - **The shop cat:** you can pet it.
-- **Look and money:** chibi anime characters with cel shading, and Philippine pesos throughout. Customers pay with ₱20–₱1,000 notes, and you count change from ₱1,000 notes down to 25-sentimo coins. The balance numbers in `shared/data.js` are in units scaled by `PESO` (×50).
+- **Look and money:** chibi anime characters with cel shading, and Philippine pesos throughout. Customers pay with ₱20–₱1,000 notes, and you count change from ₱1,000 notes down to 25-sentimo coins. The balance numbers in `shared/data.ts` are in units scaled by `PESO` (×50).
 
 ## Controls
 
@@ -123,11 +124,12 @@ A new game starts with the **character creator**: pick your shopkeeper (skin, ha
 ## Code layout
 
 ```
-server.js            serves the built client (dist/) + tiny WebSocket + co-op rooms (runs the sim at 20 Hz)
-vite.config.js       builds client/ into dist/; dev server with hot reload and a /ws proxy
-shared/data.js       layout, products, fixtures, decor, upgrades & costs: tweak balance here
-shared/missions.js   next-goal chain, daily goals, achievements
-shared/sim.js        all game rules (customers, tills, stockroom, placement, days, missions)
+server.ts            serves the built client (dist/) + tiny WebSocket + co-op rooms (runs the sim at 20 Hz)
+vite.config.ts       builds client/ into dist/; dev server with hot reload and a /ws proxy
+shared/data.ts       layout, products, fixtures, decor, upgrades & costs: tweak balance here
+shared/missions.ts   next-goal chain, daily goals, achievements
+shared/sim.ts        all game rules (customers, tills, stockroom, placement, days, missions)
+shared/types.ts      the game state, saves and commands, typed
 client/main.js       hosts (solo/online), views (world, shelf, till, edit), HUD & screens
 client/render3d.js   three.js scene: shop, storefront, fixtures, till close-up; characters shown as sprites
 client/sprites.js    hand-drawn 2D anime sprites (characters, cat, plants, trees) drawn on canvas

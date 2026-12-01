@@ -1,12 +1,18 @@
 // Static game data shared by the browser client and the Node server.
+// Lookup tables are declared with `satisfies` so their keys become types (CatId, FixtureType, …),
+// then exported with a uniform value type so code can read optional fields on any entry.
+
+export type XY = [number, number];
+// True when `k` is one of `o`'s own keys. Use it to check ids that arrive from the network.
+export const isKey = <T extends object>(o: T, k: unknown): k is keyof T => typeof k === 'string' && Object.hasOwn(o, k);
 
 export const DAY_LEN = 300;        // seconds the shop is open per in-game day (8am – 8pm)
 export const MAX_PLAYERS = 4;
 
 // ---- Money: Philippine peso. Balance numbers below are written in "units" and scaled by PESO.
 export const PESO = 50;
-const k = (v) => Math.round(v * PESO * 100) / 100;
-export function peso(v, decimals = true) {
+const k = (v: number): number => Math.round(v * PESO * 100) / 100;
+export function peso(v: number, decimals = true): string {
   const n = Math.round(Math.abs(Number(v) || 0) * 100) / 100;
   const s = n.toLocaleString('en-US', { minimumFractionDigits: decimals ? 2 : 0, maximumFractionDigits: 2 });
   return (v < 0 ? '−₱' : '₱') + s;
@@ -21,7 +27,7 @@ export const H = 13;
 // Player camera: drag to pan, pinch / wheel to zoom (shop and edit views).
 // zoomIn / zoomOut multiply the camera distance; panLimit is how far (tiles) you can drag from the follow point.
 export const CAMERA = { zoomIn: 0.6, zoomOut: 1.5, panLimit: 7, wheelStep: 1.12 };
-export const DOOR = [[8, 0], [9, 0]];          // customers come in and leave here
+export const DOOR: XY[] = [[8, 0], [9, 0]];          // customers come in and leave here
 export const PALLET = { x: 11, y: 1 };          // deliveries are dropped here
 export const STOCKROOM_DOOR = { x: 16, y: 6 };  // tile in front of the stockroom door (right wall)
 export const CAT_BED = { x: 16, y: 11 };
@@ -31,25 +37,27 @@ export const CAT_NAME = 'Mochi';
 export const CAT_FOOD_COST = k(1);
 
 // Tills: a two-tile counter, the cashier stands behind it (wall side), customers queue in front.
-export const TILLS = [
+export interface TillDef { y: number; cost: number; lvl: number; queue: XY[] }
+export const TILLS: TillDef[] = [
   { y: 3, cost: 0, lvl: 1, queue: [[3, 3], [3, 4], [3, 5], [3, 6], [3, 7]] },
   { y: 8, cost: k(400), lvl: 5, queue: [[3, 8], [3, 9], [3, 10], [4, 10], [5, 10]] },
 ];
-export const tillCounter = (t) => [[2, t.y], [2, t.y + 1]];
-export const tillCashier = (t) => ({ x: 1.5, y: t.y + 1 });
+export const tillCounter = (t: TillDef): XY[] => [[2, t.y], [2, t.y + 1]];
+export const tillCashier = (t: TillDef): { x: number; y: number } => ({ x: 1.5, y: t.y + 1 });
 
 // The shop starts small. Expansions open up more floor to build on (x ranges, inclusive).
 export const BUILD_START = 10;   // x < 10 is yours from day one
-export const EXPANSIONS = [
+export interface Expansion { name: string; icon: string; x0: number; x1: number; cost: number; lvl: number }
+export const EXPANSIONS: Expansion[] = [
   { name: 'East corner', icon: '🏗️', x0: 10, x1: 13, cost: k(350), lvl: 3 },
   { name: 'Back wall',   icon: '🏗️', x0: 14, x1: 16, cost: k(900), lvl: 6 },
 ];
-export const buildMaxX = (zone) => zone >= EXPANSIONS.length ? W - 2 : EXPANSIONS[zone].x0 - 1;
+export const buildMaxX = (zone: number): number => zone >= EXPANSIONS.length ? W - 2 : EXPANSIONS[zone].x0 - 1;
 
 // Tiles where nothing can be built.
-export const RESERVED = new Set();
+export const RESERVED = new Set<string>();
 {
-  const r = (x, y) => RESERVED.add(x + ',' + y);
+  const r = (x: number, y: number) => RESERVED.add(x + ',' + y);
   for (const [x, y] of DOOR) { r(x, y); r(x, y + 1); r(x, y + 2); }
   r(PALLET.x, PALLET.y); r(PALLET.x, PALLET.y + 1);
   r(STOCKROOM_DOOR.x, STOCKROOM_DOOR.y);
@@ -65,7 +73,8 @@ export const RESERVED = new Set();
 
 // ---- Products -----------------------------------------------------------------
 // Only the pantry is open at the start; everything else is a license you earn.
-export const CATS = {
+export interface Category { name: string; icon: string; license: { lvl: number; cost: number } | null }
+const CAT_DEFS = {
   pantry:  { name: 'Pantry',  icon: '🥫', license: null },
   snacks:  { name: 'Snacks',  icon: '🥨', license: { lvl: 2, cost: 60 } },
   sweets:  { name: 'Sweets',  icon: '🍭', license: { lvl: 3, cost: 90 } },
@@ -74,13 +83,17 @@ export const CATS = {
   produce: { name: 'Produce', icon: '🍎', license: { lvl: 6, cost: 280 } },
   bakery:  { name: 'Bakery',  icon: '🍞', license: { lvl: 8, cost: 350 } },
   frozen:  { name: 'Frozen',  icon: '🍨', license: { lvl: 10, cost: 480 } },
-};
+} satisfies Record<string, Category>;
+export type CatId = keyof typeof CAT_DEFS;
+export const CATS: Record<CatId, Category> = CAT_DEFS;
 for (const c of Object.values(CATS)) if (c.license) c.license.cost = k(c.license.cost);
 
 // c = cost per item, price = usual shelf price, pcs = items per box,
 // wt = how it bags: 3 heavy (bottom), 2 normal, 1 fragile (top).
 // Shelf prices are rounded to whole pesos (or 50 sentimo) like a real sari-sari price tag.
-const P = (id, name, icon, cat, c, price, pcs, lvl, wt = 2) => {
+export type Weight = 1 | 2 | 3;
+export interface Product { id: string; name: string; icon: string; cat: CatId; c: number; price: number; pcs: number; lvl: number; wt: Weight; box: number }
+const P = (id: string, name: string, icon: string, cat: CatId, c: number, price: number, pcs: number, lvl: number, wt: Weight = 2): Product => {
   const cost = Math.round(k(c) * 4) / 4, shelf = Math.round(k(price) * 2) / 2;
   return { id, name, icon, cat, c: cost, price: shelf, pcs, lvl, wt, box: Math.round(cost * pcs * 100) / 100 };
 };
@@ -121,12 +134,14 @@ export const PRODUCTS = [
   P('pizza', 'Frozen pizza', '🍕', 'frozen', 3.0, 6.5, 6, 1, 3),
   P('dumpling', 'Dumplings', '🥟', 'frozen', 2.2, 4.8, 12, 11, 2),
 ];
-export const PRODUCT_BY_ID = Object.fromEntries(PRODUCTS.map(p => [p.id, p]));
-export const WT_NAME = { 3: 'heavy', 2: 'normal', 1: 'fragile' };
+export const PRODUCT_BY_ID: Record<string, Product> = Object.fromEntries(PRODUCTS.map(p => [p.id, p]));
+export const WT_NAME: Record<Weight, string> = { 3: 'heavy', 2: 'normal', 1: 'fragile' };
 
 // ---- Fixtures & decor (placed in Edit mode) -----------------------------------------
 // w = width in tiles; every fixture is 1 tile deep and faces the camera (+y).
-export const FIXTURES = {
+export interface FixtureDef { name: string; w: number; rows: number; cap: number; cats: CatId[]; cost: number; lvl: number; license?: CatId }
+export interface DecorDef { name: string; icon: string; w: number; cozy: number; cost: number; lvl: number; walk?: boolean; license?: CatId }
+const FIXTURE_DEFS = {
   wood:    { name: 'Wooden shelf',  w: 2, rows: 3, cap: 12, cats: ['pantry', 'snacks'], cost: 120, lvl: 1 },
   candy:   { name: 'Candy stand',   w: 2, rows: 2, cap: 16, cats: ['sweets'], cost: 160, lvl: 3, license: 'sweets' },
   wide:    { name: 'Wide shelf',    w: 3, rows: 3, cap: 14, cats: ['pantry', 'snacks', 'sweets'], cost: 260, lvl: 4 },
@@ -135,8 +150,10 @@ export const FIXTURES = {
   produce: { name: 'Produce stand', w: 2, rows: 2, cap: 16, cats: ['produce'], cost: 480, lvl: 6, license: 'produce' },
   bread:   { name: 'Bread rack',    w: 2, rows: 3, cap: 10, cats: ['bakery'], cost: 360, lvl: 8, license: 'bakery' },
   freezer: { name: 'Chest freezer', w: 2, rows: 2, cap: 14, cats: ['frozen'], cost: 500, lvl: 10, license: 'frozen' },
-};
-export const DECOR = {
+} satisfies Record<string, FixtureDef>;
+export type FixtureType = keyof typeof FIXTURE_DEFS;
+export const FIXTURES: Record<FixtureType, FixtureDef> = FIXTURE_DEFS;
+const DECOR_DEFS = {
   plant:   { name: 'Potted plant', icon: '🪴', w: 1, cozy: 2, cost: 40,  lvl: 1 },
   flowers: { name: 'Flower pot',   icon: '🌷', w: 1, cozy: 2, cost: 50,  lvl: 2 },
   rug:     { name: 'Round rug',    icon: '🟠', w: 2, cozy: 3, cost: 60,  lvl: 2, walk: true },
@@ -145,26 +162,32 @@ export const DECOR = {
   gumball: { name: 'Gumball machine', icon: '🫙', w: 1, cozy: 5, cost: 130, lvl: 5 },
   jukebox: { name: 'Jukebox',      icon: '🎵', w: 1, cozy: 7, cost: 220, lvl: 7 },
   tank:    { name: 'Fish tank',    icon: '🐠', w: 2, cozy: 10, cost: 320, lvl: 9 },
-};
+} satisfies Record<string, DecorDef>;
+export type DecorType = keyof typeof DECOR_DEFS;
+export const DECOR: Record<DecorType, DecorDef> = DECOR_DEFS;
 for (const f of Object.values(FIXTURES)) f.cost = k(f.cost);
 for (const d of Object.values(DECOR)) d.cost = k(d.cost);
 export const SELL_BACK = 0.5;
 
 // ---- Upgrades, staff, money ---------------------------------------------------------
 // levels[i] = value at tier i, costs[i] = price of tier i -> i+1, need[i] = player level for that step.
-export const UPGRADES = {
+export interface Upgrade { name: string; icon: string; desc: string; levels: number[]; costs: number[]; need: number[]; fmt: (v: number) => string }
+const UPGRADE_DEFS = {
   express: { name: 'Express delivery', icon: '🚚', desc: 'Boxes reach the door sooner', levels: [20, 12, 6, 2], costs: [100, 260, 600], need: [2, 5, 9], fmt: v => `${v}s` },
   storage: { name: 'Bigger stockroom', icon: '📦', desc: 'Room for more boxes', levels: [20, 35, 60, 100], costs: [120, 300, 700], need: [2, 4, 8], fmt: v => `${v} boxes` },
   hands:   { name: 'Quick hands', icon: '🧤', desc: 'Stock shelves faster', levels: [1, 1.6, 2.4], costs: [150, 400], need: [3, 7], fmt: v => `×${v}` },
   scanner: { name: 'Scanner gun', icon: '🔫', desc: 'Scan the whole belt in one go', levels: [0, 1], costs: [250], need: [5], fmt: v => v ? 'yes' : 'no' },
   pos:     { name: 'Smart POS', icon: '🧮', desc: 'Shows the change due and counts it for you', levels: [0, 1], costs: [350], need: [6], fmt: v => v ? 'yes' : 'no' },
-};
+} satisfies Record<string, Upgrade>;
+export type UpgradeId = keyof typeof UPGRADE_DEFS;
+export const UPGRADES: Record<UpgradeId, Upgrade> = UPGRADE_DEFS;
 for (const u of Object.values(UPGRADES)) u.costs = u.costs.map(k);
-export const upVal = (s, key) => UPGRADES[key].levels[s.up[key]];
+export const upVal = (s: { up: Record<UpgradeId, number> }, key: UpgradeId): number => UPGRADES[key].levels[s.up[key]];
 
 // Jobs you can hire for. Every worker walks around the shop and does their job on their own.
 // train[i] = price to go from level i+1 to i+2; trained workers work faster (STAFF_SPEED).
-export const STAFF = {
+export interface StaffDef { name: string; icon: string; color: string; desc: string; cost: number; wage: number; lvl: number; train: number[]; home?: XY }
+const STAFF_DEFS = {
   janitor: { name: 'Janitor', icon: '🧹', color: '#7ec4cf', desc: 'Mops up spills and litter all day', cost: 220, wage: 8, lvl: 3, train: [200, 450], home: [7, 9] },
   porter:  { name: 'Porter', icon: '📦', color: '#f4a261', desc: 'Carries deliveries from the door into the stockroom', cost: 260, wage: 10, lvl: 4, train: [220, 500], home: [12, 3] },
   bagger:  { name: 'Bagger', icon: '🛍️', color: '#ff8fab', desc: 'Packs bags perfectly while you work the till', cost: 280, wage: 10, lvl: 4, train: [240, 520], home: [1, 3] },
@@ -172,7 +195,11 @@ export const STAFF = {
   stocker: { name: 'Stocker', icon: '🧺', color: '#95d5b2', desc: 'Refills shelves from the stockroom', cost: 450, wage: 15, lvl: 6, train: [350, 700], home: [6, 6] },
   buyer:   { name: 'Buyer', icon: '📋', color: '#b39cd0', desc: 'Re-orders stock before it runs out (always keeps ₱3,000 in the till)', cost: 500, wage: 18, lvl: 7, train: [400, 800], home: [15, 8] },
   cashier: { name: 'Cashier', icon: '🧑‍💼', color: '#5fb3e6', desc: 'Runs a till on their own (one per till)', cost: 500, wage: 20, lvl: 7, train: [400, 800] },
-};
+} satisfies Record<string, StaffDef>;
+export type StaffRole = keyof typeof STAFF_DEFS;
+// Roles that walk around the shop (the cashier lives at a till instead).
+export type WorkerRole = Exclude<StaffRole, 'cashier'>;
+export const STAFF: Record<StaffRole, StaffDef> = STAFF_DEFS;
 for (const st of Object.values(STAFF)) { st.cost = k(st.cost); st.wage = k(st.wage); st.train = st.train.map(k); }
 export const STAFF_SPEED = [1, 1.5, 2.2];
 export const MAX_STAFF_LVL = 3;
@@ -184,7 +211,8 @@ export const DENOMS = [1000, 500, 200, 100, 50, 20, 10, 5, 1, 0.25];
 export const PAY_NOTES = [20, 50, 100, 200, 500, 1000];
 
 // Regular customers: they come back, have a favourite aisle and become friends.
-export const NEIGHBORS = [
+export interface Neighbor { name: string; fav: CatId; hue: number }
+export const NEIGHBORS: Neighbor[] = [
   { name: 'Grandpa Otto', fav: 'pantry', hue: 30 },  { name: 'Miss Juniper', fav: 'sweets', hue: 300 },
   { name: 'Coach Ray', fav: 'drinks', hue: 200 },    { name: 'Little Pip', fav: 'sweets', hue: 50 },
   { name: 'Mrs. Okafor', fav: 'produce', hue: 120 }, { name: 'Dr. Lin', fav: 'dairy', hue: 180 },
@@ -194,21 +222,24 @@ export const NEIGHBORS = [
 export const HEART_XP = 4;      // happy visits per friendship heart
 export const MAX_HEARTS = 5;
 
-export const MESS = { spill: { icon: '💧', hp: 3 }, litter: { icon: '🧻', hp: 2 }, mud: { icon: '👣', hp: 2 } };
+export interface MessDef { icon: string; hp: number }
+const MESS_DEFS = { spill: { icon: '💧', hp: 3 }, litter: { icon: '🧻', hp: 2 }, mud: { icon: '👣', hp: 2 } } satisfies Record<string, MessDef>;
+export type MessType = keyof typeof MESS_DEFS;
+export const MESS: Record<MessType, MessDef> = MESS_DEFS;
 
 export const PLAYER_COLORS = ['#ff8fab', '#7ec4cf', '#ffd166', '#95d5b2', '#b39cd0', '#f4a261'];
 export const EMOTES = ['❤️', '👍', '😂', '🎉'];
 
 // Total XP needed to reach a level.
-export const xpFor = (level) => 50 * (level - 1) * level;
+export const xpFor = (level: number): number => 50 * (level - 1) * level;
 // Customers served today for 1, 2 and 3 stars.
-export const starGoals = (level) => [3 + level * 2, 6 + level * 3, 10 + level * 4];
-export const starBonus = (level) => k(5 + level * 5);
+export const starGoals = (level: number): number[] => [3 + level * 2, 6 + level * 3, 10 + level * 4];
+export const starBonus = (level: number): number => k(5 + level * 5);
 
 // Everything that unlocks at a given level (for the level-up popup).
-export function unlocksAt(level) {
-  const out = [];
-  for (const [k, c] of Object.entries(CATS)) if (c.license && c.license.lvl === level) out.push(`${c.icon} ${c.name} license`);
+export function unlocksAt(level: number): string[] {
+  const out: string[] = [];
+  for (const c of Object.values(CATS)) if (c.license && c.license.lvl === level) out.push(`${c.icon} ${c.name} license`);
   for (const f of Object.values(FIXTURES)) if (f.lvl === level) out.push(`🗄️ ${f.name}`);
   for (const d of Object.values(DECOR)) if (d.lvl === level) out.push(`${d.icon} ${d.name}`);
   for (const u of Object.values(UPGRADES)) u.need.forEach((n, i) => { if (n === level) out.push(`${u.icon} ${u.name}${i ? ' ' + (i + 1) : ''}`); });

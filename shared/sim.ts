@@ -1,46 +1,60 @@
-// Game simulation. Pure JS, no DOM: runs in the browser (solo) and on the server (co-op).
+// Game simulation. Pure TypeScript, no DOM: runs in the browser (solo) and on the server (co-op).
 // State is plain JSON. Keys starting with "_" are internal and never sent over the network.
 import {
   W, H, DAY_LEN, START_MONEY, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
   STAFF_SPEED, MAX_STAFF_LVL, PESO, PAY_NOTES, peso,
   TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX,
   CATS, PRODUCTS, PRODUCT_BY_ID, FIXTURES, DECOR, SELL_BACK, UPGRADES, upVal, STAFF, RENT, FIXTURE_UPKEEP,
-  NEIGHBORS, HEART_XP, MAX_HEARTS, MESS, EMOTES, xpFor, starGoals, starBonus, unlocksAt,
-} from './data.js';
-import { STORY, ACHIEVEMENTS, makeDaily, dailyProgress, cozy, hearts } from './missions.js';
-import { rnd, rand, randInt, pick, chance, shuffle, newSeed } from './rng.js';
+  NEIGHBORS, MESS, EMOTES, xpFor, starGoals, starBonus, unlocksAt,
+  isKey,
+} from './data.ts';
+import type { FixtureType, DecorType, WorkerRole, MessType, XY, Product } from './data.ts';
+import { STORY, ACHIEVEMENTS, makeDaily, dailyProgress, cozy, hearts } from './missions.ts';
+import { rnd, rand, randInt, pick, chance, shuffle, newSeed } from './rng.ts';
+import type {
+  GameState, SaveData, Command, Fixture, Decor, Player, Look, Customer, Till, BeltItem, Worker, WorkerTask, Walker, GameEvent,
+  Stats, Life, Accessory,
+} from './types.ts';
+export type * from './types.ts';
+
+type S = GameState;
+type Grid = Uint8Array;
+// Reads for untrusted command fields.
+const num = (v: unknown): number => Number(v);
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 const PLAYER_SPEED = 4.2;   // tiles / second
 const PLAYER_R = 0.28;
 const CUSTOMER_SPEED = 2.1;
 const PICK_TIME = 0.8;
 const STOCK_WAIT = 7;
+const MESS_TYPES: MessType[] = ['spill', 'litter', 'mud'];
 
-export const round2 = (v) => Math.round(v * 100) / 100;
-const key = (x, y) => x + ',' + y;
-const isEdit = (s) => s.phase === 'closed' || s.phase === 'after';
+export const round2 = (v: number): number => Math.round(v * 100) / 100;
+const key = (x: number, y: number): string => x + ',' + y;
+const isEdit = (s: S): boolean => s.phase === 'closed' || s.phase === 'after';
 
 // ---------------------------------------------------------------- creation
 
-const newStats = () => ({ sold: 0, revenue: 0, spent: 0, served: 0, happy: 0, sad: 0, exact: 0, stocked: 0, lost: 0, tips: 0,
+const newStats = (): Stats => ({ sold: 0, revenue: 0, spent: 0, served: 0, happy: 0, sad: 0, exact: 0, stocked: 0, lost: 0, tips: 0,
   perfectBags: 0, bestCombo: 0, cleaned: 0, expenses: 0, rewards: 0, bonus: 0, mailPay: 0, prepBonus: 0, gifts: 0, stars: 0, byProd: {} });
-const newLife = () => ({ served: 0, sold: 0, revenue: 0, days: 0, orders: 0, unloaded: 0, stocked: 0, exact: 0, opened: 0,
+const newLife = (): Life => ({ served: 0, sold: 0, revenue: 0, days: 0, orders: 0, unloaded: 0, stocked: 0, exact: 0, opened: 0,
   mail: 0, pets: 0, fed: 0, lights: 0, cleaned: 0, perfectBags: 0, bestCombo: 0, bestStreak: 0, bestStars: 0, threeStars: 0, goals: 0 });
-const emptyRows = (type) => Array.from({ length: FIXTURES[type].rows }, () => ({ p: null, n: 0 }));
-const newTill = (open) => ({ open, staff: false, op: null, line: [], cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0 });
+const emptyRows = (type: FixtureType) => Array.from({ length: FIXTURES[type].rows }, () => ({ p: null, n: 0 }));
+const newTill = (open: boolean): Till => ({ open, staff: false, op: null, line: [], cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0 });
 
 export const SAVE_V = 6;
 
 // A new game. Pass { seed } for a reproducible game (tests, replays); otherwise a random seed is picked.
-export function createGame(opts = {}) {
-  const prices = {}, licenses = {};
+export function createGame(opts: { seed?: number } = {}): S {
+  const prices: Record<string, number> = {};
   for (const p of PRODUCTS) prices[p.id] = p.price;
-  for (const [k, c] of Object.entries(CATS)) licenses[k] = !c.license;
-  const s = {
+  const licenses = Object.fromEntries(Object.entries(CATS).map(([k, c]) => [k, !c.license])) as S['licenses'];
+  const s: S = {
     v: SAVE_V, shopName: 'Sunny Aisles',
     money: START_MONEY, rep: 4.0, day: 1, time: 0, phase: 'closed', level: 1, xp: 0, record: 0,
     prices, licenses, zone: 0, lights: false,
-    up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])),
+    up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])) as S['up'],
     fixtures: [], decor: [], stock: [], pallet: [], deliveries: [], mess: [],
     tills: TILLS.map((t, i) => newTill(i === 0)),
     staff: {}, cashierLvl: 1,
@@ -59,12 +73,12 @@ export function createGame(opts = {}) {
 }
 
 // Save migrations: MIGRATIONS[v] upgrades a save from version v to v + 1. Never edit an old step.
-const MIGRATIONS = {
+const MIGRATIONS: Record<number, (d: SaveData) => void> = {
   5: (d) => { d.rng = newSeed(); },   // v6: seeded random numbers
 };
 // Returns an upgraded copy of a saved game. Throws if the save is from a newer version.
-export function migrate(saved) {
-  const d = JSON.parse(JSON.stringify(saved));
+export function migrate(saved: SaveData): SaveData & { v: number } {
+  const d = JSON.parse(JSON.stringify(saved)) as SaveData & { v: number };
   d.v = d.v || 5;
   if (d.v > SAVE_V) throw new Error(`This save is from a newer version of the game (v${d.v})`);
   while (d.v < SAVE_V) {
@@ -75,11 +89,11 @@ export function migrate(saved) {
 }
 
 // Prepare a saved game for play again (customers are not persisted). Fills in fields added later.
-export function restoreGame(saved) {
-  saved = migrate(saved);
+export function restoreGame(raw: SaveData): S {
+  const saved = migrate(raw);
   const fresh = createGame();
-  const s = Object.assign(fresh, saved);
-  s.up = Object.assign(Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), saved.up);
+  const s: S & { stocker?: unknown } = Object.assign(fresh, saved);
+  s.up = Object.assign(Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])) as S['up'], saved.up);
   s.life = Object.assign(newLife(), saved.life);
   s.stats = Object.assign(newStats(), saved.stats);
   s.prices = Object.assign(createGame().prices, saved.prices);
@@ -87,53 +101,59 @@ export function restoreGame(saved) {
   for (const t of s.tills) Object.assign(t, { op: null, line: [], cust: null, stage: 'idle', belt: [], bad: 0 });
   if (saved.stocker && !s.staff.stocker) s.staff.stocker = newWorker('stocker');
   delete s.stocker;
-  for (const w of Object.values(s.staff)) { const h = STAFF[w.role].home; if (h) { w.x = h[0] + 0.5; w.y = h[1] + 0.5; } w.task = null; w.carry = null; }
+  for (const w of workers(s)) { const h = STAFF[w.role].home; if (h) { w.x = h[0] + 0.5; w.y = h[1] + 0.5; } w.task = null; w.carry = null; }
   if (s.phase === 'open' || s.phase === 'closing') s.phase = 'after';
   return s;
 }
 
-function newWorker(role) {
+const workers = (s: S): Worker[] => Object.values(s.staff).filter((w): w is Worker => !!w);
+
+function newWorker(role: WorkerRole): Worker {
   const h = STAFF[role].home || [6, 6];
   return { role, lvl: 1, x: h[0] + 0.5, y: h[1] + 0.5, fx: 0, fy: 1, task: null, t: 0, carry: null, _path: [] };
 }
-const workerSpeed = (lvl) => STAFF_SPEED[Math.min(lvl, MAX_STAFF_LVL) - 1];
+const workerSpeed = (lvl: number): number => STAFF_SPEED[Math.min(lvl, MAX_STAFF_LVL) - 1];
 
 // Only accept known-safe appearance fields from clients.
-export function cleanLook(L) {
-  if (!L || typeof L !== 'object') return null;
-  const hex = (v) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : undefined;
-  const int = (v, max) => Number.isInteger(v) && v >= 0 && v < max ? v : undefined;
+const ACCESSORIES: Accessory[] = ['none', 'clip', 'bow', 'cap', 'glasses'];
+export function cleanLook(raw: unknown): Look | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const L = raw as Record<string, unknown>;
+  const hex = (v: unknown) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : undefined;
+  const int = (v: unknown, max: number) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < max ? v : undefined;
   return { skin: int(L.skin, 6), hair: int(L.hair, 6), hairColor: hex(L.hairColor), eye: hex(L.eye), apron: hex(L.apron), shirt: hex(L.shirt),
-    acc: ['none', 'clip', 'bow', 'cap', 'glasses'].includes(L.acc) ? L.acc : undefined };
+    acc: ACCESSORIES.find(a => a === L.acc) };
 }
-export function addPlayer(s, id, name, color, look) {
+export function addPlayer(s: S, id: string, name: unknown, color: string, look: unknown): Player {
   const n = Object.keys(s.players).length;
   s.players[id] = { id, name: String(name || 'Shopkeeper').slice(0, 14), color, look: cleanLook(look), x: 6.5 + n, y: 5.5, fx: 0, fy: 1, ax: 0, ay: 1, emote: null, emoteT: 0 };
   return s.players[id];
 }
-export function removePlayer(s, id) {
+export function removePlayer(s: S, id: string): void {
   for (const t of s.tills) if (t.op === id) t.op = null;
   delete s.players[id];
 }
 
-function emit(s, ev) { s.events.push(ev); }
-function toast(s, player, text) { emit(s, { type: 'toast', player, text }); }
+function emit(s: S, ev: GameEvent): void { s.events.push(ev); }
+function toast(s: S, player: string | undefined, text: string): void { emit(s, { type: 'toast', player, text }); }
 
 // ---------------------------------------------------------------- map / grid
 
-export const fixtureTiles = (f, def = f.kind === 'decor' ? DECOR[f.type] : FIXTURES[f.type]) =>
-  Array.from({ length: def.w }, (_, i) => [f.x + i, f.y]);
-export const accessTiles = (f) => Array.from({ length: FIXTURES[f.type].w }, (_, i) => [f.x + i, f.y + 1]);
+// Something placed on the floor, tagged with which table its type comes from.
+type Placed = { kind: 'fixture'; type: FixtureType; x: number; y: number; id?: number } | { kind: 'decor'; type: DecorType; x: number; y: number; id?: number };
+const defOf = (o: Placed) => (o.kind === 'decor' ? DECOR[o.type] : FIXTURES[o.type]);
+export const fixtureTiles = (f: Placed): XY[] => Array.from({ length: defOf(f).w }, (_, i): XY => [f.x + i, f.y]);
+export const accessTiles = (f: { type: FixtureType; x: number; y: number }): XY[] => Array.from({ length: FIXTURES[f.type].w }, (_, i): XY => [f.x + i, f.y + 1]);
 
 // 0 = walkable, 1 = blocked. Cached per layout.
-export function grid(s) {
+export function grid(s: S): Grid {
   const sig = s.fixtures.map(f => f.x + ':' + f.y + ':' + f.type).join() + '|' + s.decor.map(d => d.x + ':' + d.y + ':' + d.type).join();
   if (s._grid && s._gridSig === sig) return s._grid;
   s._grid = buildGrid(s.fixtures, s.decor);
   s._gridSig = sig;
   return s._grid;
 }
-function buildGrid(fixtures, decor) {
+function buildGrid(fixtures: { type: FixtureType; x: number; y: number }[], decor: { type: DecorType; x: number; y: number }[]): Grid {
   const g = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     if (x === 0 || x === W - 1 || y === 0 || y === H - 1) g[y * W + x] = 1;
@@ -146,14 +166,14 @@ function buildGrid(fixtures, decor) {
   for (const d of decor) if (!DECOR[d.type].walk) for (let i = 0; i < DECOR[d.type].w; i++) g[d.y * W + d.x + i] = 1;
   return g;
 }
-export const walkable = (g, x, y) => x >= 0 && y >= 0 && x < W && y < H && g[y * W + x] === 0;
+export const walkable = (g: Grid, x: number, y: number): boolean => x >= 0 && y >= 0 && x < W && y < H && g[y * W + x] === 0;
 
 // Check whether a fixture/decor of `type` fits at x,y. Returns {ok, why}.
-export function canPlace(s, kind, type, x, y, ignoreId) {
-  const def = kind === 'decor' ? DECOR[type] : FIXTURES[type];
+export function canPlace(s: S, kind: 'fixture' | 'decor', type: string, x: number, y: number, ignoreId?: number): { ok: boolean; why?: string } {
+  const def = kind === 'decor' ? (isKey(DECOR, type) ? DECOR[type] : null) : (isKey(FIXTURES, type) ? FIXTURES[type] : null);
   if (!def) return { ok: false, why: 'Unknown item' };
-  const tiles = Array.from({ length: def.w }, (_, i) => [x + i, y]);
-  const others = [...s.fixtures.map(f => ({ ...f, kind: 'fixture' })), ...s.decor.map(d => ({ ...d, kind: 'decor' }))].filter(o => o.id !== ignoreId);
+  const tiles = Array.from({ length: def.w }, (_, i): XY => [x + i, y]);
+  const others: Placed[] = [...s.fixtures.map((f): Placed => ({ ...f, kind: 'fixture' })), ...s.decor.map((d): Placed => ({ ...d, kind: 'decor' }))].filter(o => o.id !== ignoreId);
   const taken = new Set(others.flatMap(o => fixtureTiles(o)).map(([a, b]) => key(a, b)));
   for (const [tx, ty] of tiles) {
     if (tx < 1 || ty < 1 || tx > W - 2 || ty > H - 3) return { ok: false, why: 'Out of bounds' };
@@ -161,19 +181,19 @@ export function canPlace(s, kind, type, x, y, ignoreId) {
     if (RESERVED.has(key(tx, ty))) return { ok: false, why: 'Keep this spot clear' };
     if (taken.has(key(tx, ty))) return { ok: false, why: 'Something is already here' };
   }
-  const fixtures = s.fixtures.filter(f => f.id !== ignoreId);
-  const decor = s.decor.filter(d => d.id !== ignoreId);
-  if (kind === 'decor') decor.push({ type, x, y }); else fixtures.push({ type, x, y });
+  const fixtures: { type: FixtureType; x: number; y: number }[] = s.fixtures.filter(f => f.id !== ignoreId);
+  const decor: { type: DecorType; x: number; y: number }[] = s.decor.filter(d => d.id !== ignoreId);
+  if (kind === 'decor') decor.push({ type: type as DecorType, x, y }); else fixtures.push({ type: type as FixtureType, x, y });
   const g = buildGrid(fixtures, decor);
   const reach = flood(g, DOOR[0][0], 1);
-  const must = [[PALLET.x, PALLET.y + 1], [STOCKROOM_DOOR.x, STOCKROOM_DOOR.y], [CAT_BOWL.x, CAT_BOWL.y - 1], ...TILLS.flatMap(t => t.queue)];
+  const must: XY[] = [[PALLET.x, PALLET.y + 1], [STOCKROOM_DOOR.x, STOCKROOM_DOOR.y], [CAT_BOWL.x, CAT_BOWL.y - 1], ...TILLS.flatMap(t => t.queue)];
   for (const [mx, my] of must) if (!reach.has(key(mx, my))) return { ok: false, why: 'That would block the way' };
   for (const f of fixtures) if (!accessTiles(f).some(([ax, ay]) => reach.has(key(ax, ay)))) return { ok: false, why: 'Customers could not reach a shelf' };
   return { ok: true };
 }
-function flood(g, sx, sy) {
+function flood(g: Grid, sx: number, sy: number): Set<string> {
   const seen = new Set([key(sx, sy)]);
-  const q = [[sx, sy]];
+  const q: XY[] = [[sx, sy]];
   for (let i = 0; i < q.length; i++) {
     const [x, y] = q[i];
     for (const [dx, dy] of DIRS) {
@@ -189,14 +209,14 @@ function flood(g, sx, sy) {
 
 export const playerSpeed = () => PLAYER_SPEED;
 
-export function movePlayer(s, p, dx, dy, dt, speed = PLAYER_SPEED) {
+export function movePlayer(s: S, p: Player, dx: number, dy: number, dt: number, speed = PLAYER_SPEED): boolean {
   const len = Math.hypot(dx, dy);
   if (len < 0.05) return false;
   dx /= Math.max(1, len); dy /= Math.max(1, len);
   const g = grid(s);
-  const blocked = (x, y) => !walkable(g, Math.floor(x), Math.floor(y));
+  const blocked = (x: number, y: number) => !walkable(g, Math.floor(x), Math.floor(y));
   const r = PLAYER_R;
-  const box = (x, y) => blocked(x - r, y - r) || blocked(x + r, y - r) || blocked(x - r, y + r) || blocked(x + r, y + r);
+  const box = (x: number, y: number) => blocked(x - r, y - r) || blocked(x + r, y - r) || blocked(x - r, y + r) || blocked(x + r, y + r);
   // If something was built on top of you, you can always walk out.
   const trapped = box(p.x, p.y);
   const hits = trapped ? () => false : box;
@@ -211,14 +231,14 @@ export function movePlayer(s, p, dx, dy, dt, speed = PLAYER_SPEED) {
 
 // ---------------------------------------------------------------- stockroom helpers
 
-export const stockCount = (s, p) => s.stock.reduce((a, b) => a + (b.p === p ? b.n : 0), 0);
-export const storageCap = (s) => upVal(s, 'storage');
-export const boxesUsed = (s) => s.stock.length + s.pallet.length + s.deliveries.length + ((s.staff && s.staff.porter && s.staff.porter.carry) || []).length;
-export const onShelf = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? r.n : 0), 0), 0);
-export const shelfCapFor = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? FIXTURES[f.type].cap : 0), 0), 0);
-export const incoming = (s, id) => s.pallet.concat(s.deliveries, (s.staff && s.staff.porter && s.staff.porter.carry) || []).reduce((a, b) => a + (b.p === id ? b.n : 0), 0);
+export const stockCount = (s: S, p: string): number => s.stock.reduce((a, b) => a + (b.p === p ? b.n : 0), 0);
+export const storageCap = (s: S): number => upVal(s, 'storage');
+export const boxesUsed = (s: S): number => s.stock.length + s.pallet.length + s.deliveries.length + ((s.staff && s.staff.porter && s.staff.porter.carry) || []).length;
+export const onShelf = (s: S, id: string): number => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? r.n : 0), 0), 0);
+export const shelfCapFor = (s: S, id: string): number => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? FIXTURES[f.type].cap : 0), 0), 0);
+export const incoming = (s: S, id: string): number => s.pallet.concat(s.deliveries, (s.staff && s.staff.porter && s.staff.porter.carry) || []).reduce((a, b) => a + (b.p === id ? b.n : 0), 0);
 
-function takeStock(s, p, n) {
+function takeStock(s: S, p: string, n: number): number {
   let got = 0;
   const boxes = s.stock.filter(b => b.p === p).sort((a, b) => a.n - b.n);
   for (const b of boxes) {
@@ -229,21 +249,21 @@ function takeStock(s, p, n) {
   s.stock = s.stock.filter(b => b.n > 0);
   return got;
 }
-function boxesNeeded(s, p, n) {
+function boxesNeeded(s: S, p: string, n: number): number {
   const pcs = PRODUCT_BY_ID[p].pcs;
   const room = s.stock.filter(b => b.p === p).reduce((a, b) => a + (pcs - b.n), 0);
   return Math.max(0, Math.ceil((n - room) / pcs));
 }
-function addStock(s, p, n) {
+function addStock(s: S, p: string, n: number): void {
   const pcs = PRODUCT_BY_ID[p].pcs;
   for (const b of s.stock) if (b.p === p && b.n < pcs && n > 0) { const t = Math.min(pcs - b.n, n); b.n += t; n -= t; }
   while (n > 0) { const t = Math.min(pcs, n); s.stock.push({ p, n: t }); n -= t; }
 }
 
-export const available = (s, prod) => s.licenses[prod.cat] && s.level >= prod.lvl;
-export const fits = (f, prod) => FIXTURES[f.type].cats.includes(prod.cat);
+export const available = (s: S, prod: Product): boolean => s.licenses[prod.cat] && s.level >= prod.lvl;
+export const fits = (f: { type: FixtureType }, prod: Product): boolean => FIXTURES[f.type].cats.includes(prod.cat);
 
-function spend(s, pid, cost) {
+function spend(s: S, pid: string, cost: number): boolean {
   if (s.money < cost - 1e-9) { toast(s, pid, 'Not enough money'); return false; }
   s.money = round2(s.money - cost);
   return true;
@@ -252,7 +272,7 @@ function spend(s, pid, cost) {
 // ---------------------------------------------------------------- morning prep
 
 // The checklist shown while the shop is closed. Finishing it before opening grows your streak.
-export function prepList(s) {
+export function prepList(s: S): { k: string; icon: string; text: string; done: boolean }[] {
   const labelled = s.fixtures.flatMap(f => f.rows).filter(r => r.p);
   return [
     { k: 'lights', icon: '💡', text: 'Turn on the lights', done: !!s.lights },
@@ -262,11 +282,11 @@ export function prepList(s) {
   ];
 }
 
-function spawnMess(s, type, x, y) {
+function spawnMess(s: S, type: MessType, x: number, y: number): void {
   if (s.mess.some(m => m.x === x && m.y === y)) return;
   s.mess.push({ id: s.nextId++, type, x, y, hp: MESS[type].hp });
 }
-function randomMessSpot(s) {
+function randomMessSpot(s: S): XY | null {
   const g = grid(s);
   for (let i = 0; i < 30; i++) {
     const x = 1 + randInt(s, W - 2), y = 2 + randInt(s, H - 4);
@@ -277,17 +297,18 @@ function randomMessSpot(s) {
 
 // ---------------------------------------------------------------- commands
 
-export function command(s, pid, cmd) {
+export function command(s: S, pid: string, raw: unknown): void {
   const p = s.players[pid];
-  if (!p || !cmd || typeof cmd !== 'object') return;
-  const F = (id) => s.fixtures.find(f => f.id === Number(id));
-  const T = (i) => s.tills[Number(i)];
+  if (!p || !raw || typeof raw !== 'object') return;
+  const cmd = raw as Command;
+  const F = (id: unknown) => s.fixtures.find(f => f.id === Number(id));
+  const T = (i: unknown): Till | undefined => s.tills[Number(i)];
   switch (cmd.c) {
     case 'shopName':
       if (typeof cmd.name === 'string' && cmd.name.trim()) s.shopName = cmd.name.trim().slice(0, 18);
       break;
     case 'emote':
-      if (EMOTES.includes(cmd.e)) { p.emote = cmd.e; p.emoteT = 2.5; }
+      { const e = EMOTES.find(x => x === cmd.e); if (e) { p.emote = e; p.emoteT = 2.5; } }
       break;
 
     // ---- day flow
@@ -321,9 +342,9 @@ export function command(s, pid, cmd) {
 
     // ---- wholesaler & stockroom
     case 'order': {
-      const items = Object.entries(cmd.items || {})
-        .map(([id, q]) => [PRODUCT_BY_ID[id], Math.max(0, Math.min(40, Math.floor(Number(q) || 0)))])
-        .filter(([prod, q]) => prod && q > 0 && available(s, prod));
+      const items = Object.entries(cmd.items && typeof cmd.items === 'object' ? cmd.items : {})
+        .map(([id, q]): [Product | undefined, number] => [PRODUCT_BY_ID[id], Math.max(0, Math.min(40, Math.floor(Number(q) || 0)))])
+        .filter((e): e is [Product, number] => !!e[0] && e[1] > 0 && available(s, e[0]));
       if (!items.length) return;
       const boxes = items.reduce((a, [, q]) => a + q, 0);
       if (boxesUsed(s) + boxes > storageCap(s)) return toast(s, pid, `The stockroom only has room for ${storageCap(s) - boxesUsed(s)} more boxes`);
@@ -337,8 +358,9 @@ export function command(s, pid, cmd) {
       break;
     }
     case 'license': {
+      if (!isKey(CATS, cmd.k)) return;
       const c = CATS[cmd.k];
-      if (!c || !c.license || s.licenses[cmd.k]) return;
+      if (!c.license || s.licenses[cmd.k]) return;
       if (s.level < c.license.lvl) return toast(s, pid, `Reach level ${c.license.lvl} first`);
       if (!spend(s, pid, c.license.cost)) return;
       s.licenses[cmd.k] = true;
@@ -359,8 +381,8 @@ export function command(s, pid, cmd) {
     case 'fill': {
       const f = F(cmd.f), row = f && f.rows[Number(cmd.r)];
       if (!row) return;
-      const prodId = row.p && (row.n > 0 || !cmd.p) ? row.p : cmd.p;
-      const prod = PRODUCT_BY_ID[prodId];
+      const prodId = row.p && (row.n > 0 || !cmd.p) ? row.p : str(cmd.p);
+      const prod = PRODUCT_BY_ID[prodId] as Product | undefined;
       if (!prod) {
         const fitting = [...new Set(s.stock.map(b => b.p))].filter(id => fits(f, PRODUCT_BY_ID[id]));
         if (!fitting.length) return shelfMsg(s, pid, 'No boxes in the stockroom fit this shelf', `${FIXTURES[f.type].name}: ${FIXTURES[f.type].cats.map(c => CATS[c].name).join(', ')}`);
@@ -389,7 +411,7 @@ export function command(s, pid, cmd) {
       break;
     }
     case 'price': {
-      const prod = PRODUCT_BY_ID[cmd.p];
+      const prod = PRODUCT_BY_ID[str(cmd.p)] as Product | undefined;
       const v = Number(cmd.v);
       if (!prod || !Number.isFinite(v)) return;
       s.prices[prod.id] = round2(Math.min(prod.price * 3, Math.max(1, Math.round(v * 4) / 4)));
@@ -488,28 +510,29 @@ export function command(s, pid, cmd) {
     case 'place': {
       if (!isEdit(s)) return toast(s, pid, 'Close the shop to rearrange it');
       const kind = cmd.kind === 'decor' ? 'decor' : 'fixture';
-      const def = kind === 'decor' ? DECOR[cmd.type] : FIXTURES[cmd.type];
+      const type = str(cmd.type);
+      const def = kind === 'decor' ? (isKey(DECOR, type) ? DECOR[type] : null) : (isKey(FIXTURES, type) ? FIXTURES[type] : null);
       if (!def) return;
       if (s.level < def.lvl) return toast(s, pid, `Reach level ${def.lvl} first`);
       if (def.license && !s.licenses[def.license]) return toast(s, pid, `Needs the ${CATS[def.license].name} license`);
-      const x = Math.floor(cmd.x), y = Math.floor(cmd.y);
-      const ok = canPlace(s, kind, cmd.type, x, y);
-      if (!ok.ok) return toast(s, pid, ok.why);
+      const x = Math.floor(num(cmd.x)), y = Math.floor(num(cmd.y));
+      const ok = canPlace(s, kind, type, x, y);
+      if (!ok.ok) return toast(s, pid, ok.why ?? '');
       if (!spend(s, pid, def.cost)) return;
       // 'fresh' items (placed since the shop last opened) can be returned for a full refund.
-      if (kind === 'decor') s.decor.push({ id: s.nextId++, type: cmd.type, x, y, fresh: true });
-      else s.fixtures.push({ id: s.nextId++, type: cmd.type, x, y, rows: emptyRows(cmd.type), fresh: true });
+      if (kind === 'decor') s.decor.push({ id: s.nextId++, type: type as DecorType, x, y, fresh: true });
+      else s.fixtures.push({ id: s.nextId++, type: type as FixtureType, x, y, rows: emptyRows(type as FixtureType), fresh: true });
       emit(s, { type: 'place', player: pid, kind, id: s.nextId - 1, text: `${def.name} placed!` });
       break;
     }
     case 'move': {
       if (!isEdit(s)) return;
       const kind = cmd.kind === 'decor' ? 'decor' : 'fixture';
-      const o = (kind === 'decor' ? s.decor : s.fixtures).find(o => o.id === Number(cmd.id));
+      const o = (kind === 'decor' ? s.decor : s.fixtures as (Fixture | Decor)[]).find(o => o.id === Number(cmd.id));
       if (!o) return;
-      const x = Math.floor(cmd.x), y = Math.floor(cmd.y);
+      const x = Math.floor(num(cmd.x)), y = Math.floor(num(cmd.y));
       const ok = canPlace(s, kind, o.type, x, y, o.id);
-      if (!ok.ok) return toast(s, pid, ok.why);
+      if (!ok.ok) return toast(s, pid, ok.why ?? '');
       o.x = x; o.y = y;
       emit(s, { type: 'place' });
       break;
@@ -524,9 +547,9 @@ export function command(s, pid, cmd) {
       } else {
         const f = F(cmd.id);
         if (!f) return;
-        const need = f.rows.reduce((a, r) => a + (r.n ? boxesNeeded(s, r.p, r.n) : 0), 0);
+        const need = f.rows.reduce((a, r) => a + (r.n && r.p ? boxesNeeded(s, r.p, r.n) : 0), 0);
         if (s.stock.length + s.pallet.length + need > storageCap(s)) return toast(s, pid, 'No room in the stockroom for the items on it');
-        for (const r of f.rows) if (r.n) addStock(s, r.p, r.n);
+        for (const r of f.rows) if (r.n && r.p) addStock(s, r.p, r.n);
         s.fixtures = s.fixtures.filter(o => o !== f);
         s.money = round2(s.money + FIXTURES[f.type].cost * (f.fresh ? 1 : SELL_BACK));
       }
@@ -543,8 +566,8 @@ export function command(s, pid, cmd) {
       break;
     }
     case 'upgrade': {
+      if (!isKey(UPGRADES, cmd.k)) return;
       const u = UPGRADES[cmd.k];
-      if (!u) return;
       const tier = s.up[cmd.k];
       if (tier >= u.costs.length) return;
       if (s.level < u.need[tier]) return toast(s, pid, `Reach level ${u.need[tier]} first`);
@@ -563,42 +586,42 @@ export function command(s, pid, cmd) {
       break;
     }
     case 'hire': {
-      const st = STAFF[cmd.role];
-      if (!st) return;
+      if (!isKey(STAFF, cmd.role)) return;
+      const st = STAFF[cmd.role], role = cmd.role;
       if (s.level < st.lvl) return toast(s, pid, `Reach level ${st.lvl} first`);
-      if (cmd.role === 'cashier') {
+      if (role === 'cashier') {
         const t = T(cmd.i);
         if (!t || !t.open || t.staff) return;
         if (!spend(s, pid, st.cost)) return;
         t.staff = true;
       } else {
-        if (s.staff[cmd.role]) return;
+        if (s.staff[role]) return;
         if (!spend(s, pid, st.cost)) return;
-        s.staff[cmd.role] = newWorker(cmd.role);
+        s.staff[role] = newWorker(role);
       }
       emit(s, { type: 'hired', text: `${st.icon} ${st.name} hired! They start right away.` });
       break;
     }
     case 'train': {
-      const st = STAFF[cmd.role];
-      if (!st) return;
-      const lvl = cmd.role === 'cashier' ? s.cashierLvl : s.staff[cmd.role] && s.staff[cmd.role].lvl;
+      if (!isKey(STAFF, cmd.role)) return;
+      const st = STAFF[cmd.role], role = cmd.role;
+      const lvl = role === 'cashier' ? s.cashierLvl : s.staff[role]?.lvl;
       if (!lvl || lvl >= MAX_STAFF_LVL) return;
-      if (cmd.role === 'cashier' && !s.tills.some(t => t.staff)) return;
+      if (role === 'cashier' && !s.tills.some(t => t.staff)) return;
       if (!spend(s, pid, st.train[lvl - 1])) return;
-      if (cmd.role === 'cashier') s.cashierLvl++; else s.staff[cmd.role].lvl++;
+      if (role === 'cashier') s.cashierLvl++; else s.staff[role]!.lvl++;
       emit(s, { type: 'hired', text: `🎓 ${st.name} trained to ${'★'.repeat(lvl + 1)}: they work faster now!` });
       break;
     }
     case 'fire': {
-      const st = STAFF[cmd.role];
-      if (!st) return;
-      if (cmd.role === 'cashier') { const t = T(cmd.i); if (t) t.staff = false; }
+      if (!isKey(STAFF, cmd.role)) return;
+      const st = STAFF[cmd.role], role = cmd.role;
+      if (role === 'cashier') { const t = T(cmd.i); if (t) t.staff = false; }
       else {
-        const w = s.staff[cmd.role];
+        const w = s.staff[role];
         if (!w) return;
-        if (w.carry && cmd.role === 'porter') s.stock.push(...w.carry);
-        delete s.staff[cmd.role];
+        if (w.carry && role === 'porter') s.stock.push(...w.carry);
+        delete s.staff[role];
       }
       emit(s, { type: 'toast', player: pid, text: `${st.icon} ${st.name} has the rest of the week off. Re-hire any time.` });
       break;
@@ -617,16 +640,16 @@ export function command(s, pid, cmd) {
   }
 }
 
-function shelfMsg(s, player, text, sub) { emit(s, { type: 'shelfMsg', player, text, sub }); }
+function shelfMsg(s: S, player: string, text: string, sub?: string): void { emit(s, { type: 'shelfMsg', player, text, sub }); }
 
 // ---------------------------------------------------------------- pathfinding
 
-const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const DIRS: XY[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-export function bfs(g, sx, sy, goals) {
+export function bfs(g: Grid, sx: number, sy: number, goals: Set<string>): XY[] | null {
   if (goals.has(key(sx, sy))) return [];
-  const prev = new Map([[key(sx, sy), null]]);
-  const q = [[sx, sy]];
+  const prev = new Map<string, string | null>([[key(sx, sy), null]]);
+  const q: XY[] = [[sx, sy]];
   for (let qi = 0; qi < q.length; qi++) {
     const [x, y] = q[qi];
     for (const [dx, dy] of DIRS) {
@@ -634,9 +657,9 @@ export function bfs(g, sx, sy, goals) {
       if (prev.has(k) || !walkable(g, nx, ny)) continue;
       prev.set(k, key(x, y));
       if (goals.has(k)) {
-        const path = [];
-        let cur = k;
-        while (cur && cur !== key(sx, sy)) { path.push(cur.split(',').map(Number)); cur = prev.get(cur); }
+        const path: XY[] = [];
+        let cur: string | null | undefined = k;
+        while (cur && cur !== key(sx, sy)) { const [px, py] = cur.split(',').map(Number); path.push([px, py]); cur = prev.get(cur); }
         return path.reverse();
       }
       q.push([nx, ny]);
@@ -645,13 +668,13 @@ export function bfs(g, sx, sy, goals) {
   return null;
 }
 
-function walkTo(s, c, goals) {
+function walkTo(s: S, c: Walker, goals: Set<string>): boolean {
   const path = bfs(grid(s), Math.floor(c.x), Math.floor(c.y), goals);
   c._path = path || [];
   return !!path;
 }
 
-function moveAlong(c, dt, speed = CUSTOMER_SPEED) {
+function moveAlong(c: Walker, dt: number, speed = CUSTOMER_SPEED): boolean {
   if (!c._path || c._path.length === 0) return true;
   let budget = speed * dt;
   while (budget > 0 && c._path.length) {
@@ -667,8 +690,8 @@ function moveAlong(c, dt, speed = CUSTOMER_SPEED) {
 
 // ---------------------------------------------------------------- customers
 
-function spawnCustomer(s) {
-  const shown = [...new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter(Boolean))];
+function spawnCustomer(s: S): void {
+  const shown = [...new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter((p): p is string => !!p))];
   if (!shown.length) return;
   const extra = PRODUCTS.filter(p => available(s, p) && !shown.includes(p.id)).map(p => p.id);
   // Sometimes a regular neighbour drops by; they love one aisle in particular.
@@ -679,7 +702,7 @@ function spawnCustomer(s) {
     if (free.length) reg = pick(s, free);
   }
   const count = 1 + randInt(s, 3) + (s.level >= 5 ? 1 : 0);
-  const list = [];
+  const list: Customer['list'] = [];
   if (reg) {
     const favs = shown.filter(id => PRODUCT_BY_ID[id].cat === reg.fav);
     if (favs.length) list.push({ p: pick(s, favs), q: 2 });
@@ -702,25 +725,25 @@ function spawnCustomer(s) {
   emit(s, { type: 'enter' });
 }
 
-function cEmote(c, e) { c.emote = e; c.emoteT = 1.8; }
+function cEmote(c: Customer, e: string): void { c.emote = e; c.emoteT = 1.8; }
 
-function fixturesWith(s, p, needStock) {
+function fixturesWith(s: S, p: string, needStock: boolean): Fixture[] {
   return s.fixtures.filter(f => f.rows.some(r => r.p === p && (!needStock || r.n > 0)));
 }
-function nearestFixture(c, list) {
-  let best = null, bd = Infinity;
+function nearestFixture(c: Customer, list: Fixture[]): Fixture {
+  let best = list[0], bd = Infinity;
   for (const f of list) {
     const d = Math.abs(f.x + FIXTURES[f.type].w / 2 - c.x) + Math.abs(f.y + 1 - c.y);
     if (d < bd) { bd = d; best = f; }
   }
   return best;
 }
-function goToFixture(s, c, f, state) {
+function goToFixture(s: S, c: Customer, f: Fixture, state: Customer['state']): void {
   c._fix = f.id; c.state = state;
   if (!walkTo(s, c, new Set(accessTiles(f).map(([x, y]) => key(x, y))))) { c.idx++; c.state = 'decide'; }
 }
 
-function chooseNext(s, c) {
+function chooseNext(s: S, c: Customer): void {
   if (c.idx >= c.list.length) return goCheckout(s, c);
   const { p } = c.list[c.idx];
   const stocked = fixturesWith(s, p, true);
@@ -731,7 +754,7 @@ function chooseNext(s, c) {
   c.mood -= 10; cEmote(c, '❓'); c.idx++;
 }
 
-function takeFromShelf(s, c) {
+function takeFromShelf(s: S, c: Customer): boolean {
   const item = c.list[c.idx];
   const f = s.fixtures.find(f => f.id === c._fix);
   const row = f && f.rows.find(r => r.p === item.p && r.n > 0);
@@ -747,17 +770,17 @@ function takeFromShelf(s, c) {
   return true;
 }
 
-function goCheckout(s, c) {
+function goCheckout(s: S, c: Customer): void {
   if (c.basket.length === 0) { c.mood -= 15; return leave(s, c, '😞'); }
   let best = -1;
-  const load = (t) => t.line.length - (t.op || t.staff ? 0.5 : 0);
+  const load = (t: Till) => t.line.length - (t.op || t.staff ? 0.5 : 0);
   s.tills.forEach((t, i) => { if (t.open && (best < 0 || load(t) < load(s.tills[best]))) best = i; });
   c.till = best;
   s.tills[best].line.push(c.id);
   c.state = 'queue'; c.wait = 0; c._qpos = -1;
 }
 
-function leave(s, c, emote) {
+function leave(s: S, c: Customer, emote?: string): void {
   if (c.till >= 0) {
     const t = s.tills[c.till];
     t.line = t.line.filter(id => id !== c.id);
@@ -775,7 +798,7 @@ function leave(s, c, emote) {
   walkTo(s, c, new Set(DOOR.map(([x, y]) => key(x, y))));
 }
 
-function updateCustomer(s, c, dt) {
+function updateCustomer(s: S, c: Customer, dt: number): void {
   if (c.emoteT > 0) c.emoteT -= dt;
   for (const m of s.mess) {
     if (!c._seen.includes(m.id) && Math.abs(m.x + 0.5 - c.x) < 1.2 && Math.abs(m.y + 0.5 - c.y) < 1.2) {
@@ -834,11 +857,11 @@ function updateCustomer(s, c, dt) {
 
 // ---------------------------------------------------------------- tills: scan → bag → pay
 
-function resetTill(t) {
+function resetTill(t: Till): void {
   Object.assign(t, { cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0 });
 }
 
-function scan(s, t, it) {
+function scan(s: S, t: Till, it: BeltItem): void {
   it.sc = 1;
   t.total = round2(t.total + it.price);
   t.t = 0;
@@ -848,7 +871,7 @@ function scan(s, t, it) {
 
 // Heavy goods go in first; putting something heavier on top of a lighter item is a mistake,
 // and on top of something fragile it squishes it.
-function bagItem(s, t, it) {
+function bagItem(s: S, t: Till, it: BeltItem): void {
   const last = t.belt.filter(b => b.bg).sort((a, b) => a.bg - b.bg).pop();
   it.bg = (last ? last.bg : 0) + 1;
   const c = s.customers.find(c => c.id === t.cust);
@@ -869,7 +892,7 @@ function bagItem(s, t, it) {
   }
 }
 
-function toPay(s, t) {
+function toPay(s: S, t: Till): void {
   t.stage = 'pay'; t.t = 0;
   t.method = chance(s, 0.55) ? 'card' : 'cash';
   if (t.method === 'cash') {
@@ -880,7 +903,7 @@ function toPay(s, t) {
   }
 }
 
-function finish(s, i, pid) {
+function finish(s: S, i: number, pid: string | null): void {
   const t = s.tills[i];
   const c = s.customers.find(c => c.id === t.cust);
   const total = t.total;
@@ -919,7 +942,7 @@ function finish(s, i, pid) {
   if (c) { c.till = -1; leave(s, c, happy ? '😊' : c.mood >= 40 ? '🙂' : '😒'); }
 }
 
-function befriend(s, name) {
+function befriend(s: S, name: string): void {
   const before = hearts(s, name);
   s.friends[name] = (s.friends[name] || 0) + 1;
   const after = hearts(s, name);
@@ -931,7 +954,7 @@ function befriend(s, name) {
   }
 }
 
-function updateTill(s, i, dt) {
+function updateTill(s: S, i: number, dt: number): void {
   const t = s.tills[i];
   if (!t.open) return;
   if (t.op && !s.players[t.op]) t.op = null;
@@ -967,16 +990,16 @@ function updateTill(s, i, dt) {
 // ---------------------------------------------------------------- stocker, cat, mess
 
 // ---- staff: each worker walks to a job and does it a bit at a time
-function goalsNear(s, x, y) {
-  const g = grid(s), out = new Set();
-  for (const [dx, dy] of [[0, 0], ...DIRS]) if (walkable(g, x + dx, y + dy)) out.add(key(x + dx, y + dy));
+function goalsNear(s: S, x: number, y: number): Set<string> {
+  const g = grid(s), out = new Set<string>();
+  for (const [dx, dy] of [[0, 0] as XY, ...DIRS]) if (walkable(g, x + dx, y + dy)) out.add(key(x + dx, y + dy));
   return out;
 }
-function sendWorker(s, w, task, goals) {
+function sendWorker(s: S, w: Worker, task: WorkerTask, goals: Set<string>): void {
   w.task = task; w.t = 0;
   if (!walkTo(s, w, goals)) { w.task = null; w._wait = 2; }
 }
-function goHome(s, w) {
+function goHome(s: S, w: Worker): void {
   const h = STAFF[w.role].home;
   if (!h || w._home) return;
   if (Math.hypot(w.x - h[0] - 0.5, w.y - h[1] - 0.5) < 0.3) return;
@@ -984,15 +1007,16 @@ function goHome(s, w) {
   walkTo(s, w, goalsNear(s, h[0], h[1]));
 }
 
-const WORKERS = {
+const WORKERS: Record<WorkerRole, (s: S, w: Worker, dt: number, sp: number) => void> = {
   janitor(s, w, dt, sp) {
     if (!w.task) {
-      let best = null, bd = Infinity;
+      let best: S['mess'][number] | null = null, bd = Infinity;
       for (const m of s.mess) { const d = Math.abs(m.x - w.x) + Math.abs(m.y - w.y); if (d < bd) { bd = d; best = m; } }
       if (best) return sendWorker(s, w, { k: 'mess', id: best.id }, goalsNear(s, best.x, best.y));
       return goHome(s, w);
     }
-    const m = s.mess.find(m => m.id === w.task.id);
+    const task = w.task;
+    const m = task.k === 'mess' ? s.mess.find(m => m.id === task.id) : undefined;
     if (!m) { w.task = null; return; }
     if (!moveAlong(w, dt, 2 * sp)) return;
     w.t += dt;
@@ -1024,25 +1048,30 @@ const WORKERS = {
   },
   stocker(s, w, dt, sp) {
     if (!w.task) {
-      let best = null, br = 0.6;
+      let best: [Fixture, number] | null = null, br = 0.6;
       for (const f of s.fixtures) {
         const cap = FIXTURES[f.type].cap;
         f.rows.forEach((row, r) => { if (row.p && row.n / cap < br && stockCount(s, row.p) > 0) { br = row.n / cap; best = [f, r]; } });
       }
-      if (best) return sendWorker(s, w, { k: 'stock', f: best[0].id, r: best[1] }, new Set(accessTiles(best[0]).map(([x, y]) => key(x, y))));
+      if (best) {
+        const [bf, br2] = best as [Fixture, number];
+        return sendWorker(s, w, { k: 'stock', f: bf.id, r: br2 }, new Set(accessTiles(bf).map(([x, y]) => key(x, y))));
+      }
       w.carry = null;
       return goHome(s, w);
     }
-    const f = s.fixtures.find(f => f.id === w.task.f), row = f && f.rows[w.task.r];
-    if (!row || !row.p) { w.task = null; return; }
-    w.carry = [{ p: row.p }];
+    const task = w.task;
+    if (task.k !== 'stock') { w.task = null; return; }
+    const f = s.fixtures.find(f => f.id === task.f), row = f && f.rows[task.r];
+    if (!f || !row || !row.p) { w.task = null; return; }
+    w.carry = [{ p: row.p, n: 1 }];
     if (!moveAlong(w, dt, 2 * sp)) return;
     w.fx = 0; w.fy = -1;
     w.t += dt;
     const cap = FIXTURES[f.type].cap;
     while (w.t > 0.3 / sp) {
       w.t -= 0.3 / sp;
-      if (row.n >= cap || !takeStock(s, row.p, 1)) { w.task = null; w.carry = null; emit(s, { type: 'stock', f: f.id, r: w.task ? w.task.r : 0, text: '✓', worker: true }); return; }
+      if (row.n >= cap || !takeStock(s, row.p, 1)) { w.task = null; w.carry = null; emit(s, { type: 'stock', f: f.id, r: 0, text: '✓', worker: true }); return; }
       row.n++; s.stats.stocked++; s.life.stocked++;
     }
   },
@@ -1069,9 +1098,9 @@ const WORKERS = {
     w.t = 0;
     // Keep each product on display covered by its shelf space plus a few boxes in the back.
     const reserve = 60 * PESO;
-    const items = {};
+    const items: Record<string, number> = {};
     let boxes = 0, cost = 0;
-    for (const id of new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter(Boolean))) {
+    for (const id of new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter((p): p is string => !!p))) {
       const prod = PRODUCT_BY_ID[id];
       if (!available(s, prod)) continue;
       const target = shelfCapFor(s, id) + prod.pcs * w.lvl;
@@ -1096,17 +1125,17 @@ const WORKERS = {
   },
 };
 
-function updateWorkers(s, dt) {
-  for (const w of Object.values(s.staff)) {
-    if (w._wait > 0) { w._wait -= dt; continue; }
+function updateWorkers(s: S, dt: number): void {
+  for (const w of workers(s)) {
+    if (w._wait && w._wait > 0) { w._wait -= dt; continue; }
     const before = w.task;
     WORKERS[w.role](s, w, dt, workerSpeed(w.lvl));
     if (w._home && w.task) w._home = false;
-    if (w._home && !w.task && !before) { moveAlong(w, dt, 1.5); if (!w._path.length) w._home = false; }
+    if (w._home && !w.task && !before) { moveAlong(w, dt, 1.5); if (!w._path?.length) w._home = false; }
   }
 }
 
-function updateCat(s, dt) {
+function updateCat(s: S, dt: number): void {
   const cat = s.cat;
   cat.t -= dt;
   if (cat._path && cat._path.length) { moveAlong(cat, dt, 1.3); return; }
@@ -1123,7 +1152,7 @@ function updateCat(s, dt) {
   cat.t = 1;
 }
 
-function updateMess(s, dt) {
+function updateMess(s: S, dt: number): void {
   if (s.phase !== 'open') return;
   s.messTimer -= dt;
   if (s.messTimer > 0) return;
@@ -1133,7 +1162,7 @@ function updateMess(s, dt) {
   const c = pick(s, shoppers);
   const x = Math.floor(c.x), y = Math.floor(c.y);
   if (!RESERVED.has(key(x, y)) && walkable(grid(s), x, y)) {
-    spawnMess(s, pick(s, ['spill', 'litter', 'mud']), x, y);
+    spawnMess(s, pick(s, MESS_TYPES), x, y);
     cEmote(c, '😳');
     emit(s, { type: 'spill' });
   }
@@ -1141,7 +1170,7 @@ function updateMess(s, dt) {
 
 // ---------------------------------------------------------------- days, xp, missions
 
-function addXp(s, n) {
+function addXp(s: S, n: number): void {
   s.xp += n;
   while (s.xp >= xpFor(s.level + 1)) {
     s.level++;
@@ -1149,16 +1178,16 @@ function addXp(s, n) {
   }
 }
 
-function reward(s, money, xp) {
+function reward(s: S, money: number, xp: number): void {
   s.money = round2(s.money + money);
   s.stats.rewards = round2(s.stats.rewards + money);
   addXp(s, xp);
 }
 
-export const dailyWages = (s) => s.tills.filter(t => t.staff).length * STAFF.cashier.wage
-  + Object.keys(s.staff).reduce((a, r) => a + STAFF[r].wage, 0);
+export const dailyWages = (s: S): number => s.tills.filter(t => t.staff).length * STAFF.cashier.wage
+  + workers(s).reduce((a, w) => a + STAFF[w.role].wage, 0);
 
-function endDay(s) {
+function endDay(s: S): void {
   const st = s.stats;
   st.stars = starGoals(s.level).filter(n => st.served >= n).length;
   st.bonus = st.stars * starBonus(s.level);
@@ -1181,7 +1210,7 @@ function endDay(s) {
   emit(s, { type: 'dayEnd' });
 }
 
-function nextDay(s) {
+function nextDay(s: S): void {
   const served = s.stats.served;
   s.day++; s.time = 0; s.phase = 'closed';
   s.stats = newStats(); s.missing = {}; s.combo = 0;
@@ -1190,19 +1219,19 @@ function nextDay(s) {
   s.daily = makeDaily(s);
   // A busy day leaves a bit of a mess behind.
   const messes = 1 + Math.min(3, Math.floor(served / 8));
-  for (let i = 0; i < messes; i++) { const spot = randomMessSpot(s); if (spot) spawnMess(s, pick(s, ['spill', 'litter', 'mud']), ...spot); }
+  for (let i = 0; i < messes; i++) { const spot = randomMessSpot(s); if (spot) spawnMess(s, pick(s, MESS_TYPES), spot[0], spot[1]); }
   s.mail = s.mail.filter(m => m.state === 'new' || m.state === 'ready');
   const avail = PRODUCTS.filter(p => available(s, p));
   if (s.mail.length < 3 && chance(s, 0.8) && avail.length) {
     const prod = pick(s, avail), n = 2 + randInt(s, 3);
-    const m = { id: s.nextId++, who: pick(s, NEIGHBORS).name, p: prod.id, n, reward: Math.round(prod.price * n * 1.5 + (5 + s.level * 2) * PESO), state: 'new', until: s.day + 1 };
+    const m: S['mail'][number] = { id: s.nextId++, who: pick(s, NEIGHBORS).name, p: prod.id, n, reward: Math.round(prod.price * n * 1.5 + (5 + s.level * 2) * PESO), state: 'new', until: s.day + 1 };
     s.mail.push(m);
     emit(s, { type: 'mail', text: `💌 New letter from ${m.who}` });
   }
   emit(s, { type: 'dayStart', text: `Good morning! Day ${s.day}. Get the shop ready, then open up.` });
 }
 
-function checkMissions(s) {
+function checkMissions(s: S): void {
   const st = STORY[s.story];
   if (st && (st.done ? st.done(s) : st.val(s) >= st.n)) {
     s.story++;
@@ -1227,7 +1256,7 @@ function checkMissions(s) {
 
 // ---------------------------------------------------------------- main step
 
-export function step(s, dt) {
+export function step(s: S, dt: number): void {
   for (const p of Object.values(s.players)) if (p.emoteT > 0) { p.emoteT -= dt; if (p.emoteT <= 0) p.emote = null; }
 
   if (s.phase !== 'summary') {
@@ -1272,8 +1301,8 @@ export function step(s, dt) {
   if (s._missionT > 0.5) { s._missionT = 0; checkMissions(s); }
 }
 
-export function serialize(s, extra) {
-  return JSON.stringify(Object.assign({}, s, extra), (k, v) => {
+export function serialize(s: S, extra?: Record<string, unknown>): string {
+  return JSON.stringify(Object.assign({}, s, extra), (k: string, v: unknown) => {
     if (k[0] === '_') return undefined;
     if (typeof v === 'number' && !Number.isInteger(v)) return Math.round(v * 1000) / 1000;
     return v;

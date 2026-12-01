@@ -1,0 +1,22 @@
+{
+  // Type-checking only (`npm run typecheck`). Node runs the .ts files directly (type stripping, Node 22.18+)
+  // and Vite bundles the client, so nothing is emitted. Only erasable syntax: no enums, namespaces or
+  // parameter properties, and imports name the .ts file.
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "resolveJsonModule": true
+  },
+  "include": ["shared", "test", "server.ts", "scripts", "e2e", "*.config.ts"]
+}

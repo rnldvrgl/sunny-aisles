@@ -21,11 +21,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      # No npm install needed: the sim and its tests have no dependencies.
+      # No npm install needed: Node runs the TypeScript sim and tests directly.
       - run: npm test
 
   e2e:
-    name: Browser smoke tests
+    name: Type check and browser smoke tests
     runs-on: ubuntu-latest
     needs: sim
     steps:
@@ -35,6 +35,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run typecheck
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
         env:
