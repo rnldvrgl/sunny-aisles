@@ -106,16 +106,25 @@ function makeCode() {
   return code;
 }
 
+const MAX_ROOMS = 200;
+const MSG_PER_SEC = 120;   // generous: position updates are 20/s, commands are a few per second
+
 function handleClient(conn) {
   let room = null, pid = null;
+  let budget = MSG_PER_SEC, strikes = 0;
+  const refill = setInterval(() => { budget = MSG_PER_SEC; }, 1000);
+  conn.socket.on('close', () => clearInterval(refill));
 
   conn.onmessage = (raw) => {
+    // Drop floods; disconnect clients that keep flooding.
+    if (--budget < 0) { if (budget === -1 && ++strikes > 5) conn.socket.destroy(); return; }
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
 
     if (!room) {
       if (msg.t === 'create') {
+        if (rooms.size >= MAX_ROOMS) return conn.send(JSON.stringify({ t: 'error', text: 'The server is full right now, try again later' }));
         const code = makeCode();
         room = { code, state: createGame(), clients: new Map(), emptySince: 0 };
         rooms.set(code, room);
@@ -130,7 +139,8 @@ function handleClient(conn) {
       const used = Object.values(room.state.players).map(p => p.color);
       const color = PLAYER_COLORS.includes(msg.color) && !used.includes(msg.color)
         ? msg.color : PLAYER_COLORS.find(c => !used.includes(c));
-      const p = addPlayer(room.state, pid, msg.name, color);
+      const p = addPlayer(room.state, pid, msg.name, color, msg.look);
+      if (msg.t === 'create' && typeof msg.shop === 'string' && msg.shop.trim()) room.state.shopName = msg.shop.trim().slice(0, 18);
       room.clients.set(pid, conn);
       room.emptySince = 0;
       room.state.events.push({ type: 'toast', text: `${p.name} joined the shop 👋` });

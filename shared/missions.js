@@ -13,7 +13,7 @@ const buyGoal = (text, icon, cost, has, money, xp, hint, ui) =>
 const lic = (k) => buyGoal(`Get the ${CATS[k].name} license`, CATS[k].icon, CATS[k].license.cost, s => s.licenses[k], 40, 30,
   'Wholesaler → Licenses', '#btn-whole');
 const fix = (type, total, icon) => buyGoal(`Buy a ${FIXTURES[type].name}`, icon, FIXTURES[type].cost, s => countFix(s, type) >= total, 30, 20,
-  'While closed: 🔨 Edit, then drag it onto the floor', '#btn-edit');
+  'While closed: Build, then drag it onto the floor', '#btn-edit');
 export const teamSize = (s) => Object.keys(s.staff || {}).length + s.tills.filter(t => t.staff).length;
 const hire = (role) => buyGoal(`Hire a ${STAFF[role].name.toLowerCase()}`, STAFF[role].icon, STAFF[role].cost, s => !!(s.staff || {})[role], 30, 25, '👥 Staff → Hire', '#btn-staff');
 const lvl = (n) => ({ text: `Reach level ${n}`, icon: '⭐', n, val: s => s.level, money: 20 + n * 5, xp: 0, hint: 'Sell, serve happy customers and finish goals for XP' });
@@ -39,9 +39,9 @@ export const STORY = [
   lic('sweets'),
   hire('janitor'),
   fix('candy', 1, '🍭'),
-  { text: 'Decorate with 2 items', icon: '🪴', n: 2, val: s => s.decor.length, money: 25, xp: 10, hint: '🔨 Edit → Decorate', ui: '#btn-edit' },
+  { text: 'Decorate with 2 items', icon: '🪴', n: 2, val: s => s.decor.length, money: 25, xp: 10, hint: 'Build → Decorate', ui: '#btn-edit' },
   { text: 'Make friends with a regular', icon: '💛', n: 1, val: s => Math.max(0, ...Object.keys(s.friends).map(n => hearts(s, n))), money: 25, xp: 15, hint: 'Regulars have name tags. Keep them happy!' },
-  buyGoal(`Expand: ${EXPANSIONS[0].name}`, '🏗️', EXPANSIONS[0].cost, s => s.zone >= 1, 40, 30, '🔨 Edit → Expand', '#btn-edit'),
+  buyGoal(`Expand: ${EXPANSIONS[0].name}`, '🏗️', EXPANSIONS[0].cost, s => s.zone >= 1, 40, 30, 'Build → Expand', '#btn-edit'),
   { text: 'Fill a mail request', icon: '💌', n: 1, val: s => s.life.mail, money: 30, xp: 20, ui: '#btn-mail' },
   lvl(4),
   hire('porter'),
@@ -53,9 +53,9 @@ export const STORY = [
   hire('opener'),
   lic('dairy'),
   fix('fridge', 1, '🧊'),
-  buyGoal('Open a second till', '🧾', 400, s => s.tills[1].open, 50, 30, '🔨 Edit', '#btn-edit'),
+  buyGoal('Open a second till', '🧾', 400, s => s.tills[1].open, 50, 30, 'Build', '#btn-edit'),
   lvl(6),
-  buyGoal(`Expand: ${EXPANSIONS[1].name}`, '🏗️', EXPANSIONS[1].cost, s => s.zone >= 2, 60, 40, '🔨 Edit → Expand', '#btn-edit'),
+  buyGoal(`Expand: ${EXPANSIONS[1].name}`, '🏗️', EXPANSIONS[1].cost, s => s.zone >= 2, 60, 40, 'Build → Expand', '#btn-edit'),
   hire('stocker'),
   lic('produce'),
   fix('produce', 1, '🍎'),
