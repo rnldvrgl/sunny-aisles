@@ -20,6 +20,7 @@ export const START_MONEY = k(220);
 export const W = 30;
 export const H = 13;
 export const DOOR = [[8, 0], [9, 0]];          // customers come in and leave here
+export const BASKET_SPOT = { x: 9, y: 1 };      // customers stand here to take / return a basket (the stack is just right of it)
 export const PALLET = { x: 11, y: 1 };          // deliveries are dropped here
 export const STOCKROOM_DOOR = { x: 1, y: 6 };   // tile in front of the stockroom door (left wall)
 export const CAT_BED = { x: 1, y: 10 };

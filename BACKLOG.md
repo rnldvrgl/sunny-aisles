@@ -8,12 +8,15 @@ Mirrors the open GitHub issues (P1 next, P2 soon, P3 later). Ideas from referenc
 - **M1 visuals:** soft 3D chibis and pastel sets (#7), React + shadcn UI (#19, draft PR #26).
 - **Gameplay polish:** PR #27 (truck + delivery person, tap-to-stock, scan into a 3D bag, card terminal and register drawer, change counter, jobs, product sizes, growing shop). PR #26 and PR #27 overlap; one direction needs to be chosen before merging.
 - **M2:** shop depth (#21), shop identity (#22), visitors (#23), Today panel (#28), phone orders (#29), regulars (#30), product album (#31), staff traits (#32), vending (#34), weighing scale (#36).
-- **M3:** home upstairs (#24); accounts, cloud save and Android (#2 to #6).
+- **Saving online (next):** email sign-in + cloud save (#37, #3), then Google sign-in (#2).
+- **M3:** home upstairs (#24); co-op accounts and Android (#4 to #6).
 
 ## P1
 
 | Issue | Item |
 | --- | --- |
+| [#37](https://github.com/rnldvrgl/sunny-aisles/issues/37) | Email sign-in + cloud save so the game is kept online |
+| [#3](https://github.com/rnldvrgl/sunny-aisles/issues/3) | Cloud save in Firestore (local-first sync) |
 | [#7](https://github.com/rnldvrgl/sunny-aisles/issues/7) | Soft matte 3D characters and pastel sets in the game |
 | [#8](https://github.com/rnldvrgl/sunny-aisles/issues/8) | Character animations and customer outfits (3D chibis) |
 | [#16](https://github.com/rnldvrgl/sunny-aisles/issues/16) | Automated tests in the repo + GitHub Actions |
@@ -27,7 +30,6 @@ Mirrors the open GitHub issues (P1 next, P2 soon, P3 later). Ideas from referenc
 | Issue | Item |
 | --- | --- |
 | [#2](https://github.com/rnldvrgl/sunny-aisles/issues/2) | Google sign-in (Firebase Auth) on the web |
-| [#3](https://github.com/rnldvrgl/sunny-aisles/issues/3) | Cloud save in Firestore (local-first sync) |
 | [#4](https://github.com/rnldvrgl/sunny-aisles/issues/4) | Verify Firebase ID tokens in the co-op server |
 | [#9](https://github.com/rnldvrgl/sunny-aisles/issues/9) | Cozy music and sound settings |
 | [#13](https://github.com/rnldvrgl/sunny-aisles/issues/13) | Settings menu (text size, reduced motion, guide, language) |

@@ -76,7 +76,7 @@ export const SPR = {
   boy_carry1: [511, 37, 156, 315, 2, 0.5145],
   boy_scan: [720, 37, 154, 315, 2, 0.5145],
   boy_wave: [952, 35, 166, 317, 2, 0.5145],
-  boy_mop: [1129, 45, 206, 321, 2, 0.5145],
+  girl_mop: [1129, 45, 206, 321, 2, 0.5145],
   girl_walk1: [43, 433, 167, 306, 2, 0.5145],
   girl_walk2: [273, 433, 166, 305, 2, 0.5145],
   girl_carry1: [506, 436, 170, 304, 2, 0.5145],
@@ -158,8 +158,21 @@ export const SPR = {
   coin_5: [43, 581, 176, 165, 7, 0.1212],
   coin_1: [247, 588, 158, 152, 7, 1],
   coin_025: [433, 603, 125, 121, 7, 1],
+  // shop fixtures (art/fixtures.png), used as build-catalogue pictures
+  f_shelf_empty: [44, 22, 181, 256, 8, 1],
+  f_shelf_full: [271, 21, 191, 256, 8, 1],
+  f_candy: [507, 21, 178, 257, 8, 1],
+  f_cooler: [729, 22, 154, 254, 8, 1],
+  f_produce: [934, 21, 179, 256, 8, 1],
+  f_bread: [1155, 19, 183, 259, 8, 1],
+  f_vending: [294, 449, 178, 295, 8, 1],
+  f_checkout: [508, 492, 252, 253, 8, 1],
+  f_freezer: [35, 524, 236, 220, 8, 1],
+  f_register: [906, 547, 178, 198, 8, 1],
+  f_boxes: [1132, 521, 207, 222, 8, 1],
+  f_terminal: [793, 613, 91, 131, 8, 1],
 };
-const SRCS = ["art/sheet.png", "art/chars.png", "art/actions.png", "art/staff.png", "art/cats.png", "art/props.png", "art/icons.png", "art/extras.png"];
+const SRCS = ["art/sheet.png", "art/chars.png", "art/actions.png", "art/staff.png", "art/cats.png", "art/props.png", "art/icons.png", "art/extras.png", "art/fixtures.png"];
 const imgs = [];
 export const sheetReady = Promise.all(SRCS.map((src, i) => new Promise((res) => {
   const im = new Image();

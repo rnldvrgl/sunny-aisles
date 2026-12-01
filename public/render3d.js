@@ -349,6 +349,12 @@ function blobShadow(r = 1) {
   m.rotation.x = -Math.PI / 2; m.position.y = 0.012; m.scale.setScalar(r);
   return m;
 }
+// ---- turned fixtures: rot 0 faces the front (+z), 1 right (+x), 2 the back wall, 3 left
+const ROT_DIR3 = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+const ROT_Y = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+const centerOf = (o, w) => ((o.rot || 0) & 1 ? { x: o.x + 0.5, z: o.y + w / 2 } : { x: o.x + w / 2, z: o.y + 0.5 });
+function placeObj(group, o, w, y = 0) { const c = centerOf(o, w); group.position.set(c.x, y, c.z); group.rotation.y = ROT_Y[o.rot || 0]; }
+
 // ---- painted characters from the sprite sheet (sheet.js), standing in the shop as billboards
 let CHAR_STYLE = 'sprite';
 export const setCharStyle = (s) => { CHAR_STYLE = s === '3d' ? '3d' : 'sprite'; };
@@ -356,14 +362,15 @@ const SPR_PX = 1.5 / 178;                  // world units per sheet pixel (the b
 // Each set lists the drawings it has; base = which way its side/¾ art faces.
 const SPR_SETS = {
   boy: { front: 'boy_front', side: 'boy_side', back: 'boy_back', walk: ['boy_walk1', 'boy_walk2'], carry: ['boy_carry1'], base: 'right' },
-  girl: { front: 'girl_front', side: 'girl_side', back: 'girl_back', walk: ['girl_walk1', 'girl_walk2'], carry: ['girl_carry1'], base: 'left', walkBase: 'right' },
+  girl: { mop: 'girl_mop2', front: 'girl_front', side: 'girl_side', back: 'girl_back', walk: ['girl_walk1', 'girl_walk2'], carry: ['girl_carry1'], base: 'left', walkBase: 'right' },
   cashier: { front: 'staff_cashier', base: 'right' },
-  janitor: { front: 'staff_janitor', base: 'left' }, porter: { front: 'staff_porter', base: 'left' }, stocker: { front: 'staff_stocker', base: 'right' },
+  janitor: { front: 'staff_janitor', mop: 'staff_janitor', base: 'left' }, porter: { front: 'staff_porter', base: 'left' }, stocker: { front: 'staff_stocker', base: 'right' },
   buyer: { front: 'staff_buyer', base: 'right' }, opener: { front: 'staff_opener', base: 'left' }, bagger: { front: 'staff_bagger', base: 'right' }, courier: { front: 'staff_courier', base: 'left' },
   grandma: { front: 'cust_grandma', base: 'right', hasBasket: true }, beanie: { front: 'cust_beanie', base: 'left' }, mum: { front: 'cust_mum', base: 'right', hasBasket: true },
   kid: { front: 'cust_kid', base: 'right' }, office: { front: 'cust_office', base: 'right' }, raincoat: { front: 'cust_raincoat', base: 'right' },
 };
-export const CUSTOMER_SETS = ['grandma', 'beanie', 'mum', 'kid', 'office', 'raincoat'];
+// (the grandma and mum drawings come with a cart / basket already in hand, so they wait for new art)
+export const CUSTOMER_SETS = ['beanie', 'kid', 'office', 'raincoat'];
 const sprTexCache = new Map();
 function sprTex(name, mirror) {
   const k = name + (mirror ? '|m' : '');
@@ -385,6 +392,9 @@ function buildSpriteChar(L) {
   const box = hasSpr('x_box') ? sprBoard('x_box') : null;
   if (box) { box.scale.multiplyScalar(0.8); box.center.set(0.5, 0.5); box.position.set(0, 0.62, 0.02); box.visible = false; box.renderOrder = 2; root.add(box); }
   const bsk = hasSpr('x_basket') ? sprBoard('x_basket') : null;
+  // no mopping drawing (the boy): hold the painted broom instead
+  const brm = !set.mop && hasSpr('x_broom') ? sprBoard('x_broom') : null;
+  if (brm) { brm.scale.multiplyScalar(0.75); brm.center.set(0.5, 0.05); brm.position.set(0.2, 0, 0.03); brm.visible = false; brm.renderOrder = 2; root.add(brm); }
   if (bsk) { bsk.scale.multiplyScalar(0.62); bsk.center.set(0.5, 0.5); bsk.position.set(0.22, 0.48, 0.02); bsk.visible = false; bsk.renderOrder = 2; root.add(bsk); }
   // Animation state: walk blends in and out, steps follow the walking pace, turning is a paper flip.
   let t = Math.random() * 6, amt = 0, stride = 0, shown = '', lastMirror = null, flip = 1;
@@ -399,7 +409,9 @@ function buildSpriteChar(L) {
       else stride = Math.round(stride);                                  // settle on a planted foot
       const step = Math.floor(stride) % 2;
       let name = set.front, base = set.base;
-      if (o.carry && set.carry) name = set.carry[0];
+      const mopping = o.action === 'mop' && !!set.mop, sweeping = o.action === 'mop' && !set.mop && !!brm;
+      if (mopping) name = set.mop;
+      else if (o.carry && set.carry) name = set.carry[0];
       else if (view === 'back' && set.back) name = set.back;
       else if (walking && set.walk) { name = set.walk[step]; base = set.walkBase || base; }
       else if (side && set.side) name = set.side;
@@ -417,20 +429,83 @@ function buildSpriteChar(L) {
       const breath = Math.sin(t * 2.4) * (1 - amt);
       const sy = 1 + stretch * 0.07 + breath * 0.012, sx = (1 - stretch * 0.05 - breath * 0.008) * (0.15 + 0.85 * easeOut(flip));
       body.position.y = hop * 0.055;
+      body.position.x = mopping ? Math.sin(t * 13) * 0.035 : 0;              // scrub, scrub
       // lean into the walk, waddle from foot to foot (more for drawings without walk frames), sway a little when idle
       const waddle = set.walk && walking ? 0.025 : 0.075;
       body.material.rotation = -dir * 0.07 * amt + Math.sin(stride * Math.PI) * waddle * amt * (step ? 1 : -1) * 0.5
-        + Math.sin(t * 1.3) * 0.012 * (1 - amt);
+        + Math.sin(t * 1.3) * 0.012 * (1 - amt) + (mopping ? Math.sin(t * 13) * 0.07 : 0);
       const c = sprCanvas(name), k = SPR_PX * sprScale(name);
       body.scale.set(c.width * k * sx, c.height * k * sy, 1);
       if (shadow) shadow.scale.setScalar(1 - hop * 0.18);
       if (box) { box.visible = !!o.carry && !set.carry; box.position.y = 0.62 + body.position.y; }
+      if (brm) {
+        brm.visible = sweeping;
+        if (sweeping) { brm.material.rotation = Math.sin(t * 13) * 0.35 + (facesRight ? -0.25 : 0.25); brm.position.x = (facesRight ? 0.22 : -0.22) + Math.sin(t * 13) * 0.05; }
+      }
       if (bsk) { bsk.visible = !!o.basket && !set.hasBasket; bsk.position.y = 0.48 + body.position.y; bsk.position.x = facesRight ? 0.22 : -0.22; }
     },
   };
 }
 const easeOut = (u) => 1 - (1 - u) * (1 - u);
 function buildModel(L) { return useSprites(L) ? buildSpriteChar(L) : buildChar3D(L); }
+// ---- messes as little 3D scenes (they shrink as they're cleaned)
+const rnd = (a, b) => a + Math.random() * (b - a);
+const WATER = new THREE.MeshPhongMaterial({ color: '#9fd8f5', shininess: 90, specular: '#ffffff', transparent: true, opacity: 0.82 });
+const MUD = new THREE.MeshLambertMaterial({ color: '#8a6142' });
+function buildMess(type) {
+  const o = new THREE.Group();
+  if (type === 'spill') {
+    // a puddle of a few overlapping blobs, a shine, and the cup that tipped over
+    for (let i = 0; i < 4; i++) {
+      const r = rnd(0.13, 0.24), b = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.012, 22), WATER);
+      b.scale.z = rnd(0.7, 1.1); b.position.set(rnd(-0.16, 0.16), 0.008, rnd(-0.12, 0.12)); b.receiveShadow = true; o.add(b);
+    }
+    const shine = new THREE.Mesh(new THREE.CircleGeometry(0.05, 12), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }));
+    shine.rotation.x = -Math.PI / 2; shine.scale.x = 2.2; shine.position.set(-0.05, 0.016, -0.04); o.add(shine);
+    const cup = new THREE.Group();
+    const cm = (c) => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide });   // own materials (mat() is shared)
+    cup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.045, 0.15, 14, 1, true), cm('#fffaf0')));
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.052, 0.04, 14, 1, true), cm('#e8625a')); band.position.y = 0.02; cup.add(band);
+    const bottom = new THREE.Mesh(new THREE.CircleGeometry(0.045, 14), cm('#f1e6d2')); bottom.rotation.x = Math.PI / 2; bottom.position.y = -0.075; cup.add(bottom);
+    cup.rotation.z = Math.PI / 2; cup.position.set(0.24, 0.05, 0.08); cup.rotation.y = rnd(-0.6, 0.6); o.add(cup);
+  } else if (type === 'mud') {
+    // a trail of muddy shoe prints, left-right-left
+    const ang = rnd(0, Math.PI * 2), dx = Math.cos(ang), dz = Math.sin(ang);
+    for (let i = 0; i < 5; i++) {
+      const side = i % 2 ? 1 : -1, t = (i - 2) * 0.15;
+      const shoe = new THREE.Group();
+      const sole = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 6), MUD); sole.scale.set(0.045, 0.006, 0.07); sole.position.z = 0.02; shoe.add(sole);
+      const heel = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), MUD); heel.scale.set(0.035, 0.006, 0.035); heel.position.z = -0.07; shoe.add(heel);
+      shoe.position.set(dx * t - dz * side * 0.06, 0.008, dz * t + dx * side * 0.06);
+      shoe.rotation.y = -ang + Math.PI / 2;
+      shoe.scale.setScalar(1 - Math.abs(i - 2) * 0.04);
+      o.add(shoe);
+    }
+    for (let i = 0; i < 4; i++) { const d = new THREE.Mesh(new THREE.SphereGeometry(rnd(0.015, 0.03), 8, 5), MUD); d.scale.y = 0.3; d.position.set(rnd(-0.3, 0.3), 0.006, rnd(-0.3, 0.3)); o.add(d); }
+  } else {
+    // crumpled paper balls, a candy wrapper and an empty can
+    for (let i = 0; i < 3; i++) {
+      const g = new THREE.IcosahedronGeometry(rnd(0.055, 0.08), 1), p = g.attributes.position;
+      for (let k = 0; k < p.count; k++) p.setXYZ(k, p.getX(k) * rnd(0.75, 1.15), p.getY(k) * rnd(0.75, 1.15), p.getZ(k) * rnd(0.75, 1.15));
+      g.computeVertexNormals();
+      const ball = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: i === 1 ? '#f3ead8' : '#fffdf6', flatShading: true }));
+      ball.position.set(rnd(-0.22, 0.22), 0.06, rnd(-0.18, 0.18)); ball.castShadow = true; o.add(ball);
+    }
+    const wrap = new THREE.Group();
+    wrap.add(box(0.1, 0.02, 0.06, '#ff8fb1', 0, 0, 0));
+    for (const sx of [-1, 1]) { const tw = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.05, 6), mat('#ff8fb1')); tw.rotation.z = sx * Math.PI / 2; tw.position.x = sx * 0.07; wrap.add(tw); }
+    wrap.position.set(rnd(-0.2, 0.2), 0.012, rnd(-0.2, 0.2)); wrap.rotation.y = rnd(0, 6); o.add(wrap);
+    const can = cyl(0.035, 0.035, 0.12, '#e8625a', 0, 0, 0); can.rotation.z = Math.PI / 2; can.rotation.y = rnd(0, 6); can.position.set(rnd(-0.2, 0.2), 0.036, rnd(-0.2, 0.2)); o.add(can);
+  }
+  // foam for scrubbing
+  o.userData.foam = [];
+  for (let i = 0; i < 7; i++) {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }));
+    b.position.set(rnd(-0.25, 0.25), 0.05, rnd(-0.2, 0.2)); b.visible = false; o.add(b); o.userData.foam.push(b);
+  }
+  return o;
+}
+
 function makeChar(L) {
   const root = new THREE.Group();
   const model = buildModel(L);           // a painted sprite, or a 3D chibi (char3d.js)
@@ -780,7 +855,7 @@ export class World {
     const baskets = new THREE.Group();
     for (let i = 0; i < 5; i++) { const b = box(0.42, 0.12, 0.3, '#e86c6c', 0, 0.08 + i * 0.09, 0); baskets.add(b); }
     baskets.add(box(0.46, 0.05, 0.04, '#c24f4f', 0, 0.55, 0));
-    baskets.position.set(10.55, 0, 1.3); S.add(baskets);
+    baskets.position.set(10.55, 0, 1.3); S.add(baskets); this.basketStack = baskets;
 
     // ---- Side walls: tiled lower half, cream upper, checkout sign over the tills
     const wallC = '#fbe9d0', wainC = '#9fd3bd';
@@ -1086,7 +1161,7 @@ export class World {
         this.scene.add(m.group); this.pickables.push(m.group);
         this.fixtures.set(f.id, F);
       }
-      F.group.position.set(f.x + F.w / 2, 0, f.y + 0.5);
+      placeObj(F.group, f, F.w);
       if (F.bump) F.bump.t += 1 / 60;
       f.rows.forEach((row, ri) => {
         const sps = F.slots[ri];
@@ -1118,7 +1193,7 @@ export class World {
         o.userData.pick = { kind: 'decor', id: d.id };
         this.scene.add(o); this.pickables.push(o); this.decor.set(d.id, o);
       }
-      o.position.set(d.x + D.DECOR[d.type].w / 2, 0, d.y + 0.5);
+      placeObj(o, d, D.DECOR[d.type].w);
       o.traverse(c => { if (c.userData.fish != null) c.position.x = -0.5 + c.userData.fish * 0.5 + Math.sin(this.t * 0.8 + c.userData.fish * 2) * 0.25; });
     }
     for (const [id, o] of this.decor) if (!seenD.has(id)) { this.removeObj(o); this.decor.delete(id); }
@@ -1171,9 +1246,10 @@ export class World {
     if (ctx.view === 'shelf') {
       const f = s.fixtures.find(f => f.id === ctx.viewArg);
       if (f) {
-        const w = D.FIXTURES[f.type].w, cx = f.x + w / 2, cz = f.y + 0.5;
-        const d = this.fitDist(w + 1.4, 2.6);
-        return { look: v3(cx - (a > 1 ? 0.35 : 0), 0.95, cz), pos: v3(cx - (a > 1 ? 0.35 : 0), 1.5, cz + d) };
+        const w = D.FIXTURES[f.type].w, c = centerOf(f, w), [dx, dz] = ROT_DIR3[f.rot || 0];
+        const d = this.fitDist(w + 1.4, 2.6), off = a > 1 ? 0.35 : 0;
+        const lx = c.x - off * dz, lz = c.z + off * dx;          // nudge left (as seen from the front) to make room for the side buttons
+        return { look: v3(lx, 0.95, lz), pos: v3(lx + dx * d, 1.5, lz + dz * d) };
       }
     }
     if (ctx.view === 'till') {
@@ -1213,8 +1289,10 @@ export class World {
     const zoom = (a < 0.8 ? 1.45 : a < 1.3 ? 1.15 : 1) * (this.zoom || 1);
     const R = D.wallX(s.zone) + 1, halfW = Math.min(R / 2, 5.5 * zoom * Math.max(1, a / 1.6));
     const fx = this.free ? this.free.x : p.x, fz = this.free ? this.free.z : p.y - 2.2;
-    this.free && (this.free.x = Math.min(R - halfW, Math.max(halfW, this.free.x)), this.free.z = Math.min(H - 4.5, Math.max(2.4, this.free.z)));
-    const look = v3(Math.min(R - halfW, Math.max(halfW, fx)), 0.9, Math.min(H - 4.5, Math.max(2.4, fz)));
+    // the further out you zoom, the less the camera may slide toward the front, so the floor's near edge stays off screen
+    const zMax = H - 4.5 - Math.max(0, (this.zoom || 1) - 1) * 6;
+    this.free && (this.free.x = Math.min(R - halfW, Math.max(halfW, this.free.x)), this.free.z = Math.min(zMax, Math.max(2.4, this.free.z)));
+    const look = v3(Math.min(R - halfW, Math.max(halfW, fx)), 0.9, Math.min(zMax, Math.max(2.4, fz)));
     return { look, pos: look.clone().add(v3(0, 5.0 * zoom, 8.6 * zoom)) };
   }
 
@@ -1275,26 +1353,31 @@ export class World {
     if (!s.cat.fed && s.phase !== 'summary') { setSprite(this.catBubble, bubbleTex('🍽️'), 0.4); this.catBubble.position.set(this.cat.root.position.x, 0.95 + Math.sin(t * 3) * 0.04, this.cat.root.position.z); }
     else this.catBubble.visible = false;
 
+    // the basket stack by the door: one fewer for each basket out on the floor
+    if (this.basketStack) {
+      const left = Math.max(1, 5 - Math.min(4, s.basketsOut || 0)), kids = this.basketStack.children;
+      for (let i = 0; i < 5; i++) kids[i].visible = i < left;
+      kids[5].position.y = 0.08 + (left - 1) * 0.09 + 0.1;
+    }
     // Messes
     const seenM = new Set();
     for (const m of s.mess) {
       seenM.add(m.id);
       let o = this.messes.get(m.id);
       if (!o) {
-        o = new THREE.Group();
-        if (m.type === 'spill') {
-          const puddle = new THREE.Mesh(new THREE.CircleGeometry(0.4, 24), new THREE.MeshLambertMaterial({ color: '#86c5ee', transparent: true, opacity: 0.85 }));
-          puddle.rotation.x = -Math.PI / 2; puddle.position.y = 0.015; puddle.receiveShadow = true; o.add(puddle);
-        } else {
-          const decal = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), new THREE.MeshBasicMaterial({ map: emojiTex(D.MESS[m.type].icon), transparent: true, depthWrite: false }));
-          decal.rotation.x = -Math.PI / 2; decal.rotation.z = Math.random() * 6; decal.position.y = 0.02; o.add(decal);
-          if (m.type === 'litter') { const b = propSprite('litter', 0.32, 0.32); b.position.set(0.12, 0, 0.05); o.add(b); }
-        }
+        o = buildMess(m.type, m.id);
         o.position.set(m.x + 0.5, 0, m.y + 0.5);
         o.userData.pick = { kind: 'mess', id: m.id };
         this.scene.add(o); this.pickables.push(o); this.messes.set(m.id, o);
       }
       o.scale.setScalar(0.6 + m.hp * 0.15);
+      // foam bubbles while someone scrubs it
+      const scrubbing = this.scrubs && this.scrubs.some(q => this.t - q.t < 0.7 && Math.abs(q.x - (m.x + 0.5)) < 0.3 && Math.abs(q.y - (m.y + 0.5)) < 0.3);
+      o.userData.foam.forEach((b, i) => {
+        const u = (this.t * 1.6 + i * 0.37) % 1;
+        b.visible = scrubbing;
+        b.position.y = 0.04 + u * 0.22; b.scale.setScalar((1 - u) * (0.6 + (i % 3) * 0.25));
+      });
     }
     for (const [id, o] of this.messes) if (!seenM.has(id)) { this.removeObj(o); this.messes.delete(id); }
 
@@ -1336,7 +1419,7 @@ export class World {
       const ch = this.getChar(id, () => customerLook(c));
       this.moveChar(ch, c.x, c.y, Math.atan2(c.fx, c.fy), dt, solo);
       setFace(ch, c.state === 'leave' && c.mood >= 60 || (c.emoteT > 0 && /😊|😍|🥰|😻/.test(c.emote || '')) ? 'happy' : c.mood < 40 ? 'sad' : 'normal', dt);
-      ch.basket = c.basket.length > 0 && c.state !== 'atTill' && c.state !== 'leave';
+      ch.basket = !!c.hasBasket && c.state !== 'atTill';
       let bub = null;
       if (c.emoteT > 0 && c.emote) bub = c.emote;
       else if (['toShelf', 'pick', 'toEmpty', 'waitStock'].includes(c.state) && c.list[c.idx]) bub = 'P:' + c.list[c.idx].p;
@@ -1352,7 +1435,7 @@ export class World {
       const isMe = p.id === me;
       const pos = isMe && selfPos ? selfPos : p;
       alive.add(p.id);
-      const ch = this.getChar(p.id, () => lookSpec(p.look, p.color));
+      const ch = this.getChar(p.id, () => lookSpec(p.look, p.color)); ch.canMop = true;
       this.moveChar(ch, pos.x, pos.y, Math.atan2(pos.ax ?? p.fx, pos.ay ?? p.fy), dt, solo || isMe);
       setFace(ch, p.emote ? 'happy' : 'normal', dt);
       ch.root.visible = !(isMe && (view === 'till' || view === 'shelf'));
@@ -1365,7 +1448,7 @@ export class World {
       const id = 'w' + role, st = D.STAFF[role];
       alive.add(id);
       const ri = Object.keys(D.STAFF).indexOf(role);
-      const ch = this.getChar(id, () => staffLook(role));
+      const ch = this.getChar(id, () => staffLook(role)); ch.canMop = role === 'janitor';
       this.moveChar(ch, w.x, w.y, Math.atan2(w.fx, w.fy), dt, solo);
       setFace(ch, w.task ? 'normal' : 'happy', dt);
       ch.root.visible = role !== 'bagger' || (anyOp && view !== 'till');
@@ -1649,7 +1732,7 @@ export class World {
     if (this.ghost && ghost) {
       const w = (ghost.kind === 'decor' ? D.DECOR : D.FIXTURES)[ghost.type].w;
       this.ghost.visible = ghost.x != null;
-      this.ghost.position.set(ghost.x + w / 2, 0.02, ghost.y + 0.5);
+      placeObj(this.ghost, ghost, w, 0.02);
       this.ghostMat.color.set(ghost.ok ? '#4caf7d' : '#e86c6c');
       for (const sp of this.ghostSprites) sp.material.color.set(ghost.ok ? '#c8f5dc' : '#ffc4c4');
     }
@@ -1704,7 +1787,7 @@ export class World {
     this.free.x -= dx * k; this.free.z -= dy * k * 1.4;
   }
   follow() { this.free = null; }
-  zoomBy(f) { this.zoom = Math.min(1.5, Math.max(0.7, (this.zoom || 1) * f)); }
+  zoomBy(f) { this.zoom = Math.min(1.2, Math.max(0.7, (this.zoom || 1) * f)); }   // capped so you never see past the walls
   panEdit(px) { if (this.editX != null) this.editX += px * (this.editW || 18) / Math.max(1, this.canvas.clientWidth); }
   // A point on a shelf row, for the guide's pointing hand.
   rowPoint(fid, r) {
@@ -1762,11 +1845,15 @@ export class World {
     return bd < 50 ? best : -1;
   }
   // World position of a fixture row's front edge (for price tags in the shelf view).
+  // a scrub just happened here (from the sim's events): nearby cleaners show the mop, the mess foams
+  noteScrub(x, y) { (this.scrubs ||= []).push({ x, y, t: this.t }); if (this.scrubs.length > 12) this.scrubs.shift(); }
   rowAnchor(fid, r) {
     const F = this.fixtures.get(fid);
     if (!F || !F.rows[r]) return null;
     const row = F.rows[r], p = F.group.position;
-    return { left: this.project(p.x + row.x0, row.y - 0.14, p.z + row.z + 0.25), right: this.project(p.x + row.x1, row.y - 0.14, p.z + row.z + 0.25), mid: this.project(p.x, row.y, p.z + row.z + 0.2) };
+    F.group.updateMatrixWorld();
+    const at = (x, y, z) => { const q = F.group.localToWorld(v3(x, y, z)); return this.project(q.x, q.y, q.z); };
+    return { left: at(row.x0, row.y - 0.14, row.z + 0.25), right: at(row.x1, row.y - 0.14, row.z + 0.25), mid: at(0, row.y, row.z + 0.2) };
   }
 
   floatText(x, y, text, color, h = 1.4) {
@@ -1810,7 +1897,8 @@ export class World {
   // Draw the sprite frame that matches the character's view, step and mood.
   paintChar(ch) {
     if (!ch.model.sprite) ch.model.root.rotation.y = ch.angle;
-    ch.model.update(this._dt || 0.016, { walk: ch.walk > 0, face: ch.face, carry: ch.carry, basket: ch.basket, view: ch.view });
+    const sc = this.scrubs && this.scrubs.length ? this.scrubs.some(q => this.t - q.t < 0.8 && Math.hypot(q.x - ch.root.position.x, q.y - ch.root.position.z) < 1.9) : false;
+    ch.model.update(this._dt || 0.016, { walk: ch.walk > 0, face: ch.face, carry: ch.carry, basket: ch.basket, view: ch.view, action: sc && ch.canMop ? 'mop' : null });
     return;
     // a soft bounce while walking, a slow breath while standing
     ch.phase = (ch.phase ?? Math.random() * 6) + 0.016 * (ch.walk ? 11 : 2.2);

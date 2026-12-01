@@ -1,6 +1,6 @@
 // Game simulation. Pure JS, no DOM: runs in the browser (solo) and on the server (co-op).
 // State is plain JSON. Keys starting with "_" are internal and never sent over the network.
-import {
+import { BASKET_SPOT,
   W, H, DAY_LEN, START_MONEY, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
   STAFF_SPEED, MAX_STAFF_LVL, PESO, PAY_NOTES, peso, EVE_JOBS, rowCap,
   TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
@@ -101,13 +101,20 @@ function toast(s, player, text) { emit(s, { type: 'toast', player, text }); }
 
 // ---------------------------------------------------------------- map / grid
 
-export const fixtureTiles = (f, def = f.kind === 'decor' ? DECOR[f.type] : FIXTURES[f.type]) =>
-  Array.from({ length: def.w }, (_, i) => [f.x + i, f.y]);
-export const accessTiles = (f) => Array.from({ length: FIXTURES[f.type].w }, (_, i) => [f.x + i, f.y + 1]);
+// Turning: rot 0 faces the front of the shop (+y), 1 faces right (+x), 2 faces the back wall, 3 faces left.
+// Turned a quarter, a 2-wide shelf runs front-to-back instead of side-to-side.
+export const ROT_DIR = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+export const tilesAt = (w, x, y, rot = 0) => Array.from({ length: w }, (_, i) => (rot & 1 ? [x, y + i] : [x + i, y]));
+export const fixtureTiles = (f, def = f.kind === 'decor' ? DECOR[f.type] : FIXTURES[f.type]) => tilesAt(def.w, f.x, f.y, f.rot || 0);
+// the tiles you stand on to use a shelf: one step out from its front
+export const accessTiles = (f) => { const [dx, dy] = ROT_DIR[f.rot || 0]; return tilesAt(FIXTURES[f.type].w, f.x, f.y, f.rot || 0).map(([x, y]) => [x + dx, y + dy]); };
+export const objCenter = (f, w) => (f.rot & 1 ? { x: f.x + 0.5, y: f.y + w / 2 } : { x: f.x + w / 2, y: f.y + 0.5 });
+export const fixtureCenter = (f) => objCenter(f, FIXTURES[f.type].w);
+const normRot = (r) => (((Number(r) | 0) % 4) + 4) % 4;
 
 // 0 = walkable, 1 = blocked. Cached per layout.
 export function grid(s) {
-  const sig = s.zone + '|' + s.fixtures.map(f => f.x + ':' + f.y + ':' + f.type).join() + '|' + s.decor.map(d => d.x + ':' + d.y + ':' + d.type).join();
+  const sig = s.zone + '|' + s.fixtures.map(f => f.x + ':' + f.y + ':' + f.type + ':' + (f.rot || 0)).join() + '|' + s.decor.map(d => d.x + ':' + d.y + ':' + d.type + ':' + (d.rot || 0)).join();
   if (s._grid && s._gridSig === sig) return s._grid;
   s._grid = buildGrid(s.fixtures, s.decor, s.zone);
   s._gridSig = sig;
@@ -122,17 +129,18 @@ function buildGrid(fixtures, decor, zone = 0) {
   g[PALLET.y * W + PALLET.x] = 1;
   g[CAT_BOWL.y * W + CAT_BOWL.x] = 1;
   for (const t of TILLS) for (const [x, y] of tillCounter(t)) g[y * W + x] = 1;
-  for (const f of fixtures) for (let i = 0; i < FIXTURES[f.type].w; i++) g[f.y * W + f.x + i] = 1;
-  for (const d of decor) if (!DECOR[d.type].walk) for (let i = 0; i < DECOR[d.type].w; i++) g[d.y * W + d.x + i] = 1;
+  for (const f of fixtures) for (const [x, y] of fixtureTiles(f, FIXTURES[f.type])) g[y * W + x] = 1;
+  for (const d of decor) if (!DECOR[d.type].walk) for (const [x, y] of fixtureTiles(d, DECOR[d.type])) g[y * W + x] = 1;
   return g;
 }
 export const walkable = (g, x, y) => x >= 0 && y >= 0 && x < W && y < H && g[y * W + x] === 0;
 
 // Check whether a fixture/decor of `type` fits at x,y. Returns {ok, why}.
-export function canPlace(s, kind, type, x, y, ignoreId) {
+export function canPlace(s, kind, type, x, y, ignoreId, rot = 0) {
   const def = kind === 'decor' ? DECOR[type] : FIXTURES[type];
   if (!def) return { ok: false, why: 'Unknown item' };
-  const tiles = Array.from({ length: def.w }, (_, i) => [x + i, y]);
+  rot = normRot(rot);
+  const tiles = tilesAt(def.w, x, y, rot);
   const others = [...s.fixtures.map(f => ({ ...f, kind: 'fixture' })), ...s.decor.map(d => ({ ...d, kind: 'decor' }))].filter(o => o.id !== ignoreId);
   const taken = new Set(others.flatMap(o => fixtureTiles(o)).map(([a, b]) => key(a, b)));
   for (const [tx, ty] of tiles) {
@@ -143,7 +151,7 @@ export function canPlace(s, kind, type, x, y, ignoreId) {
   }
   const fixtures = s.fixtures.filter(f => f.id !== ignoreId);
   const decor = s.decor.filter(d => d.id !== ignoreId);
-  if (kind === 'decor') decor.push({ type, x, y }); else fixtures.push({ type, x, y });
+  if (kind === 'decor') decor.push({ type, x, y, rot }); else fixtures.push({ type, x, y, rot });
   const g = buildGrid(fixtures, decor, s.zone);
   const reach = flood(g, DOOR[0][0], 1);
   const must = [[PALLET.x, PALLET.y + 1], [STOCKROOM_DOOR.x, STOCKROOM_DOOR.y], [CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y], ...TILLS.flatMap(t => t.queue)];
@@ -491,14 +499,26 @@ export function command(s, pid, cmd) {
       if (!def) return;
       if (s.level < def.lvl) return toast(s, pid, `Reach level ${def.lvl} first`);
       if (def.license && !s.licenses[def.license]) return toast(s, pid, `Needs the ${CATS[def.license].name} license`);
-      const x = Math.floor(cmd.x), y = Math.floor(cmd.y);
-      const ok = canPlace(s, kind, cmd.type, x, y);
+      const x = Math.floor(cmd.x), y = Math.floor(cmd.y), rot = normRot(cmd.rot);
+      const ok = canPlace(s, kind, cmd.type, x, y, undefined, rot);
       if (!ok.ok) return toast(s, pid, ok.why);
       if (!spend(s, pid, def.cost)) return;
       // 'fresh' items (placed since the shop last opened) can be returned for a full refund.
-      if (kind === 'decor') s.decor.push({ id: s.nextId++, type: cmd.type, x, y, fresh: true });
-      else s.fixtures.push({ id: s.nextId++, type: cmd.type, x, y, rows: emptyRows(cmd.type), fresh: true });
+      if (kind === 'decor') s.decor.push({ id: s.nextId++, type: cmd.type, x, y, fresh: true, ...(rot ? { rot } : {}) });
+      else s.fixtures.push({ id: s.nextId++, type: cmd.type, x, y, rows: emptyRows(cmd.type), fresh: true, ...(rot ? { rot } : {}) });
       emit(s, { type: 'place', player: pid, kind, id: s.nextId - 1, text: `${def.name} placed!` });
+      break;
+    }
+    case 'rotate': {           // turn a placed shelf a quarter in place
+      if (!isEdit(s)) return toast(s, pid, 'Close the shop to rearrange it');
+      const kind = cmd.kind === 'decor' ? 'decor' : 'fixture';
+      const o = (kind === 'decor' ? s.decor : s.fixtures).find(o => o.id === Number(cmd.id));
+      if (!o) return;
+      const rot = normRot((o.rot || 0) + (cmd.dir === -1 ? 3 : 1));
+      const ok = canPlace(s, kind, o.type, o.x, o.y, o.id, rot);
+      if (!ok.ok) return toast(s, pid, ok.why === 'Something is already here' || ok.why === 'Out of bounds' ? 'No room to turn it here. Move it first' : ok.why);
+      if (rot) o.rot = rot; else delete o.rot;
+      emit(s, { type: 'rotate', player: pid, kind, id: o.id });
       break;
     }
     case 'move': {
@@ -506,10 +526,10 @@ export function command(s, pid, cmd) {
       const kind = cmd.kind === 'decor' ? 'decor' : 'fixture';
       const o = (kind === 'decor' ? s.decor : s.fixtures).find(o => o.id === Number(cmd.id));
       if (!o) return;
-      const x = Math.floor(cmd.x), y = Math.floor(cmd.y);
-      const ok = canPlace(s, kind, o.type, x, y, o.id);
+      const x = Math.floor(cmd.x), y = Math.floor(cmd.y), rot = cmd.rot == null ? (o.rot || 0) : normRot(cmd.rot);
+      const ok = canPlace(s, kind, o.type, x, y, o.id, rot);
       if (!ok.ok) return toast(s, pid, ok.why);
-      o.x = x; o.y = y;
+      o.x = x; o.y = y; if (rot) o.rot = rot; else delete o.rot;
       emit(s, { type: 'place' });
       break;
     }
@@ -698,6 +718,9 @@ function spawnCustomer(s) {
     thrift: rand(1.0, 1.35) * (1 + Math.min(cz, 40) * 0.004), emote: null, emoteT: 0,
     _path: [], _fix: -1, _seen: [],
   });
+  const nc = s.customers[s.customers.length - 1];
+  if (walkTo(s, nc, new Set([key(BASKET_SPOT.x, BASKET_SPOT.y)]))) nc.state = 'toBaskets';
+  else { nc.hasBasket = true; s.basketsOut = (s.basketsOut || 0) + 1; }
   emit(s, { type: 'enter' });
 }
 
@@ -709,7 +732,8 @@ function fixturesWith(s, p, needStock) {
 function nearestFixture(c, list) {
   let best = null, bd = Infinity;
   for (const f of list) {
-    const d = Math.abs(f.x + FIXTURES[f.type].w / 2 - c.x) + Math.abs(f.y + 1 - c.y);
+    const m = fixtureCenter(f), [fx, fy] = ROT_DIR[f.rot || 0];
+    const d = Math.abs(m.x + fx - c.x) + Math.abs(m.y + fy - c.y);
     if (d < bd) { bd = d; best = f; }
   }
   return best;
@@ -771,10 +795,17 @@ function leave(s, c, emote) {
     s.rep = Math.max(1, Math.min(5, s.rep + (stars - s.rep) * 0.05));
     if (stars <= 2) { s.stats.sad++; s.combo = 0; }
   }
+  if (c.hasBasket && walkTo(s, c, new Set([key(BASKET_SPOT.x, BASKET_SPOT.y)]))) { c.state = 'returnBasket'; return; }
+  dropBasket(s, c);
   c.state = 'leave';
   walkTo(s, c, new Set(DOOR.map(([x, y]) => key(x, y))));
 }
+function dropBasket(s, c) { if (c.hasBasket) { c.hasBasket = false; s.basketsOut = Math.max(0, (s.basketsOut || 0) - 1); } }
 
+function faceFixture(s, c) {
+  const f = s.fixtures.find(o => o.id === c._fix), [dx, dy] = ROT_DIR[(f && f.rot) || 0];
+  c.fx = -dx; c.fy = -dy;
+}
 function updateCustomer(s, c, dt) {
   if (c.emoteT > 0) c.emoteT -= dt;
   for (const m of s.mess) {
@@ -785,7 +816,7 @@ function updateCustomer(s, c, dt) {
   switch (c.state) {
     case 'decide': chooseNext(s, c); break;
     case 'toShelf':
-      if (moveAlong(c, dt)) { c.state = 'pick'; c.timer = PICK_TIME; c.fx = 0; c.fy = -1; }
+      if (moveAlong(c, dt)) { c.state = 'pick'; c.timer = PICK_TIME; faceFixture(s, c); }
       break;
     case 'pick':
       c.timer -= dt;
@@ -795,7 +826,7 @@ function updateCustomer(s, c, dt) {
       }
       break;
     case 'toEmpty':
-      if (moveAlong(c, dt)) { c.state = 'waitStock'; c.timer = 0; c.fx = 0; c.fy = -1; cEmote(c, '⏳'); }
+      if (moveAlong(c, dt)) { c.state = 'waitStock'; c.timer = 0; faceFixture(s, c); cEmote(c, '⏳'); }
       break;
     case 'waitStock': {
       c.timer += dt;
@@ -828,6 +859,21 @@ function updateCustomer(s, c, dt) {
     }
     case 'leave':
       if (moveAlong(c, dt)) c.state = 'gone';
+      break;
+    // the basket stack by the door
+    case 'toBaskets':
+      if (moveAlong(c, dt)) { c.state = 'grab'; c.timer = 0.55; c.fx = 1; c.fy = 0; }
+      break;
+    case 'grab':
+      c.timer -= dt;
+      if (c.timer <= 0) { c.hasBasket = true; s.basketsOut = (s.basketsOut || 0) + 1; c.state = 'decide'; }
+      break;
+    case 'returnBasket':
+      if (moveAlong(c, dt)) { c.state = 'drop'; c.timer = 0.45; c.fx = 1; c.fy = 0; }
+      break;
+    case 'drop':
+      c.timer -= dt;
+      if (c.timer <= 0) { dropBasket(s, c); c.state = 'leave'; walkTo(s, c, new Set(DOOR.map(([x, y]) => key(x, y)))); }
       break;
   }
 }
@@ -1197,7 +1243,7 @@ function rollWeather(s) {
 
 function nextDay(s) {
   const served = s.stats.served;
-  s.day++; s.time = 0; s.phase = 'closed'; s.eve = {};
+  s.day++; s.time = 0; s.phase = 'closed'; s.eve = {}; s.basketsOut = 0;
   s.stats = newStats(); s.missing = {}; s.combo = 0;
   s.lights = false;
   s.weather = rollWeather(s);
