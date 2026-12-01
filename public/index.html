@@ -115,11 +115,11 @@
     <button id="door-chip" class="chip hidden"></button>
     <nav id="dock-left">
       <button class="dock-btn red big" id="btn-till"><span class="ico" data-icon="till"></span><span>Till</span><em class="badge hidden" id="till-badge"></em></button>
-      <button class="dock-btn yellow big" id="btn-whole"><span class="ico" data-icon="truck"></span><span>Wholesaler</span><em class="badge hidden" id="whole-badge"></em></button>
+      <button class="dock-btn yellow big" id="btn-whole"><span class="ico" data-icon="truck"></span><span data-short="Order">Wholesaler</span><em class="badge hidden" id="whole-badge"></em></button>
     </nav>
     <nav id="dock-right">
       <button class="dock-btn blue big" id="btn-staff"><span class="ico" data-icon="staff"></span><span>Staff</span></button>
-      <button class="dock-btn purple big" id="btn-notebook"><span class="ico" data-icon="notebook"></span><span>Notebook</span></button>
+      <button class="dock-btn purple big" id="btn-notebook"><span class="ico" data-icon="notebook"></span><span data-short="Notes">Notebook</span></button>
       <button class="dock-btn green big" id="btn-edit"><span class="ico" data-icon="hammer"></span><span>Build</span></button>
     </nav>
   </div>
@@ -133,7 +133,7 @@
   <div id="shelf-ui" class="view-ui hidden">
     <div class="side-btns">
       <button class="pill-btn yellow" id="sh-price">Price</button>
-      <button class="pill-btn green round" id="sh-fill" title="Restock from the stockroom">🧺<em>+</em></button>
+      <button class="pill-btn green round" id="sh-fill" title="Restock from the stockroom"><span class="ico" data-icon="basket"></span><em>+</em></button>
       <button class="pill-btn blue" id="sh-take">Take back</button>
     </div>
     <div id="sh-pop" class="pop hidden"></div>
@@ -238,7 +238,8 @@
       <h2>⏸ Paused</h2>
       <div class="buttons">
         <button class="btn primary" data-close>▶ Resume</button>
-        <button class="btn" id="btn-mute">🔊 Sound on</button>
+        <button class="btn" id="btn-mute">Sound effects</button>
+        <button class="btn" id="btn-music">Music</button>
         <button class="btn" id="btn-howto">❔ How to play</button>
         <button class="btn" id="btn-quit">🏠 Save & quit to title</button>
       </div>

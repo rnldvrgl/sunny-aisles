@@ -628,10 +628,26 @@ export class World {
     };
     poster('SALE', 'this week', '#e8775a', 2.2); poster('FRESH', 'every day', '#5fae8e', 15.8);
     // bunting along the inside of the fascia
-    const flagC = ['#ff8fab', '#ffd166', '#7ec4cf', '#95d5b2', '#b39cd0'];
-    for (let x = 1.3; x < W - 1; x += 0.45) {
-      const f = mesh(new THREE.ConeGeometry(0.1, 0.2, 3), flagC[Math.round(x * 3) % 5], x, 2.95 - Math.sin((x / (W - 2)) * Math.PI * 4) ** 2 * 0.1, 1.08);
-      f.rotation.x = Math.PI; f.castShadow = false; S.add(f);
+    // flat, hand-drawn paper flags on a string (banderitas), swagging between pins
+    const flagC = ['#ff8fab', '#ffd166', '#7ec4cf', '#95d5b2', '#b39cd0', '#ff9f6b'];
+    const swags = 4, bw = W - 2, PXW = 2048, PXH = 160;
+    const bunting = canvasTex('bunting', PXW, PXH, (g) => {
+      const sag = (x) => 26 + Math.sin((x / PXW) * Math.PI * swags) ** 2 * 34;
+      g.lineJoin = 'round'; g.lineCap = 'round';
+      const n = 40;
+      for (let i = 0; i < n; i++) {
+        const x0 = (i + 0.15) * PXW / n, x1 = (i + 0.85) * PXW / n, xm = (x0 + x1) / 2;
+        g.beginPath(); g.moveTo(x0, sag(x0)); g.lineTo(x1, sag(x1)); g.lineTo(xm, sag(xm) + 70); g.closePath();
+        g.fillStyle = flagC[i % flagC.length]; g.fill(); g.lineWidth = 5; g.strokeStyle = '#5a3d2e'; g.stroke();
+        g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.arc(xm - 6, sag(xm) + 18, 6, 0, Math.PI * 2); g.fill();
+      }
+      g.strokeStyle = '#8a6a52'; g.lineWidth = 5; g.beginPath();
+      for (let x = 0; x <= PXW; x += 8) (x ? g.lineTo(x, sag(x)) : g.moveTo(x, sag(x)));
+      g.stroke();
+    });
+    for (const [z, ry] of [[1.08, 0], [0.62, Math.PI]]) {
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(bw, bw * PXH / PXW), new THREE.MeshBasicMaterial({ map: bunting, transparent: true, alphaTest: 0.1, side: THREE.DoubleSide }));
+      b.position.set(W / 2, 2.92, z); b.rotation.y = ry; S.add(b);
     }
     // basket stack by the door
     const baskets = new THREE.Group();
@@ -763,8 +779,12 @@ export class World {
     S.add(this.destRing);
 
     // Interaction marker
-    this.arrow = mesh(new THREE.ConeGeometry(0.13, 0.26, 12), '#e8775a', 0, 0, 0, { emissive: '#a04020' });
-    this.arrow.rotation.x = Math.PI; this.arrow.castShadow = false; this.arrow.visible = false;
+    const arrowTex = canvasTex('arrow', 96, 112, (g) => {
+      g.lineJoin = 'round'; g.beginPath(); g.moveTo(30, 8); g.lineTo(66, 8); g.lineTo(66, 52); g.lineTo(88, 52); g.lineTo(48, 104); g.lineTo(8, 52); g.lineTo(30, 52); g.closePath();
+      g.fillStyle = '#ff8f6b'; g.fill(); g.lineWidth = 7; g.strokeStyle = '#5a3d2e'; g.stroke();
+      g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.roundRect(36, 14, 9, 34, 5); g.fill();
+    });
+    this.arrow = sprite(arrowTex, 0.34); this.arrow.material.depthTest = false; this.arrow.renderOrder = 20; this.arrow.visible = false;
     S.add(this.arrow);
 
     // ---- Sky & weather: a smiling sun, drifting clouds, rain over the street
@@ -901,7 +921,7 @@ export class World {
           const row = [];
           for (let k = 0; k < cap; k++) {
             const col = Math.floor(k / 2), back = k % 2;
-            const sp = sprite(null, back ? 0.21 : 0.23);
+            const sp = sprite(null, back ? 0.25 : 0.27);
             sp.position.set(r.x0 + (r.x1 - r.x0) * (cols === 1 ? 0.5 : col / (cols - 1)) + (back ? 0.04 : 0), r.y - 0.01 + back * 0.03, r.z + 0.08 - back * 0.17);
             sp.userData.y0 = sp.position.y;
             sp.visible = false; m.group.add(sp); row.push(sp);

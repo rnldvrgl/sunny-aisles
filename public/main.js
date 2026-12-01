@@ -5,7 +5,8 @@ import {
 } from './shared/sim.js';
 import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from './shared/missions.js';
 import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS } from './render3d.js';
-import { icon, pimg } from './art.js';
+import { icon, pimg, iconize, iconDefs } from './art.js';
+import { audio, setAmbience } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
 const SAVE_KEY = 'sunnyAisles.save.v5';
@@ -20,54 +21,11 @@ function saveJSON(k, v) { try { localStorage.setItem(k, typeof v === 'string' ? 
 const prefs = Object.assign({ name: '', color: D.PLAYER_COLORS[0], muted: false }, loadJSON(PREF_KEY));
 const savePrefs = () => saveJSON(PREF_KEY, prefs);
 
-// ---------------------------------------------------------------- audio (tiny synth)
-let actx = null;
-function tone(freq, dur = 0.08, type = 'sine', vol = 0.12, when = 0, slide = 0) {
-  if (prefs.muted) return;
-  try {
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    const t0 = actx.currentTime + when;
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type; o.frequency.setValueAtTime(freq, t0);
-    if (slide) o.frequency.linearRampToValueAtTime(freq + slide, t0 + dur);
-    g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g).connect(actx.destination); o.start(t0); o.stop(t0 + dur + 0.02);
-  } catch { /* no audio */ }
-}
-const arp = (notes, gap = 0.09) => notes.forEach((f, i) => tone(f, 0.14, 'triangle', 0.1, i * gap));
-const SFX = {
-  beep: () => tone(1568, 0.07, 'square', 0.05),
-  cash: () => { tone(784, 0.08, 'triangle', 0.12); tone(1175, 0.16, 'triangle', 0.12, 0.08); },
-  coin: () => tone(1320 + Math.random() * 200, 0.06, 'triangle', 0.08),
-  stock: () => tone(520, 0.08, 'triangle', 0.12, 0, 160),
-  takeBack: () => tone(420, 0.1, 'triangle', 0.1, 0, -120),
-  unload: () => { tone(330, 0.1, 'sine', 0.12); tone(440, 0.1, 'sine', 0.12, 0.1); },
-  delivery: () => { tone(660, 0.1, 'sine', 0.09); tone(880, 0.12, 'sine', 0.09, 0.1); },
-  enter: () => { tone(988, 0.12, 'sine', 0.04); tone(784, 0.18, 'sine', 0.04, 0.12); },
-  pet: () => arp([880, 1175], 0.07),
-  mission: () => arp([659, 880, 1175], 0.08),
-  achievement: () => arp([523, 659, 784, 1046, 1318], 0.07),
-  levelUp: () => arp([523, 659, 784, 1046]),
-  unlock: () => arp([659, 784, 988]),
-  place: () => tone(300, 0.12, 'triangle', 0.14, 0, 80),
-  open: () => arp([523, 784, 1046], 0.12),
-  closing: () => arp([784, 659, 523], 0.14),
-  dayEnd: () => arp([659, 523, 392], 0.16),
-  mail: () => arp([988, 1318], 0.1),
-  click: () => tone(700, 0.03, 'square', 0.03),
-  scrub: () => tone(280 + Math.random() * 120, 0.05, 'triangle', 0.06),
-  clean: () => tone(1320, 0.14, 'sine', 0.07, 0, 300),
-  spill: () => tone(260, 0.22, 'sine', 0.09, 0, -160),
-  lights: () => tone(1800, 0.03, 'square', 0.05),
-  bagged: () => tone(330, 0.06, 'sine', 0.1, 0, -60),
-  squish: () => tone(160, 0.25, 'sawtooth', 0.06, 0, -80),
-  perfectBag: () => arp([784, 1046], 0.06),
-  prep: () => arp([523, 659, 784, 1046, 1318], 0.06),
-  friend: () => arp([659, 988, 1318, 1568], 0.08),
-  hired: () => arp([523, 784, 1046, 1318], 0.07),
-};
-// Stocking "tick": pitch climbs as the row fills up.
-const stockTick = (n, cap) => tone(420 + (n / cap) * 700, 0.05, 'triangle', 0.08);
+// ---------------------------------------------------------------- audio (see audio.js)
+audio.setSfx(!prefs.muted);
+audio.setMusic(!prefs.musicOff);
+const SFX = new Proxy({}, { get: (_, k) => (audio.has(k) ? () => audio.play(k) : undefined) });
+const stockTick = (n, cap) => audio.play('stockTick', n, cap);
 
 // ---------------------------------------------------------------- hosts
 class LocalHost {
@@ -137,6 +95,7 @@ function myView() {
 
 // ---------------------------------------------------------------- title & character creator
 // Drawn icons for every [data-icon] in the page.
+document.body.insertAdjacentHTML('afterbegin', iconDefs());
 document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
 
 const SHIRTS = ['#fff7ee', '#ffd9e2', '#d9f0ff', '#e5f6d9', '#fff1b8', '#e8ddff'];
@@ -287,7 +246,7 @@ function toast(text, big) {
   lastToast = text; lastToastAt = now;
   const el = document.createElement('div');
   el.className = 'toast' + (big ? ' big' : '');
-  el.textContent = text;
+  el.innerHTML = iconize(escapeHtml(text));
   $('#toasts').appendChild(el);
   setTimeout(() => el.remove(), 3100);
   while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
@@ -610,9 +569,14 @@ $('#btn-till').onclick = () => openTill(bestTill());
 $('#door-chip').onclick = () => { if (S().pallet.length) walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); };
 $('#btn-day').onclick = () => { const ph = S().phase; if (ph === 'closed') host.send({ c: 'open' }); else if (ph === 'after') host.send({ c: 'endDay' }); };
 $('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
-function renderMute() { $('#btn-mute').textContent = prefs.muted ? '🔇 Sound off' : '🔊 Sound on'; }
+function renderMute() {
+  $('#btn-mute').innerHTML = `<span class="ico sm">${icon('sound')}</span> Sound effects: <b>${prefs.muted ? 'off' : 'on'}</b>`;
+  $('#btn-music').innerHTML = `<span class="ico sm">${icon('music')}</span> Music: <b>${prefs.musicOff ? 'off' : 'on'}</b>`;
+  audio.setSfx(!prefs.muted); audio.setMusic(!prefs.musicOff);
+}
 renderMute();
 $('#btn-mute').onclick = () => { prefs.muted = !prefs.muted; savePrefs(); renderMute(); };
+$('#btn-music').onclick = () => { prefs.musicOff = !prefs.musicOff; savePrefs(); renderMute(); };
 $('#btn-howto').onclick = () => { openModal('notebook'); setTab('notebook', 'help'); };
 $('#btn-quit').onclick = () => { if (host && host.solo) host.save(); location.href = location.pathname; };
 
@@ -1144,7 +1108,7 @@ function renderTill() {
       ${s.up.pos ? '<button class="small-btn" data-a="auto">🧮 Auto</button>' : ''}
       <button class="pill-btn green small" data-a="give">Give change</button></div>`;
   }
-  $('#till-panel').innerHTML = html;
+  $('#till-panel').innerHTML = iconize(html);
 }
 
 // ---------------------------------------------------------------- edit mode
@@ -1353,15 +1317,35 @@ function showLevelUps() {
   $('#levelup').classList.remove('hidden');
   SFX.levelUp();
 }
-function setText(sel, text) { if (hudCache[sel] !== text) { hudCache[sel] = text; $(sel).textContent = text; } }
+// HUD text: emoji become our drawn icons
+function setText(sel, text) { if (hudCache[sel] !== text) { hudCache[sel] = text; $(sel).innerHTML = iconize(escapeHtml(text)); } }
 function setBadge(sel, n) { const el = $(sel); el.classList.toggle('hidden', !n); if (n) setText(sel, String(n)); }
 function clockText(s) {
   const hrs = 8 + (s.time / D.DAY_LEN) * 12;
   const h = Math.floor(hrs), m = Math.floor((hrs - h) * 6) * 10;
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 }
+// Stack the HUD columns under whatever sits above them, so nothing overlaps at any window size.
+function layoutHUD() {
+  const gap = innerHeight < 561 ? 8 : 14;
+  const place = (el, top) => { top = Math.round(top); if (el.dataset.top !== String(top)) { el.dataset.top = top; el.style.top = top + 'px'; } };
+  const goal = $('#goal-card').getBoundingClientRect();
+  place($('#side'), goal.bottom + gap);
+  const cl = $('#checklist');
+  if (!cl.classList.contains('hidden')) {
+    const r = cl.getBoundingClientRect();
+    let top = 0;
+    for (const sel of ['#hud-tr', '#hud-stock', '#hud-center', '#goal-card']) {
+      const b = $(sel).getBoundingClientRect();
+      if (b.width && b.left < r.right && b.right > r.left) top = Math.max(top, b.bottom + gap);
+    }
+    place(cl, top);
+  }
+}
 let lastWeather = '';
 function updateHUD() {
+  layoutHUD();
+  { const s0 = S(); audio.setMood(s0.phase === 'open' || s0.phase === 'closing' ? 'open' : s0.phase === 'summary' || s0.phase === 'after' ? 'night' : 'prep'); setAmbience(s0.weather === 'rain' ? 'rain' : null); }
   const s = S();
   setText('#hud-level', String(s.level));
   const lo = D.xpFor(s.level), hi = D.xpFor(s.level + 1);
@@ -1407,9 +1391,9 @@ function updateHUD() {
     if (cl.dataset.sig !== sig) {
       cl.dataset.sig = sig;
       const all = list.every(i => i.done);
-      cl.innerHTML = `<h4>☀️ Morning jobs <span>${s.streak ? `🔥 ${s.streak}` : ''}</span></h4>` +
+      cl.innerHTML = iconize(`<h4>☀️ Morning jobs <span>${s.streak ? `🔥 ${s.streak}` : ''}</span></h4>` +
         list.map(i => `<div class="ci ${i.done ? 'done' : ''}" data-k="${i.k}" title="${i.text}"><span class="box">${i.done ? '✓' : ''}</span><span>${i.icon}</span><span class="tx">${i.text}</span></div>`).join('') +
-        `<div class="bonus">${all ? '✨ All set! Open the shop for your prep bonus' : 'Finish all four before opening for a bonus & streak'}</div>`;
+        `<div class="bonus">${all ? '✨ All set! Open the shop for your prep bonus' : 'Finish all four before opening for a bonus & streak'}</div>`);
     }
   } else cl.classList.add('hidden');
   const cb = $('#combo');
@@ -1577,7 +1561,7 @@ function updateCoach(s) {
   box.classList.toggle('top', view !== 'world' || anyModal());
   box.classList.toggle('mid', view === 'edit' && !anyModal());
   const sig = c.text + (c.ok ? 1 : 0);
-  if (sig !== coachSig) { coachSig = sig; $('#coach-text').innerHTML = c.text; $('#coach-ok').classList.toggle('hidden', !c.ok); box.classList.remove('speak'); void box.offsetWidth; box.classList.add('speak'); }
+  if (sig !== coachSig) { coachSig = sig; $('#coach-text').innerHTML = iconize(c.text); $('#coach-ok').classList.toggle('hidden', !c.ok); box.classList.remove('speak'); void box.offsetWidth; box.classList.add('speak'); }
   // point the hand at a button or at something in the shop
   let x = null, y = null, w = 0, h = 0, round = false, offscreen = false;
   if (c.el) {
@@ -1652,7 +1636,7 @@ function frame(now) {
     if (near) {
       hintEl.classList.remove('hidden');
       const html = `<span class="tap">👆</span>${near.label}`;
-      if (hintEl.innerHTML !== html) hintEl.innerHTML = html;
+      if (hintEl.dataset.src !== html) { hintEl.dataset.src = html; hintEl.innerHTML = iconize(html); }
     } else hintEl.classList.add('hidden');
     const dest = walk && walk.path.length ? walk.path[walk.path.length - 1] : null;
 
