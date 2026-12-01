@@ -4,7 +4,9 @@ import {
   grid, bfs, walkable, canPlace, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages, WEATHER,
 } from './shared/sim.js';
 import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from './shared/missions.js';
-import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS } from './render3d.js';
+import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS, setCharStyle } from './render3d.js';
+import { sheetReady, hasSpr, sprURL } from './sheet.js';
+await sheetReady;                 // the painted sprite sheet (falls back to drawn art if it fails to load)
 import { icon, pimg, iconize, iconDefs, setProductEmoji } from './art.js';
 setProductEmoji(D.PRODUCTS);
 import { audio, setAmbience } from './audio.js';
@@ -13,6 +15,8 @@ import { audio, setAmbience } from './audio.js';
 const NOTE_C = { 1000: '#7fb3e0', 500: '#f2c94c', 200: '#8ccf86', 100: '#b9a3e3', 50: '#f08a7a', 20: '#f4a261' };
 const COIN_C = { 10: ['#e8d08a', '#c9c2b8'], 5: ['#f0cf6a', '#d9b44a'], 1: ['#d6dbe2', '#b4bcc8'], 0.25: ['#e3ad7c', '#c48a58'] };
 function moneySVG(v) {
+  const sn = v >= 50 ? 'note_' + v : v === 20 || v === 10 ? 'coin_' + v : null;
+  if (sn && hasSpr(sn)) return `<img class="${v >= 50 ? 'note-svg' : 'coin-svg'} spr-money" src="${sprURL(sn)}" alt="" draggable="false">`;
   if (v >= 20) {
     const c = NOTE_C[v] || '#9fd3bd';
     return `<svg class="note-svg" viewBox="0 0 120 60"><rect x="3" y="3" width="114" height="54" rx="8" fill="${c}" stroke="#5a3d2e" stroke-width="3"/>
@@ -66,6 +70,7 @@ function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch
 function saveJSON(k, v) { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* storage unavailable */ } }
 const prefs = Object.assign({ name: '', color: D.PLAYER_COLORS[0], muted: false }, loadJSON(PREF_KEY));
 const savePrefs = () => saveJSON(PREF_KEY, prefs);
+setCharStyle(prefs.charStyle || 'sprite');
 
 // ---------------------------------------------------------------- audio (see audio.js)
 audio.setSfx(!prefs.muted);
@@ -204,6 +209,16 @@ function swatches(key, list) {
 }
 const chips = (key, list) => list.map(([v, label]) => `<button class="chip-opt ${draft[key] === v ? 'sel' : ''}" data-k="${key}" data-v="${v}">${label}</button>`).join('');
 function renderCreator() {
+  const painted = prefs.charStyle !== '3d';
+  $('.cr-tip').style.visibility = painted ? 'hidden' : '';
+  if (painted) {        // painted characters: pick who you are; the 3D style has the full wardrobe
+    $('#cr-opts').innerHTML = `
+    <div class="cr-row"><span>Body</span><div>${chips('body', BODIES)}</div></div>
+    <div class="cr-row"><span>Apron</span><div>${swatches('apron', D.PLAYER_COLORS)}</div></div>
+    <div class="cr-row cr-note"><span>Style</span><div><p>Painted characters. Want to pick skin, hair and outfit?</p><button class="chip-opt" id="cr-style">Use 3D characters</button></div></div>`;
+    if (preview) preview.set(draft, draft.apron);
+    return;
+  }
   $('#cr-opts').innerHTML = `
     <div class="cr-row"><span>Body</span><div>${chips('body', BODIES)}</div></div>
     <div class="cr-row"><span>Skin</span><div>${swatches('skin', SKIN)}</div></div>
@@ -212,10 +227,16 @@ function renderCreator() {
     <div class="cr-row"><span>Eyes</span><div>${swatches('eye', EYE_COLORS)}</div></div>
     <div class="cr-row"><span>Shirt</span><div>${swatches('shirt', SHIRTS)}</div></div>
     <div class="cr-row"><span>Apron</span><div>${swatches('apron', D.PLAYER_COLORS)}</div></div>
-    <div class="cr-row"><span>Extra</span><div>${chips('acc', ACCS)}</div></div>`;
+    <div class="cr-row"><span>Extra</span><div>${chips('acc', ACCS)}</div></div>
+    <div class="cr-row cr-note"><span>Style</span><div><button class="chip-opt" id="cr-style">Use painted characters</button></div></div>`;
   if (preview) preview.set(draft, draft.apron);
 }
 $('#cr-opts').addEventListener('click', (e) => {
+  if (e.target.closest('#cr-style')) {
+    prefs.charStyle = prefs.charStyle === '3d' ? 'sprite' : '3d'; savePrefs(); setCharStyle(prefs.charStyle);
+    if (preview) preview.L = null;
+    renderCreator(); return;
+  }
   const b = e.target.closest('[data-k]');
   if (!b) return;
   const k = b.dataset.k;
@@ -656,11 +677,17 @@ $('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
 function renderMute() {
   $('#btn-mute').innerHTML = `<span class="ico sm">${icon('sound')}</span> Sound effects: <b>${prefs.muted ? 'off' : 'on'}</b>`;
   $('#btn-music').innerHTML = `<span class="ico sm">${icon('music')}</span> Music: <b>${prefs.musicOff ? 'off' : 'on'}</b>`;
+  $('#btn-style').innerHTML = `<span class="ico sm">${icon('person')}</span> Characters: <b>${prefs.charStyle === '3d' ? '3D' : 'painted'}</b>`;
   audio.setSfx(!prefs.muted); audio.setMusic(!prefs.musicOff);
 }
 renderMute();
 $('#btn-mute').onclick = () => { prefs.muted = !prefs.muted; savePrefs(); renderMute(); };
 $('#btn-music').onclick = () => { prefs.musicOff = !prefs.musicOff; savePrefs(); renderMute(); };
+$('#btn-style').onclick = () => {          // swap painted / 3D characters (rebuilds the scene)
+  prefs.charStyle = prefs.charStyle === '3d' ? 'sprite' : '3d'; savePrefs();
+  if (host && host.solo) host.save();
+  location.reload();
+};
 $('#btn-howto').onclick = () => { openModal('notebook'); setTab('notebook', 'help'); };
 $('#btn-quit').onclick = () => { if (host && host.solo) host.save(); location.href = location.pathname; };
 

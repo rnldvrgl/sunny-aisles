@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import * as D from './shared/data.js';
 import { productCanvas } from './art.js';
 import { buildChar3D } from './char3d.js';
+import { sprCanvas, hasSpr } from './sheet.js';
 import { drawChibi, drawCat, PROPS, ART, SKIN, HAIR_COLORS, EYE_COLORS, CW, CH } from './sprites.js';
 
 const { W, H } = D;
@@ -274,7 +275,12 @@ function charTex(L, view, frame, face, carry, basket) {
     drawChibi(g, L, view === 'left' || view === 'right' ? 'side' : view, frame, f, carry, basket);
   });
 }
-const catTex = (pose, mirror) => lruTex(`cat|${pose}|${mirror ? 1 : 0}`, 96, 96, (g) => { if (mirror) { g.translate(96, 0); g.scale(-1, 1); } drawCat(g, pose); });
+const CAT_SPR = { sit: ['cat_sit'], walk: ['cat_walk'], nap: ['cat_nap'] };   // walk faces right, like the drawn cat
+const catTex = (pose, mirror) => {
+  const s = CAT_SPR[pose];
+  if (CHAR_STYLE === 'sprite' && s && hasSpr(s[0])) return sprTex(s[0], mirror);
+  return lruTex(`cat|${pose}|${mirror ? 1 : 0}`, 96, 96, (g) => { if (mirror) { g.translate(96, 0); g.scale(-1, 1); } drawCat(g, pose); });
+};
 const propTex = (name) => lruTex('prop|' + name, 96, 128, (g) => PROPS[name](g));
 const artTex = (name) => canvasTex('art:' + name, ART[name][0] * 2, ART[name][1] * 2, (g) => { g.scale(2, 2); ART[name][2](g); });
 function artSprite(name, h, cy = 0.02) {
@@ -286,6 +292,8 @@ function artSprite(name, h, cy = 0.02) {
 const NOTE_COL = { 1000: '#7fb3e0', 500: '#f2c94c', 200: '#8ccf86', 100: '#b9a3e3', 50: '#f08a7a', 20: '#f4a261' };
 const moneyTex = (v) => canvasTex('money:' + v, 240, 132, (g) => {
   g.lineJoin = 'round';
+  const sn = v >= 50 ? 'note_' + v : v === 20 || v === 10 ? 'coin_' + v : null;
+  if (sn && hasSpr(sn)) { const c = sprCanvas(sn), k = Math.min(232 / c.width, 124 / c.height); g.drawImage(c, 120 - c.width * k / 2, 66 - c.height * k / 2, c.width * k, c.height * k); return; }
   if (v === 'card') { g.fillStyle = '#7ec4e8'; g.beginPath(); g.roundRect(8, 10, 224, 112, 16); g.fill(); g.lineWidth = 7; g.strokeStyle = '#5a3d2e'; g.stroke(); g.fillStyle = '#5a3d2e'; g.fillRect(8, 34, 224, 20); g.fillStyle = '#ffd36b'; g.beginPath(); g.roundRect(28, 70, 46, 32, 6); g.fill(); g.stroke(); return; }
   g.save(); g.translate(120, 66); g.rotate(-0.12);
   g.fillStyle = NOTE_COL[v] || '#9fd3bd'; g.beginPath(); g.roundRect(-108, -52, 216, 104, 14); g.fill(); g.lineWidth = 7; g.strokeStyle = '#5a3d2e'; g.stroke();
@@ -308,7 +316,7 @@ export function lookSpec(L, color) {
   L = L || {};
   const apron = L.apron || color || '#ff8fab';
   const o = { body: L.body === 'boy' ? 'boy' : 'girl', skin: SKIN[L.skin ?? 0] || SKIN[0], hair: L.hair ?? 0, hairColor: L.hairColor || '#5b3a29', eye: L.eye || EYE_COLORS[1],
-    shirt: L.shirt || '#fff7ee', apron, acc: L.acc || 'clip', cap: L.acc === 'cap' ? apron : null };
+    shirt: L.shirt || '#fff7ee', apron, acc: L.acc || 'clip', cap: L.acc === 'cap' ? apron : null, spr: L.spr || (L.body === 'boy' ? 'boy' : 'girl') };
   o.key = JSON.stringify(o);
   return o;
 }
@@ -316,7 +324,8 @@ function customerLook(c) {
   const n = c.look, boy = Math.floor(n / 7) % 2 === 1;
   const o = { body: boy ? 'boy' : 'girl', skin: SKIN[n % SKIN.length], hair: boy ? [6, 7, 4, 2][n % 4] : [0, 1, 3, 5, 2][n % 5], hairColor: HAIR_COLORS[(n * 3) % HAIR_COLORS.length], eye: EYE_COLORS[n % EYE_COLORS.length],
     shirt: new THREE.Color().setHSL(n / 360, 0.55, 0.78).getStyle(), apron: null,
-    acc: n % 5 === 0 ? 'glasses' : !boy && n % 3 === 0 ? 'bow' : !boy && n % 11 === 0 ? 'clip' : null, cap: n % 9 === 0 ? new THREE.Color().setHSL(((n + 120) % 360) / 360, 0.5, 0.6).getStyle() : null };
+    acc: n % 5 === 0 ? 'glasses' : !boy && n % 3 === 0 ? 'bow' : !boy && n % 11 === 0 ? 'clip' : null, cap: n % 9 === 0 ? new THREE.Color().setHSL(((n + 120) % 360) / 360, 0.5, 0.6).getStyle() : null,
+    spr: CUSTOMER_SETS[n % CUSTOMER_SETS.length] };
   o.key = JSON.stringify(o);
   return o;
 }
@@ -324,7 +333,7 @@ function staffLook(role) {
   const st = D.STAFF[role], ri = Object.keys(D.STAFF).indexOf(role);
   const boy = ri % 2 === 0;
   const o = { body: boy ? 'boy' : 'girl', skin: SKIN[(ri * 2) % SKIN.length], hair: boy ? [6, 7, 4][ri % 3] : [1, 3, 5, 0][ri % 4], hairColor: HAIR_COLORS[(ri * 2 + 1) % HAIR_COLORS.length], eye: EYE_COLORS[ri % EYE_COLORS.length],
-    shirt: '#fffaf0', apron: st.color, acc: null, cap: role === 'porter' || role === 'janitor' ? st.color : null };
+    shirt: '#fffaf0', apron: st.color, acc: null, cap: role === 'porter' || role === 'janitor' ? st.color : null, spr: SPR_SETS[role] ? role : null };
   o.key = JSON.stringify(o);
   return o;
 }
@@ -337,9 +346,73 @@ function blobShadow(r = 1) {
   m.rotation.x = -Math.PI / 2; m.position.y = 0.012; m.scale.setScalar(r);
   return m;
 }
+// ---- painted characters from the sprite sheet (sheet.js), standing in the shop as billboards
+let CHAR_STYLE = 'sprite';
+export const setCharStyle = (s) => { CHAR_STYLE = s === '3d' ? '3d' : 'sprite'; };
+const SPR_PX = 1.5 / 178;                  // world units per sheet pixel (the boy is ~178 px tall)
+// Each set lists the drawings it has; base = which way its side/¾ art faces.
+const SPR_SETS = {
+  boy: { front: 'boy_front', side: 'boy_side', back: 'boy_back', walk: ['boy_walk1', 'boy_walk2'], carry: ['boy_carry1', 'boy_carry2'], base: 'left' },
+  girl: { front: 'girl_wave', base: 'right' },
+  cashier: { front: 'girl_scan', base: 'left' },
+  janitor: { front: 'staff_janitor', base: 'left' }, porter: { front: 'staff_porter', base: 'left' }, stocker: { front: 'staff_stocker', base: 'right' },
+  buyer: { front: 'staff_buyer', base: 'right' }, opener: { front: 'staff_opener', base: 'left' }, bagger: { front: 'staff_bagger', base: 'right' }, courier: { front: 'staff_courier', base: 'left' },
+  grandma: { front: 'cust_grandma', base: 'right', hasBasket: true }, beanie: { front: 'cust_beanie', base: 'left' }, mum: { front: 'cust_mum', base: 'right', hasBasket: true },
+  kid: { front: 'cust_kid', base: 'right' }, office: { front: 'cust_office', base: 'right' }, raincoat: { front: 'cust_raincoat', base: 'right' },
+};
+export const CUSTOMER_SETS = ['grandma', 'beanie', 'mum', 'kid', 'office', 'raincoat'];
+const sprTexCache = new Map();
+function sprTex(name, mirror) {
+  const k = name + (mirror ? '|m' : '');
+  let t = sprTexCache.get(k);
+  if (!t) { t = new THREE.CanvasTexture(sprCanvas(name, mirror)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; sprTexCache.set(k, t); }
+  return t;
+}
+function sprBoard(name, mirror = false) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: sprTex(name, mirror), alphaTest: 0.45 }));
+  sp.center.set(0.5, 0.01); sizeBoard(sp, name);
+  return sp;
+}
+function sizeBoard(sp, name) { const c = sprCanvas(name); sp.scale.set(c.width * SPR_PX, c.height * SPR_PX, 1); }
+const useSprites = (L) => CHAR_STYLE === 'sprite' && L && L.spr && SPR_SETS[L.spr] && hasSpr(SPR_SETS[L.spr].front);
+function buildSpriteChar(L) {
+  const set = SPR_SETS[L.spr], root = new THREE.Group();
+  const body = sprBoard(set.front); root.add(body);
+  const box = hasSpr('x_box') ? sprBoard('x_box') : null;
+  if (box) { box.scale.multiplyScalar(0.8); box.center.set(0.5, 0.5); box.position.set(0, 0.62, 0.02); box.visible = false; box.renderOrder = 2; root.add(box); }
+  const bsk = hasSpr('x_basket') ? sprBoard('x_basket') : null;
+  if (bsk) { bsk.scale.multiplyScalar(0.62); bsk.center.set(0.5, 0.5); bsk.position.set(0.22, 0.48, 0.02); bsk.visible = false; bsk.renderOrder = 2; root.add(bsk); }
+  let phase = Math.random() * 6, step = 0, shown = '';
+  return {
+    root, sprite: true,
+    update(dt, o = {}) {
+      const view = o.view || 'front', walking = !!o.walk;
+      phase += dt * (walking ? 11 : 2.2);
+      if (walking) step += dt; else step = 0;
+      const f = Math.floor(step / 0.2) % 2;
+      let name = set.front, faceLeft = set.base === 'left';
+      if (o.carry && set.carry) name = set.carry[walking ? f : 0];
+      else if (view === 'back' && set.back) name = set.back;
+      else if (walking && set.walk) name = set.walk[f];
+      else if ((view === 'left' || view === 'right') && set.side) name = set.side;
+      // flip so the drawing faces where the character is heading
+      const mirror = view === 'right' ? faceLeft : view === 'left' ? !faceLeft : false;
+      const key = name + (mirror ? '|m' : '');
+      if (key !== shown) { shown = key; body.material.map = sprTex(name, mirror); body.material.needsUpdate = true; sizeBoard(body, name); }
+      // a paper-doll hop while walking, a slow breath while standing
+      body.position.y = walking ? Math.abs(Math.sin(phase)) * 0.06 : 0;
+      body.material.rotation = walking ? Math.sin(phase) * 0.05 : 0;
+      const br = walking ? 1 : 1 + Math.sin(phase) * 0.012;
+      const c = sprCanvas(name); body.scale.set(c.width * SPR_PX * (2 - br), c.height * SPR_PX * br, 1);
+      if (box) { box.visible = !!o.carry && !set.carry; box.position.y = 0.62 + body.position.y; }
+      if (bsk) { bsk.visible = !!o.basket && !set.hasBasket; bsk.position.y = 0.48 + body.position.y; bsk.position.x = mirror === faceLeft ? 0.22 : -0.22; }
+    },
+  };
+}
+function buildModel(L) { return useSprites(L) ? buildSpriteChar(L) : buildChar3D(L); }
 function makeChar(L) {
   const root = new THREE.Group();
-  const model = buildChar3D(L);          // a real 3D chibi (see char3d.js)
+  const model = buildModel(L);           // a painted sprite, or a 3D chibi (char3d.js)
   root.add(model.root, blobShadow());
   const bubble = sprite(null, 0.5); bubble.position.y = 1.86; bubble.visible = false; root.add(bubble);
   const tag = sprite(null, 0.24); tag.position.y = 1.62; tag.visible = false; root.add(tag);
@@ -382,7 +455,7 @@ export class CharPreview {
     if (this.L && this.L.key === L.key) return;
     this.L = L;
     if (this.model) this.scene.remove(this.model.root);
-    this.model = buildChar3D(L); this.scene.add(this.model.root);
+    this.model = buildModel(L); this.scene.add(this.model.root);
   }
   render(dt) {
     const c = this.canvas, w = c.clientWidth, h = c.clientHeight;
@@ -392,7 +465,7 @@ export class CharPreview {
     if (this.drag == null) this.spin += dt * 0.25;
     this.model.root.rotation.y = this.spin;
     const face = this.blink < 0 ? 'blink' : Math.sin(this.t * 0.7) > 0.6 ? 'happy' : 'normal';
-    this.model.update(dt, { walk: false, face });
+    this.model.update(dt, { walk: false, face, view: 'front' });
     this.renderer.render(this.scene, this.camera);
   }
 }
@@ -833,7 +906,7 @@ export class World {
     // ---- Delivery truck: drives up, drops the boxes by the door, drives off
     this.truck = artSprite('truck', 2.4); this.truck.position.set(-24, 0, -4.3); this.truck.visible = false; S.add(this.truck);
     this.truckState = 'away'; this.truckT = 0; this.lastPallet = null; this.doorHold = 0;
-    const cour = makeChar(lookSpec({ body: 'boy', skin: 2, hair: 6, hairColor: '#2d2a3a', eye: '#7a4a2a', shirt: '#7ec4cf', apron: '#f4a261', acc: 'cap' }, '#f4a261'));
+    const cour = makeChar(lookSpec({ body: 'boy', skin: 2, hair: 6, hairColor: '#2d2a3a', eye: '#7a4a2a', shirt: '#7ec4cf', apron: '#f4a261', acc: 'cap', spr: 'courier' }, '#f4a261'));
     cour.root.visible = false; S.add(cour.root);
     cour.stack = [0, 1].map(i => { const b = artSprite('carton', 0.34, 0.5); b.position.set(0, 0.98 + i * 0.27, 0.3); b.visible = false; cour.root.add(b); return b; });
     this.courier = Object.assign(cour, { queue: 0, busy: false, leg: 0, hold: 0, x: 0, y: 0 });
@@ -1287,7 +1360,12 @@ export class World {
     const cv = facingView(C.angle, this.camPos, this.camLook);
     const pose = moving ? 'walk' : cat.state === 'nap' ? 'nap' : 'sit';
     const ctex = catTex(pose, pose === 'walk' ? cv === 'left' : false);
-    if (C.body.material.map !== ctex) { C.body.material.map = ctex; C.body.material.needsUpdate = true; }
+    if (C.body.material.map !== ctex) {
+      C.body.material.map = ctex; C.body.material.needsUpdate = true;
+      const im = ctex.image, sheet = im && im.width !== 192;            // sheet drawings keep their own shape
+      C.body.scale.set(sheet ? im.width * SPR_PX * 0.9 : 0.62, sheet ? im.height * SPR_PX * 0.9 : 0.62, 1);
+      C.body.center.set(0.5, sheet ? 0.03 : 0.06);
+    }
     C.body.position.y = moving ? Math.abs(Math.sin(t * 14)) * 0.03 : 0;
     for (const ch of this.chars.values()) this.paintChar(ch);
 
@@ -1694,8 +1772,8 @@ export class World {
   }
   // Draw the sprite frame that matches the character's view, step and mood.
   paintChar(ch) {
-    ch.model.root.rotation.y = ch.angle;
-    ch.model.update(this._dt || 0.016, { walk: ch.walk > 0, face: ch.face, carry: ch.carry, basket: ch.basket });
+    if (!ch.model.sprite) ch.model.root.rotation.y = ch.angle;
+    ch.model.update(this._dt || 0.016, { walk: ch.walk > 0, face: ch.face, carry: ch.carry, basket: ch.basket, view: ch.view });
     return;
     // a soft bounce while walking, a slow breath while standing
     ch.phase = (ch.phase ?? Math.random() * 6) + 0.016 * (ch.walk ? 11 : 2.2);

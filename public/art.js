@@ -1,7 +1,17 @@
 // Hand-drawn style art made in code: product packages (canvas) and UI icons (SVG).
 // Everything uses the same soft palette and warm brown ink outlines.
 
+import { hasSpr, sprCanvas, sprURL } from './sheet.js';
+
 const INK = '#5a3d2e';
+// Products and icons that have a painting on the sprite sheet (the rest keep their drawn art).
+const PROD_SPR = { rice: 'p_sack', flour: 'p_flourbag', soup: 'p_can', coffee: 'p_coffee', oil: 'p_oil', honey: 'p_honey', pretzel: 'p_pretzel', peanuts: 'p_peanuts',
+  lolly: 'p_lolly', choc: 'p_choc', candy: 'p_candy', soda: 'p_soda', boba: 'p_bubbletea', milk: 'p_milk', cheese: 'p_cheese', eggs: 'p_eggs', apple: 'p_apple',
+  banana: 'p_banana', carrot: 'p_carrot', tomato: 'p_tomato', baguette: 'p_baguette', bagel: 'p_bagel', icecream: 'p_icecream', pizza: 'p_pizza', dumpling: 'p_dumplings' };
+const ICON_SPR = { till: 'i_till', truck: 'i_truck', staff: 'i_boy', person: 'i_girl', notebook: 'i_notebook', bulb: 'i_bulb', hammer: 'i_hammer', build: 'i_hammer',
+  missions: 'i_missions', mail: 'i_mail', cat: 'i_cat', basket: 'i_basket', card: 'i_card', cash: 'i_cash', heart: 'i_heart', fire: 'i_fire', medal: 'i_medal',
+  check: 'i_check', gift: 'i_gift', music: 'i_music', sound: 'i_sound', calendar: 'i_calendar', trophy: 'i_trophy' };
+export const sheetIcon = (name) => ICON_SPR[name] && hasSpr(ICON_SPR[name]) ? `<img class="ic ic-spr" src="${sprURL(ICON_SPR[name])}" alt="" draggable="false">` : '';
 
 // ---------------------------------------------------------------- products
 // Every product has its own drawing (128×128, standing on the bottom edge), so a
@@ -271,7 +281,12 @@ export function productCanvas(id) {
   const g = c.getContext('2d');
   g.lineJoin = 'round'; g.lineCap = 'round';
   g.fillStyle = 'rgba(90,60,40,.16)'; ell(g, 64, 118, 40, 7); g.fill();     // soft ground shadow
-  (PRODUCTS_ART[id] || PRODUCTS_ART.flour)(g);
+  const sn = PROD_SPR[id];
+  if (sn && hasSpr(sn)) {          // the painted product, standing on the bottom edge
+    const s = sprCanvas(sn), k = Math.min(116 / s.width, 112 / s.height);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(s, 64 - s.width * k / 2, 121 - s.height * k, s.width * k, s.height * k);
+  } else (PRODUCTS_ART[id] || PRODUCTS_ART.flour)(g);
   prodCache.set(id, c);
   return c;
 }
@@ -385,7 +400,7 @@ Object.assign(ICONS, {
   ice: SVG(`<rect x="10" y="12" width="40" height="40" rx="9" fill="${F('blue')}" transform="rotate(-8 30 32)"/>${SHINE(24, 22, 6, 3)}`),
   sleep: SVG(`<path d="M40 7a25 25 0 1 0 17 37A21 21 0 0 1 40 7z" fill="${F('purple')}"/><text x="46" y="24" font-family="Fredoka, sans-serif" font-weight="700" font-size="14" fill="${INK}" stroke="none">z</text>`),
 });
-export const icon = (name) => ICONS[name] || '';
+export const icon = (name) => sheetIcon(name) || ICONS[name] || '';
 // Shared gradients, injected once at the top of the page (ids must resolve to a rendered <svg>).
 export const iconDefs = () => `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.keys(SH).map(grad).join('')}</defs></svg>`;
 
@@ -407,7 +422,7 @@ export function setProductEmoji(list) { PROD_EMOJI = Object.fromEntries(list.map
 const EMOJI_RE = /\p{Extended_Pictographic}\uFE0F?/gu;
 export const iconize = (html) => String(html).replace(EMOJI_RE, (e) => {
   const k = EMOJI_ICON[e] || EMOJI_ICON[e.replace('\uFE0F', '')] || EMOJI_ICON[e + '\uFE0F'];
-  if (k) return `<span class="ic-inline">${ICONS[k]}</span>`;
+  if (k) return `<span class="ic-inline">${icon(k)}</span>`;
   const p = PROD_EMOJI && (PROD_EMOJI[e] || PROD_EMOJI[e.replace('\uFE0F', '')]);
   if (p) return `<img class="ic-inline" src="${productURL(p)}" alt="" draggable="false">`;
   return e;

@@ -1490,3 +1490,14 @@ body:has(.cash-drawer.open) .till-panel { display: none; }
 .jg-stage.till .jg-total { grid-auto-flow: column; align-items: baseline; gap: 12px; padding: 6px 18px; border-radius: 999px; background: #fff7ee; color: #4a3b42; text-shadow: none; box-shadow: 0 4px 0 rgba(90,61,46,.25); }
 .jg-stage.till .jg-total b { display: block; color: #3f7d5a; font-size: clamp(28px, 4vw, 46px); }
 @keyframes sum-pop { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
+
+/* v16: painted sprite-sheet art (icons, money) */
+img.ic-spr { display: block; width: 100%; height: 100%; object-fit: contain; }
+.ic-inline img.ic-spr { display: inline-block; }
+img.spr-money { object-fit: contain; display: block; }
+.cr-note p { margin: 0 0 6px; font-size: var(--fs-sm); color: var(--ink-soft, #7a6a60); }
+.cd-stack img.spr-money { width: 100%; height: 100%; display: block; }
+.given-money img.spr-money, .tray-item img.spr-money, .jg-placed img.spr-money { width: 100%; height: auto; display: block; }
+.given-money .gm img.coin-svg { width: 52px; }
+.jg-money img.spr-money { width: 100%; height: auto; display: block; pointer-events: none; }
+.tray-item img.spr-money { animation: card-in .25s; }
