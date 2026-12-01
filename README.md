@@ -77,7 +77,8 @@ A new game starts with the **character creator**: pick your shopkeeper (skin, ha
 
 | Action | Keyboard / mouse | Phone |
 | --- | --- | --- |
-| Move | click the floor (no keyboard movement) | tap the floor |
+| Move | WASD or arrow keys, or click the floor | tap the floor |
+| Look around | hold the left button and drag; mouse wheel zooms | drag with one finger; pinch to zoom |
 | Interact | click the object, or the green 👆 pill when you're next to something | tap the object |
 | Till / Wholesaler / Missions / Notebook / Edit | T / B / M / N / G | bottom & side buttons |
 | Back / pause | Esc / P | Back, ⏸ |

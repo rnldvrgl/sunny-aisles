@@ -817,6 +817,10 @@ export class World {
     // ---- Delivery truck: drives up, drops the boxes by the door, drives off
     this.truck = artSprite('truck', 2.4); this.truck.position.set(-24, 0, -4.3); this.truck.visible = false; S.add(this.truck);
     this.truckState = 'away'; this.truckT = 0; this.lastPallet = null; this.doorHold = 0;
+    const cour = makeChar(lookSpec({ body: 'boy', skin: 2, hair: 6, hairColor: '#2d2a3a', eye: '#7a4a2a', shirt: '#7ec4cf', apron: '#f4a261', acc: 'cap' }, '#f4a261'));
+    cour.root.visible = false; S.add(cour.root);
+    cour.stack = [0, 1].map(i => { const b = artSprite('carton', 0.36, 0.5); b.position.set(0, 1.12 + i * 0.3, 0.05); b.visible = false; cour.root.add(b); return b; });
+    this.courier = Object.assign(cour, { queue: 0, busy: false, leg: 0, hold: 0, x: 0, y: 0 });
     this.flyers = []; this.toPallet = 0;
   }
 
@@ -830,7 +834,7 @@ export class World {
       const f = this.flyers[i];
       f.t += dt;
       if (f.t < 0) continue;
-      const u = Math.min(1, f.t / f.dur), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+      const u = Math.min(1, f.t / f.dur), e = 1 - (1 - u) ** 3;   // ease-out: quick start, gentle landing
       f.sp.visible = true;
       bez3(f.sp.position, ...f.pts, e);
       const sq = 1 + Math.sin(u * Math.PI) * 0.15;
@@ -1030,23 +1034,26 @@ export class World {
       // Build mode keeps a comfortable zoom; a wide shop pans sideways (drag the floor).
       const R = D.wallX(s.zone) + 1, fitW = Math.min(R - 0.5, 18.5);
       this.editW = fitW;
-      const half = fitW / 2, lo = half, hi = Math.max(half, R - half);
+      const half = fitW / 2, lo = Math.min(half, R / 2 - 3), hi = Math.max(R - half, R / 2 + 3);
       this.editX = Math.min(hi, Math.max(lo, this.editX ?? lo));
       const look = v3(this.editX, 0, H / 2 - 0.2);
       const d = this.fitDist(fitW, H * 0.75) * 1.02;
       return { look, pos: look.clone().addScaledVector(v3(0, 0.86, 0.5).normalize(), d) };
     }
-    if (ctx.view === 'world' && s.story <= 2 && (this.truckState === 'coming' || this.truckState === 'parked' || this.flyers.length)) {
+    if (ctx.view === 'world' && s.story <= 2 && (this.truckState === 'coming' || this.truckState === 'parked' || this.flyers.length || this.courier.busy)) {
       // eye level, looking out through the shop window at the street
       const look = v3(9.6, 1.25, -2.2);
       return { look, pos: look.clone().add(v3(0, 1.3, 9.4 * (a < 1 ? 1.25 : 1))) };
     }
+    // Shop view: a low, friendly angle facing the back wall (shelves and the shop window),
+    // following you sideways. Drag to look around; walking brings the camera back.
     const p = ctx.selfPos || { x: W / 2, y: H / 2 };
-    const zoom = a < 0.8 ? 1.55 : a < 1.3 ? 1.2 : 1;
-    const R = D.wallX(s.zone) + 1;
-    const look = v3(Math.min(Math.max(6, R - 6), Math.max(6, p.x)), 0.4, Math.min(H - 3.5, Math.max(3.5, p.y)) - 0.4);
-    // A slightly lower angle so you can see the characters' faces.
-    return { look, pos: look.clone().add(v3(0, 7.4 * zoom, 8.6 * zoom)) };
+    const zoom = (a < 0.8 ? 1.45 : a < 1.3 ? 1.15 : 1) * (this.zoom || 1);
+    const R = D.wallX(s.zone) + 1, halfW = Math.min(R / 2, 5.5 * zoom * Math.max(1, a / 1.6));
+    const fx = this.free ? this.free.x : p.x, fz = this.free ? this.free.z : p.y - 2.2;
+    this.free && (this.free.x = Math.min(R - halfW, Math.max(halfW, this.free.x)), this.free.z = Math.min(H - 4.5, Math.max(2.4, this.free.z)));
+    const look = v3(Math.min(R - halfW, Math.max(halfW, fx)), 0.9, Math.min(H - 4.5, Math.max(2.4, fz)));
+    return { look, pos: look.clone().add(v3(0, 5.0 * zoom, 8.6 * zoom)) };
   }
 
   // ---------------- per-frame sync
@@ -1266,9 +1273,12 @@ export class World {
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const f = this.floats[i];
       f.t += dt;
-      if (f.t > 1.4) { this.scene.remove(f.s); this.floats.splice(i, 1); continue; }
-      f.s.position.y = f.y0 + f.t * 0.7;
-      f.s.material.opacity = Math.min(1, 2.4 - f.t * 1.7);
+      if (f.t > 1.8) { this.scene.remove(f.s); this.floats.splice(i, 1); continue; }
+      const u = Math.min(1, f.t / 0.35), pop = 1 + 2.2 * (u - 1) ** 3 + 1.2 * (u - 1) ** 2;   // ease-out-back
+      if (!f.w0) { f.w0 = f.s.scale.x; f.h0 = f.s.scale.y; }
+      f.s.scale.set(f.w0 * pop, f.h0 * pop, 1);
+      f.s.position.y = f.y0 + Math.sqrt(f.t) * 0.55;
+      f.s.material.opacity = Math.min(1, 3.2 - f.t * 1.8);
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -1285,12 +1295,8 @@ export class World {
     if (arrived) {
       if (this.truckState !== 'coming' && this.truckState !== 'parked') T.position.x = STOP;
       this.truckState = 'parked'; this.truckT = 1.2 + arrived * 0.2;
-      for (let i = 0; i < arrived; i++) {
-        const idx = pal - arrived + i, to = this.palletSlot(Math.min(idx, 5));
-        const from = v3(STOP - 1.0, 0.9, -4.1);
-        this.toPallet++; this.doorHold = 2.2;
-        this.fly(artSprite('carton', 0.42, 0.5), [from, v3(9.2, 2.2, -2.6), v3(9.0, 1.3, 0.2), to], 1.0, i * 0.22, () => { this.toPallet = Math.max(0, this.toPallet - 1); }, { spin: 0.35 });
-      }
+      // the delivery person walks them in, up to three boxes a trip
+      this.toPallet += arrived; this.courier.queue += arrived;
     } else if (pend != null && pend < LEAD && (this.truckState === 'away' || this.truckState === 'leaving')) {
       if (this.truckState === 'leaving') T.position.x = -24;
       this.truckState = 'coming';
@@ -1302,6 +1308,7 @@ export class World {
     } else if (this.truckState === 'parked') {
       T.position.x += (STOP - T.position.x) * Math.min(1, dt * 6);
       this.truckT -= dt;
+      if (this.courier.busy || this.courier.queue) this.truckT = Math.max(this.truckT, 0.8);
       if (this.truckT <= 0 && !(pend != null && pend < LEAD)) { this.truckState = 'leaving'; this.truckV = 0; }
     } else if (this.truckState === 'leaving') {
       this.truckV = Math.min(12, (this.truckV || 0) + dt * 6);
@@ -1309,11 +1316,47 @@ export class World {
       if (T.position.x > W + 28) this.truckState = 'away';
     }
     T.visible = this.truckState !== 'away';
+    this.updateCourier(s, dt, STOP, pend);
     const moving = Math.abs(T.position.x - x0) > 0.001;
     T.position.y = moving ? Math.abs(Math.sin(this.t * 18)) * 0.03 : 0;
     // keep the cab pointing the way it drives, whichever side we look from
     const flip = this.camLook.z > this.camPos.z ? -1 : 1;
     T.scale.x = Math.abs(T.scale.x) * flip;
+  }
+
+  updateCourier(s, dt, STOP, pend) {
+    const C = this.courier, P = D.PALLET;
+    // route: truck → shop door → pallet → back
+    const path = [[STOP - 1.2, -3.7], [9, -1.2], [9, 1.0], [P.x + 0.5, P.y + 1.25]];
+    if (!C.busy && C.queue && this.truckState === "parked" && Math.abs(this.truck.position.x - STOP) < 0.2 && !(pend != null && pend < 1.2)) {
+      C.busy = true; C.carry = Math.min(3, C.queue); C.queue -= C.carry; C.leg = 1; C.dir = 1; C.hold = 0.35;
+      [C.x, C.y] = path[0]; C.root.userData.px = null;
+    }
+    C.root.visible = C.busy;
+    if (!C.busy) return;
+    C.stack.forEach((b, i) => { b.visible = C.dir > 0 && i < C.carry - 1; b.position.y = 1.12 + i * 0.3 + Math.sin(this.t * 9 + i) * 0.015; });
+    C.carry && (C.basket = false);
+    if (C.hold > 0) { C.hold -= dt; }
+    else {
+      const [tx, ty] = path[C.leg], dx = tx - C.x, dy = ty - C.y, d = Math.hypot(dx, dy), sp = 3.4 * dt;
+      if (d <= sp) {
+        C.x = tx; C.y = ty;
+        if (C.dir > 0 && C.leg === path.length - 1) {          // drop the boxes on the pallet
+          this.toPallet = Math.max(0, this.toPallet - C.carry); C.dir = -1; C.hold = 0.45; C.face = 'happy';
+          this.floatText(P.x + 0.5, P.y + 0.5, `📦 +${C.carry}`, '#9a6a12', 1.3);
+        } else if (C.dir < 0 && C.leg === 0) { C.busy = false; C.root.visible = false; return; }
+        else C.leg += C.dir;
+        if (C.dir > 0 && C.leg === 2) this.doorHold = 1.5;
+        if (C.dir < 0 && C.leg === 1) this.doorHold = 1.5;
+      } else { C.x += dx / d * sp; C.y += dy / d * sp; }
+    }
+    const [nx, ny] = path[Math.max(0, Math.min(path.length - 1, C.leg))];
+    this.moveChar(C, C.x, C.y, Math.atan2(nx - C.x, ny - C.y), dt, false);
+    C.carry && (C.carryOn = C.dir > 0);
+    C.carry = C.dir > 0 ? C.carry : C.carry;
+    setFace(C, C.dir > 0 ? 'normal' : 'happy', dt);
+    const tex = charTex(C.L, C.view, C.frame, C.face, C.dir > 0, false);
+    if (C.body.material.map !== tex) { C.body.material.map = tex; C.body.material.needsUpdate = true; }
   }
 
   updateTill(s, st, i, dt, focused) {
@@ -1463,6 +1506,14 @@ export class World {
     const r = this.canvas.getBoundingClientRect();
     return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, behind: v.z > 1 };
   }
+  // drag in the shop view: look around (until you walk again)
+  panWorld(dx, dy, s, selfPos) {
+    if (!this.free) this.free = { x: this.camLook.x, z: this.camLook.z };
+    const k = (8 * (this.zoom || 1)) / Math.max(1, this.canvas.clientWidth) * 1.6;
+    this.free.x -= dx * k; this.free.z -= dy * k * 1.4;
+  }
+  follow() { this.free = null; }
+  zoomBy(f) { this.zoom = Math.min(1.5, Math.max(0.7, (this.zoom || 1) * f)); }
   panEdit(px) { if (this.editX != null) this.editX += px * (this.editW || 18) / Math.max(1, this.canvas.clientWidth); }
   // A point on a shelf row, for the guide's pointing hand.
   rowPoint(fid, r) {
@@ -1536,5 +1587,11 @@ export class World {
   paintChar(ch) {
     const tex = charTex(ch.L, ch.view, ch.frame, ch.face, ch.carry, ch.basket);
     if (ch.body.material.map !== tex) { ch.body.material.map = tex; ch.body.material.needsUpdate = true; }
+    // a soft bounce while walking, a slow breath while standing
+    ch.phase = (ch.phase ?? Math.random() * 6) + 0.016 * (ch.walk ? 11 : 2.2);
+    const bob = ch.walk ? Math.abs(Math.sin(ch.phase)) * 0.045 : 0;
+    const breathe = ch.walk ? 1 : 1 + Math.sin(ch.phase) * 0.018;
+    ch.body.position.y = bob;
+    ch.body.scale.set(CHAR_H * CW / CH * (2 - breathe), CHAR_H * breathe, 1);
   }
 }

@@ -355,6 +355,7 @@ function openEdit() {
 let walk = null;
 function walkThen(goals, fn) {
   const me = host.self;
+  world.follow();
   const sx = Math.floor(me.x), sy = Math.floor(me.y);
   if (goals.has(key(sx, sy))) { walk = null; if (fn) fn(); return; }
   const path = bfs(grid(S()), sx, sy, goals);
@@ -444,6 +445,7 @@ function tapWorld(cx, cy) {
 
 // ---------------------------------------------------------------- keyboard
 const keys = new Set();
+const MOVE_KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 const canvas = $('#game');
 const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT';
 window.addEventListener('keydown', (e) => {
@@ -477,12 +479,13 @@ window.addEventListener('keydown', (e) => {
     if (k === 'KeyR') shelfTake();
     return;
   }
-  // Moving around is click / tap only: click the floor to walk, click things to use them.
+  // Walk with WASD / arrow keys on a keyboard, or click / tap the floor.
   if (view !== 'world') return;
+  if (MOVE_KEYS[k]) { e.preventDefault(); keys.add(k); walk = null; world.follow(); return; }
   const em = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(k);
   if (em >= 0) return host.send({ c: 'emote', e: D.EMOTES[em] });
 });
-window.addEventListener('keyup', (e) => { if (e.code === 'KeyE' || e.code === 'Space') stopHold(); });
+window.addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyE' || e.code === 'Space') stopHold(); });
 window.addEventListener('blur', () => { keys.clear(); stopHold(); });
 
 // Hover label so you can see what a click will do.
@@ -533,8 +536,30 @@ canvas.addEventListener('pointermove', (e) => {
     world.panEdit(-dx);
   }
 });
+const touches = new Map();
+canvas.addEventListener('pointerdown', (e) => { touches.set(e.pointerId, [e.clientX, e.clientY]); });
+canvas.addEventListener('pointermove', (e) => {
+  if (!host || !down || !e.buttons || view !== 'world') return;
+  if (touches.has(e.pointerId)) {
+    const prev = [...touches.values()];
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.size === 2) {                           // pinch to zoom
+      const now = [...touches.values()], d0 = Math.hypot(prev[0][0] - prev[1][0], prev[0][1] - prev[1][1]), d1 = Math.hypot(now[0][0] - now[1][0], now[0][1] - now[1][1]);
+      if (d0 > 10 && d1 > 10) world.zoomBy(d0 / d1);
+      down.panned = true; return;
+    }
+  }
+  const dx = e.clientX - (down.px ?? down.x), dy = e.clientY - (down.py ?? down.y);
+  if (!down.panned && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 12) return;
+  down.panned = true; down.px = e.clientX; down.py = e.clientY;
+  world.panWorld(dx, dy);
+  canvas.style.cursor = 'grabbing';
+});
+for (const n of ['pointerup', 'pointercancel', 'pointerleave']) canvas.addEventListener(n, (e) => { touches.delete(e.pointerId); if (n !== 'pointerup') canvas.style.cursor = ''; });
+canvas.addEventListener('wheel', (e) => { if (view === 'world' && host) { e.preventDefault(); world.zoomBy(e.deltaY > 0 ? 1.08 : 0.93); } }, { passive: false });
 canvas.addEventListener('pointerup', (e) => {
   if (!host || !down) return;
+  if (down.panned) { down = null; canvas.style.cursor = ''; return; }
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12;
   down = null;
   if (moved || anyModal()) return;
@@ -576,6 +601,7 @@ $('#hud-stock').onclick = () => openModal('stockroom');
 $('#btn-edit').onclick = () => openEdit();
 $('#btn-till').onclick = () => openTill(bestTill());
 $('#door-chip').onclick = () => { if (S().pallet.length) walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); };
+$('#delivery-banner').onclick = () => { if (S().pallet.length) walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); };
 $('#btn-day').onclick = () => { const ph = S().phase; if (ph === 'closed') host.send({ c: 'open' }); else if (ph === 'after') host.send({ c: 'endDay' }); };
 $('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
 function renderMute() {
@@ -665,7 +691,7 @@ function renderWhole() {
   $('#wh-foot').classList.toggle('hidden', whLic);
   let html = '';
   if (whLic) {
-    html += '<div class="rows">';
+    html += `<div class="lic-money">${icon('coin')}<span>You have <b>${money(s.money)}</b></span></div><div class="rows">`;
     for (const [k, c] of Object.entries(D.CATS)) {
       if (!c.license) continue;
       const own = s.licenses[k], lvlOk = s.level >= c.license.lvl;
@@ -1339,19 +1365,30 @@ function layoutHUD() {
   const gap = innerHeight < 561 ? 8 : 14;
   const place = (el, top) => { top = Math.round(top); if (el.dataset.top !== String(top)) { el.dataset.top = top; el.style.top = top + 'px'; } };
   const goal = $('#goal-card').getBoundingClientRect();
-  place($('#side'), goal.bottom + gap);
+  const db = $('#delivery-banner');
+  if (!db.classList.contains('hidden')) {
+    const c = $('#hud-center').getBoundingClientRect(), r = db.getBoundingClientRect();
+    let top = c.bottom + gap;
+    for (const sel of ['#goal-card', '#hud-tr', '#hud-stock']) { const b = $(sel).getBoundingClientRect(); if (b.width && b.left < r.right && b.right > r.left) top = Math.max(top, b.bottom + gap); }
+    place(db, top);
+  }
+  { let top = goal.bottom + gap; const sr = $('#side').getBoundingClientRect(), br = db.getBoundingClientRect();
+    if (!db.classList.contains('hidden') && br.left < sr.right && br.right > sr.left) top = Math.max(top, br.bottom + gap);
+    place($('#side'), top); }
   const cl = $('#checklist');
+  cl.classList.toggle('squeezed', !db.classList.contains('hidden') && innerHeight < 561);
+  cl.classList.toggle('compact', !db.classList.contains('hidden') && (innerWidth < 1100 || innerHeight < 700));
   if (!cl.classList.contains('hidden')) {
     const r = cl.getBoundingClientRect();
     let top = 0;
-    for (const sel of ['#hud-tr', '#hud-stock', '#hud-center', '#goal-card']) {
+    for (const sel of ['#hud-tr', '#hud-stock', '#hud-center', '#goal-card', '#delivery-banner']) {
       const b = $(sel).getBoundingClientRect();
       if (b.width && b.left < r.right && b.right > r.left) top = Math.max(top, b.bottom + gap);
     }
     place(cl, top);
   }
 }
-let lastWeather = '';
+let lastWeather = '', moneyShown = null, moneyAt = 0, deliveryMax = 0;
 function updateHUD() {
   layoutHUD();
   { const s0 = S(); audio.setMood(s0.phase === 'open' || s0.phase === 'closing' ? 'open' : s0.phase === 'summary' || s0.phase === 'after' ? 'night' : 'prep'); setAmbience(s0.weather === 'rain' ? 'rain' : null); }
@@ -1360,7 +1397,27 @@ function updateHUD() {
   const lo = D.xpFor(s.level), hi = D.xpFor(s.level + 1);
   $('#hud-xp').style.width = Math.round(((s.xp - lo) / (hi - lo)) * 100) + '%';
   setText('#hud-rep', s.rep.toFixed(1));
-  setText('#hud-money', money(s.money));
+  const tNow = performance.now(), mdt = Math.min(0.1, (tNow - (moneyAt || tNow)) / 1000); moneyAt = tNow;
+  if (moneyShown == null || Math.abs(s.money - moneyShown) > 1e6) moneyShown = s.money;
+  const before = moneyShown;
+  moneyShown += (s.money - moneyShown) * Math.min(1, mdt * 7);
+  if (Math.abs(s.money - moneyShown) < 0.5) moneyShown = s.money;
+  if (s.money > before + 0.5 && !$('.money-pill').classList.contains('bump')) { const mp = $('.money-pill'); mp.classList.add('bump'); setTimeout(() => mp.classList.remove('bump'), 400); }
+  setText('#hud-money', money(Math.round(moneyShown * 100) / 100));
+  // big, easy-to-see delivery banner
+  const db = $('#delivery-banner'), pend = s.deliveries.length ? Math.min(...s.deliveries.map(d => d.t)) : 0;
+  if (s.deliveries.length) deliveryMax = Math.max(deliveryMax, pend); else deliveryMax = 0;
+  const unloading = world.courier && (world.courier.busy || world.courier.queue) && world.toPallet > 0;
+  const bannerMode = unloading ? 'coming' : s.pallet.length ? 'here' : s.deliveries.length ? 'coming' : '';
+  db.classList.toggle('hidden', !bannerMode);
+  db.classList.toggle('here', bannerMode === 'here');
+  if (bannerMode === 'coming') {
+    setText('#db-text', unloading ? 'The delivery is coming in…' : `Delivery truck arrives in ${Math.max(1, Math.ceil(pend))}s`);
+    $('#db-fill').style.width = Math.round((1 - pend / Math.max(1, deliveryMax)) * 100) + '%';
+  } else if (bannerMode === 'here') {
+    setText('#db-text', `${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} at the door! Tap to bring them in`);
+    $('#db-fill').style.width = '100%';
+  }
   setText('#hud-stock-n', `${boxesUsed(s)}/${storageCap(s)}`);
   $('#hud-stock').classList.toggle('full', boxesUsed(s) >= storageCap(s));
   const ph = s.phase;
@@ -1410,7 +1467,8 @@ function updateHUD() {
   setText('#combo', `🔥 Happy combo ×${s.combo}`);
   // chips & badges
   const eta = s.deliveries.length ? Math.ceil(Math.min(...s.deliveries.map(d => d.t))) : 0;
-  $('#door-chip').classList.toggle('hidden', !s.pallet.length && !s.deliveries.length);
+  $('#door-chip').classList.add('hidden');   // replaced by the big delivery banner
+  if (false) $('#door-chip').classList.toggle('hidden', !s.pallet.length && !s.deliveries.length);
   $('#door-chip').classList.toggle('coming', !s.pallet.length);
   setText('#door-chip', s.pallet.length ? `📦 ${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} at the door!` : `🚚 Truck arrives in ${Math.max(1, eta)}s`);
   setBadge('#whole-badge', Object.keys(missingItems(s)).length);
@@ -1609,7 +1667,10 @@ function frame(now) {
     const s = S();
     const paused = host.solo && anyModal() && !isOpen('summary');
     if (view === 'world' && !anyModal()) {
-      if (walk) {
+      let kx = 0, ky = 0;
+      for (const k of keys) if (MOVE_KEYS[k]) { kx += MOVE_KEYS[k][0]; ky += MOVE_KEYS[k][1]; }
+      if (kx || ky) { const l = Math.hypot(kx, ky); movePlayer(s, host.self, kx / l, ky / l, dt, playerSpeed(s)); }
+      else if (walk) {
         const me = host.self;
         if (!walk.path.length) { const fn = walk.fn; walk = null; if (fn) fn(); }
         else {
