@@ -19,6 +19,11 @@ const MIME = {
 
 // ---------------------------------------------------------------- static files
 const server = http.createServer((req, res) => {
+  // Health check for Docker / reverse proxies.
+  if (req.url === '/healthz') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ ok: true, rooms: rooms.size, uptime: Math.round(process.uptime()) }));
+  }
   let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (urlPath === '/') urlPath = '/index.html';
   let base = path.join(ROOT, 'public');
@@ -187,6 +192,9 @@ setInterval(() => {
     for (const c of room.clients.values()) c.send(msg);
   }
 }, TICK * 1000);
+
+// Exit promptly on `docker stop` / Ctrl+C. Rooms live in memory, so they end with the process.
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { console.log(`${sig}: shutting down`); process.exit(0); });
 
 server.listen(PORT, () => {
   console.log(`🛒 Sunny Aisles running at http://localhost:${PORT}`);

@@ -1,0 +1,16 @@
+# docker compose up -d   ->  http://<host>:3000
+# Put it behind a reverse proxy with HTTPS for internet play: the proxy must pass WebSocket
+# upgrades on /ws (see README, "Self-hosting with Docker").
+services:
+  sunny-aisles:
+    build: .
+    image: sunny-aisles:latest
+    container_name: sunny-aisles
+    restart: unless-stopped
+    ports:
+      - "${SA_PORT:-3000}:3000"   # host port: SA_PORT=8080 docker compose up -d
+    environment:
+      PORT: "3000"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
