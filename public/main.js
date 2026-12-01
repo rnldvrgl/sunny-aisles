@@ -1466,8 +1466,9 @@ function renderReceipt(s) {
 // Dev shortcut: /?solo jumps straight into a solo game (continues the save if there is one).
 if (new URLSearchParams(location.search).has('solo')) {
   if (ensureWorld()) { host = new LocalHost(loadSave()); enterGame(); }
-  window.__game = { get host() { return host; }, get world() { return world; }, setView, openModal, get view() { return view; } };
 }
+// Read-only handle for the browser tests and the console.
+window.__game = { get host() { return host; }, get world() { return world; }, setView, openModal, get view() { return view; } };
 
 // ---------------------------------------------------------------- guide (in-play tutorial)
 // Lola Pina talks you through the first goals and points at exactly what to tap next.
