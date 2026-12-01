@@ -1,90 +1,84 @@
-// M1 style test: one corner of the shop in the new look. Not part of the game; open /style-test.html.
-// Fixed-yaw orthographic camera at ~46° pitch, flat inked 3D sets (flat3d.js), and chibi sprite sheets
-// (chibi.js) on upright quads so depth sorting against fixtures is exact.
+// M1 style test (soft matte 3D): one corner of the shop in the proposed look. Not part of the game;
+// open /style-test.html. Characters come from chibi3d.js (one skinned mesh each), the set from soft3d.js
+// (one merged mesh). Lighting is a hemisphere fill plus one warm key light, with blob shadows: no shadow
+// maps, which are the most expensive part of the current renderer on phones.
 import * as THREE from 'three';
-import { Kit, topOf } from './flat3d.js';
-import { CW, CH, INK, POSES, FPS, PROPS, PW, PH, bakeSheet, frameRect, mix } from './chibi.js';
+import { Kit } from './soft3d.js';
+import { Chibi } from './chibi3d.js';
 import { createDebugOverlay } from './debug.js';
 
-const PITCH = THREE.MathUtils.degToRad(46);
-const VIEW_H = 8.5;            // world units visible vertically at zoom 1 (landscape)
-const CHAR_H = 1.55;           // how tall a character looks on screen, in world units
-const SPEED = 1.7;
 const ROOM = { w: 10, d: 7 };
+const FOV = 30, PITCH = THREE.MathUtils.degToRad(40), DIST = 17;
+const SPEED = 1.5;
 
-// ---------------------------------------------------------------- renderer + camera
+// ---------------------------------------------------------------- renderer, light, camera
 const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setClearColor('#f6e3c4');
 const scene = new THREE.Scene();
-const camera = new THREE.OrthographicCamera();
-const target = new THREE.Vector3(ROOM.w / 2, 0, ROOM.d / 2 - 0.3);
-let zoom = 1;
+scene.background = new THREE.Color('#cfeee8');
+scene.add(new THREE.HemisphereLight('#fffaf2', '#f0dcc8', 2.0));
+const key = new THREE.DirectionalLight('#fff1dc', 1.5);
+key.position.set(-4, 9, 7);
+scene.add(key);
 
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 100);
+const target = new THREE.Vector3(ROOM.w / 2, 0.4, ROOM.d / 2 - 0.2);
+let zoom = 1;
 function placeCamera() {
-  const dir = new THREE.Vector3(0, Math.sin(PITCH), Math.cos(PITCH));
-  camera.position.copy(target).addScaledVector(dir, 30);
+  const a = innerWidth / innerHeight;
+  const fit = a < 1 ? 1.7 / Math.max(a, 0.45) : 1;          // portrait phones: back off to fit the width
+  const d = DIST * Math.min(fit, 2.6) / zoom;
+  camera.position.set(target.x, target.y + Math.sin(PITCH) * d, target.z + Math.cos(PITCH) * d);
   camera.lookAt(target);
 }
 function resize() {
-  const w = innerWidth, h = innerHeight, a = w / h;
-  renderer.setSize(w, h, false);
-  const vh = Math.max(VIEW_H, 9.5 / a) / zoom;   // portrait phones: fit the room's width
-  camera.left = -vh * a / 2; camera.right = vh * a / 2; camera.top = vh / 2; camera.bottom = -vh / 2;
-  camera.near = 0.1; camera.far = 100;
-  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  placeCamera();
 }
 addEventListener('resize', resize);
 
-// pan (one pointer) and zoom (wheel, two-pointer pinch)
+// drag to pan, wheel / pinch to zoom (the same feel as the game)
 const ptrs = new Map();
 let pinch = 0;
-canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
-canvas.addEventListener('pointerup', (e) => { ptrs.delete(e.pointerId); pinch = 0; });
-canvas.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); pinch = 0; });
+canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); pinch = 0; });
+const up = (e) => { ptrs.delete(e.pointerId); pinch = 0; };
+canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
 canvas.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId); if (!p) return;
-  if (ptrs.size === 1) {
-    const perPx = (camera.top - camera.bottom) / camera.zoom / innerHeight;
-    target.x -= (e.clientX - p.x) * perPx;
-    target.z -= (e.clientY - p.y) * perPx / Math.sin(PITCH);
-    target.x = THREE.MathUtils.clamp(target.x, 0, ROOM.w); target.z = THREE.MathUtils.clamp(target.z, 0, ROOM.d);
-    placeCamera();
-  }
-  p.x = e.clientX; p.y = e.clientY;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
   if (ptrs.size === 2) {
     const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
     if (pinch) setZoom(zoom * d / pinch);
-    pinch = d;
+    pinch = d; return;
   }
+  const perPx = 2 * camera.position.distanceTo(target) * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) / innerHeight;
+  target.x = THREE.MathUtils.clamp(target.x - dx * perPx, 0, ROOM.w);
+  target.z = THREE.MathUtils.clamp(target.z - dy * perPx / Math.sin(PITCH), 0, ROOM.d);
+  placeCamera();
 });
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12)); }, { passive: false });
-function setZoom(z) { zoom = THREE.MathUtils.clamp(z, 0.7, 2.6); resize(); }
+function setZoom(z) { zoom = THREE.MathUtils.clamp(z, 0.75, 2.8); placeCamera(); }
 
-// ---------------------------------------------------------------- floor + shadows
+// ---------------------------------------------------------------- floor + blob shadows
 function floorTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d');
-  const a = '#fbeccd', b = '#f3dcb2', grout = '#dcbf90';
-  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) % 2 ? b : a; g.fillRect(i * 128, j * 128, 128, 128); }
-  g.fillStyle = grout; for (const p of [0, 128]) { g.fillRect(p, 0, 4, 256); g.fillRect(0, p, 256, 4); }
-  g.fillStyle = 'rgba(255,255,255,.5)';
-  for (const [x, y] of [[14, 14], [142, 142]]) { g.beginPath(); g.roundRect(x, y, 30, 7, 4); g.fill(); }
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) % 2 ? '#d6eee4' : '#fdf8ee'; g.fillRect(i * 128, j * 128, 128, 128); }
+  g.fillStyle = 'rgba(160,190,175,.35)'; for (const p of [0, 128]) { g.fillRect(p, 0, 2, 256); g.fillRect(0, p, 256, 2); }
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(ROOM.w / 2, ROOM.d / 2);
-  t.anisotropy = 4;
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(ROOM.w / 2, ROOM.d / 2); t.anisotropy = 4;
   return t;
 }
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), new THREE.MeshBasicMaterial({ map: floorTexture(), depthWrite: false }));
-floor.rotation.x = -Math.PI / 2; floor.position.set(ROOM.w / 2, 0, ROOM.d / 2); floor.renderOrder = -2;
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), new THREE.MeshLambertMaterial({ map: floorTexture() }));
+floor.rotation.x = -Math.PI / 2; floor.position.set(ROOM.w / 2, 0, ROOM.d / 2);
 scene.add(floor);
 
-// Soft blob shadows: one shared texture, lavender-brown, drawn before everything that stands.
 const SHADOW_TEX = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d'), grd = g.createRadialGradient(32, 32, 8, 32, 32, 32);
-  grd.addColorStop(0, 'rgba(70,45,80,.34)'); grd.addColorStop(0.7, 'rgba(70,45,80,.22)'); grd.addColorStop(1, 'rgba(70,45,80,0)');
+  const g = c.getContext('2d'), grd = g.createRadialGradient(32, 32, 4, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(80,60,90,.38)'); grd.addColorStop(0.6, 'rgba(80,60,90,.2)'); grd.addColorStop(1, 'rgba(80,60,90,0)');
   g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
@@ -92,150 +86,132 @@ const SHADOW_MAT = new THREE.MeshBasicMaterial({ map: SHADOW_TEX, transparent: t
 const SHADOW_GEO = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 function shadow(x, z, w, d) {
   const m = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT);
-  m.position.set(x, 0.005, z); m.scale.set(w, 1, d); m.renderOrder = -1;
+  m.position.set(x, 0.004, z); m.scale.set(w, 1, d); m.renderOrder = 1;
   scene.add(m); return m;
 }
 
-// ---------------------------------------------------------------- the shop corner (one Kit = 2 draw calls)
+// ---------------------------------------------------------------- the shop corner (one merged mesh)
 const C = {
-  wall: '#ffd6b0', wainscot: '#9fd8c8', trim: '#e7895f', wood: '#d98f5a', cream: '#fff1d6',
-  shelf: '#ff9a7a', fridge: '#d9f1f2', glass: '#a9dcef', counter: '#e9a66b', till: '#6e7fa8',
+  wall: '#fdf3e3', wainscot: '#a9d8c9', trim: '#f29e8e', shelf: '#9fd3c0', shelfBack: '#fff8ec', plank: '#f4e2c6',
+  fridge: '#f2f7f5', glass: '#cfe9f2', counter: '#f6d9b0', top: '#fffaf1', sign: '#fff4e0',
 };
-const PRODUCTS = ['#ff6b6b', '#ffd166', '#6cc4a1', '#7aa7f0', '#c38cf2', '#ff9f43', '#f78fb3', '#fff4d6'];
-let seed = 7;
+const GOODS = ['#ff8a80', '#ffd27a', '#8fd3b6', '#8fb8f0', '#c7a2f0', '#ffb07a', '#f7a3c4', '#fff1cf'];
+let seed = 11;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-
 const kit = new Kit();
-// back wall with a mint wainscot, a trim line and a window
-kit.box(ROOM.w / 2, 0, -0.15, ROOM.w + 0.3, 2.6, 0.3, C.wall);
-kit.box(ROOM.w / 2, 0, 0.02, ROOM.w, 0.95, 0.06, C.wainscot);
-kit.box(ROOM.w / 2, 0.95, 0.04, ROOM.w, 0.1, 0.1, C.trim);
-kit.box(ROOM.w / 2, 2.6, -0.15, ROOM.w + 0.4, 0.14, 0.42, C.trim);
-kit.box(2.2, 1.3, 0.02, 1.8, 1.0, 0.06, C.cream);
-kit.box(2.2, 1.38, 0.05, 1.56, 0.84, 0.04, '#bfe7f5', { outline: false });
-kit.box(2.2, 1.38, 0.08, 0.08, 0.84, 0.04, C.cream, { outline: false });
-// left side wall (only its top shows from this camera)
-kit.box(-0.15, 0, ROOM.d / 2 - 0.15, 0.3, 1.1, ROOM.d + 0.3, C.wall);
 
-// wooden shelf with three rows of goods
-function shelf(cx, cz, w = 2.6, d = 0.8, h = 1.6) {
-  kit.box(cx, 0, cz - d / 2 + 0.05, w, h, 0.1, C.cream);                  // back panel
-  for (const sx of [-1, 1]) kit.box(cx + sx * (w / 2 - 0.05), 0, cz, 0.1, h, d, C.shelf);
-  kit.box(cx, 0, cz, w - 0.2, 0.14, d, C.shelf);                          // kick plate
-  kit.box(cx, h - 0.1, cz, w + 0.06, 0.12, d + 0.06, C.cream, { front: C.shelf });   // top
-  for (const y of [0.14, 0.62, 1.1]) {
-    kit.box(cx, y, cz + 0.02, w - 0.2, 0.06, d - 0.08, C.wood);
-    let x = cx - w / 2 + 0.18;
-    while (x < cx + w / 2 - 0.3) {
-      const col = PRODUCTS[Math.floor(rnd() * PRODUCTS.length)], tall = 0.22 + rnd() * 0.18;
-      if (rnd() < 0.45) { kit.cyl(x + 0.1, y + 0.06, cz + 0.12, 0.1, tall, col); x += 0.25; }
-      else { const bw = 0.2 + rnd() * 0.14; kit.box(x + bw / 2, y + 0.06, cz + 0.12, bw, tall + 0.05, 0.3, col); x += bw + 0.06; }
+// back wall, wainscot, trim, windows and bunting
+kit.box(ROOM.w / 2, 0, -0.15, ROOM.w + 0.3, 2.8, 0.3, C.wall, 0.02);
+kit.box(ROOM.w / 2, 0, 0.03, ROOM.w, 0.9, 0.06, C.wainscot, 0.02);
+kit.box(ROOM.w / 2, 0.9, 0.05, ROOM.w, 0.07, 0.1, C.trim, 0.02);
+for (const wx of [1.6, 4.0]) {
+  kit.box(wx, 1.25, 0.03, 1.5, 1.05, 0.08, '#ffffff', 0.03);
+  kit.box(wx, 1.31, 0.06, 1.34, 0.93, 0.04, C.glass, 0.02);
+  kit.box(wx, 1.31, 0.09, 0.05, 0.93, 0.03, '#ffffff', 0.01);
+}
+for (let i = 0; i < 18; i++) {
+  const x = 0.4 + i * 0.52, y = 2.45 - Math.sin((i % 6) / 5 * Math.PI) * 0.12;
+  kit.cone(x, y, 0.12, 0.09, 0.18, GOODS[i % GOODS.length], Math.PI);
+}
+kit.box(-0.15, 0, ROOM.d / 2 - 0.15, 0.3, 1.0, ROOM.d + 0.3, C.wall, 0.02);
+
+// shelf: mint frame, cream back, three rows of cartons and jars, a hanging label
+function shelf(cx, cz, w = 2.6, d = 0.7, h = 1.7) {
+  kit.box(cx, 0, cz - d / 2 + 0.06, w, h, 0.08, C.shelfBack, 0.03);
+  for (const sx of [-1, 1]) kit.box(cx + sx * (w / 2 - 0.05), 0, cz, 0.1, h, d, C.shelf, 0.035);
+  kit.box(cx, 0, cz, w - 0.12, 0.14, d, C.shelf, 0.03);
+  kit.box(cx, h - 0.08, cz, w + 0.04, 0.1, d + 0.04, C.shelf, 0.04);
+  for (const y of [0.14, 0.64, 1.12]) {
+    kit.box(cx, y, cz + 0.02, w - 0.18, 0.05, d - 0.04, C.plank, 0.015);
+    let x = cx - w / 2 + 0.2;
+    const col = GOODS[Math.floor(rnd() * GOODS.length)];
+    const jar = rnd() < 0.4;
+    while (x < cx + w / 2 - 0.25) {
+      if (jar) { kit.cyl(x + 0.09, y + 0.05, cz + 0.1, 0.09, 0.26, col); kit.cyl(x + 0.09, y + 0.31, cz + 0.1, 0.07, 0.05, '#ffffff'); x += 0.22; }
+      else { kit.box(x + 0.1, y + 0.05, cz + 0.08, 0.2, 0.32, 0.26, col, 0.025); kit.box(x + 0.1, y + 0.17, cz + 0.215, 0.13, 0.1, 0.01, '#ffffff', 0); x += 0.24; }
     }
   }
-  shadow(cx + 0.1, cz + 0.15, w + 0.7, d + 0.8);
+  kit.box(cx, h + 0.02, cz + d / 2 - 0.05, 1.0, 0.24, 0.05, C.sign, 0.05);
+  kit.box(cx - 0.36, h + 0.08, cz + d / 2 - 0.02, 0.12, 0.12, 0.02, C.trim, 0.05);
+  shadow(cx, cz + 0.12, w + 0.6, d + 0.7);
 }
-shelf(3.0, 3.2);
+shelf(3.2, 3.0);
 
-// drinks fridge against the back wall
-function fridge(cx, cz, w = 1.6, d = 0.9, h = 2.1) {
-  kit.box(cx, 0, cz, w, h, d, C.fridge);
-  kit.box(cx, h - 0.42, cz + d / 2 + 0.01, w - 0.2, 0.32, 0.04, '#ff8fab');   // sign band
-  kit.box(cx, 0.12, cz + d / 2 + 0.01, w - 0.2, h - 0.66, 0.04, '#5b6f8f');   // dark interior
-  for (const y of [0.2, 0.68, 1.12]) {
-    for (let i = 0; i < 5; i++) kit.cyl(cx - w / 2 + 0.28 + i * 0.26, y, cz + d / 2 + 0.06, 0.09, 0.34, PRODUCTS[(i + Math.round(y * 10)) % PRODUCTS.length], { outline: true, seg: 10 });
+// drinks fridge with a glass door
+function fridge(cx, cz, w = 1.5, d = 0.8, h = 2.0) {
+  kit.box(cx, 0, cz, w, h, d, C.fridge, 0.06);
+  kit.box(cx, h - 0.34, cz + d / 2, w - 0.16, 0.24, 0.03, C.trim, 0.04);
+  kit.box(cx, 0.12, cz + d / 2 - 0.02, w - 0.16, h - 0.56, 0.04, '#b8d6df', 0.03);
+  for (const y of [0.18, 0.62, 1.04]) {
+    kit.box(cx, y - 0.02, cz + d / 2 - 0.05, w - 0.24, 0.03, 0.12, '#ffffff', 0.01);
+    for (let i = 0; i < 5; i++) kit.cyl(cx - w / 2 + 0.26 + i * 0.245, y, cz + d / 2 - 0.02, 0.075, 0.3, GOODS[(i * 3 + Math.round(y * 7)) % GOODS.length], 12);
   }
-  // glass glints over the goods: no outline, just pale stripes
-  kit.box(cx - 0.35, 0.3, cz + d / 2 + 0.2, 0.08, 1.0, 0.02, '#ffffff', { outline: false, front: '#ffffff', top: '#ffffff', side: '#ffffff' });
-  kit.box(cx - 0.2, 0.5, cz + d / 2 + 0.2, 0.04, 0.6, 0.02, '#ffffff', { outline: false, front: '#ffffff', top: '#ffffff', side: '#ffffff' });
-  kit.box(cx + w / 2 - 0.12, 0.6, cz + d / 2 + 0.22, 0.06, 0.5, 0.06, '#c0c7d6');   // handle
-  shadow(cx + 0.1, cz + 0.2, w + 0.7, d + 0.8);
+  kit.box(cx + w / 2 - 0.14, 0.5, cz + d / 2 + 0.05, 0.05, 0.6, 0.06, '#d8dde0', 0.02);   // handle
+  shadow(cx, cz + 0.15, w + 0.6, d + 0.6);
 }
-fridge(7.4, 0.55);
-
-// till counter with belt and register
+fridge(7.6, 0.55);   // its glass pane is a separate see-through mesh, added after the kit
+// till counter with belt, register and a little plant
 function till(cx, cz) {
-  kit.box(cx, 0, cz, 2.4, 0.9, 0.85, C.counter, { front: C.counter });
-  kit.box(cx, 0.9, cz, 2.5, 0.08, 0.95, C.cream);
-  kit.box(cx - 0.45, 0.98, cz, 1.3, 0.03, 0.6, '#4a4058', { outline: false });   // belt
-  kit.box(cx + 0.75, 0.98, cz - 0.05, 0.6, 0.35, 0.5, C.till);
-  kit.box(cx + 0.75, 1.33, cz - 0.15, 0.5, 0.3, 0.08, '#2f3a52');
-  kit.box(cx + 0.75, 1.36, cz - 0.1, 0.42, 0.22, 0.02, '#8ff0c8', { outline: false });
-  kit.box(cx, 0.32, cz + 0.43, 1.6, 0.26, 0.02, mix(C.counter, '#ffffff', 0.3), { outline: false });  // front stripe
-  shadow(cx + 0.1, cz + 0.2, 3.0, 1.6);
+  kit.box(cx, 0, cz, 2.4, 0.86, 0.8, C.counter, 0.05);
+  kit.box(cx, 0.86, cz, 2.5, 0.07, 0.9, C.top, 0.03);
+  kit.box(cx - 0.45, 0.93, cz, 1.3, 0.03, 0.56, '#5a5566', 0.01);
+  kit.box(cx + 0.78, 0.93, cz - 0.05, 0.55, 0.22, 0.45, '#f2f2ee', 0.05);
+  kit.box(cx + 0.78, 1.15, cz - 0.18, 0.42, 0.32, 0.05, '#f2f2ee', 0.03);
+  kit.box(cx + 0.78, 1.18, cz - 0.15, 0.34, 0.24, 0.02, '#a6e3c8', 0.01);
+  kit.box(cx, 0.3, cz + 0.4, 2.2, 0.06, 0.02, C.trim, 0.01);
+  kit.cyl(cx - 1.05, 0.93, cz - 0.2, 0.08, 0.12, '#f29e8e');
+  kit.ball(cx - 1.05, 1.13, cz - 0.2, 0.11, '#86cf9a');
+  shadow(cx, cz + 0.15, 3.0, 1.5);
 }
-till(7.2, 4.6);
+till(7.0, 4.6);
+// potted plant
+kit.cyl(0.8, 0, 6.0, 0.22, 0.38, '#f29e8e');
+kit.ball(0.8, 0.62, 6.0, 0.3, '#86cf9a'); kit.ball(0.62, 0.52, 6.05, 0.2, '#7cc48f'); kit.ball(0.98, 0.55, 6.0, 0.2, '#93d6a4');
+shadow(0.8, 6.05, 0.9, 0.7);
 
 scene.add(kit.build());
-
-// Decor drawn with the character pen, on an upright quad like the characters.
-function prop(name, x, z, hgt) {
-  const c = document.createElement('canvas'); c.width = PW; c.height = PH;
-  PROPS[name](c.getContext('2d'));
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5 }));
-  m.scale.set(hgt * PW / PH, hgt / Math.cos(PITCH), 1); m.position.set(x, 0, z);
-  scene.add(m); shadow(x, z, hgt * 0.55, hgt * 0.3);
-}
-prop('plant', 0.8, 5.9, 1.2);
+// fridge glass: a separate translucent pane
+const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.34, 1.42), new THREE.MeshLambertMaterial({ color: '#dff3fa', transparent: true, opacity: 0.28, depthWrite: false }));
+glass.position.set(7.6, 0.83, 0.55 + 0.42); scene.add(glass);
 
 // ---------------------------------------------------------------- characters
-const LOOKS = {
-  keeper: { skin: '#ffe3cc', hair: 1, hairColor: '#5b3a29', eye: '#3570b8', shirt: '#fff7ee', apron: '#ff8fab', acc: 'clip', cap: null },
-  custA:  { skin: '#eec19a', hair: 4, hairColor: '#2d2a3a', eye: '#3b8f62', shirt: '#8fc7ff', apron: null, acc: 'glasses', cap: null },
-  custB:  { skin: '#d9a47c', hair: 5, hairColor: '#e7894f', eye: '#8b5cc7', shirt: '#c9f2a6', apron: null, acc: 'bow', cap: null },
-};
-const sheets = {}, sheetTex = {};
-for (const [k, L] of Object.entries(LOOKS)) {
-  sheets[k] = bakeSheet(L);
-  const t = new THREE.CanvasTexture(sheets[k]);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  sheetTex[k] = t;
-}
-
-// Upright quad, stretched so it reads CHAR_H tall through the tilted camera; bottom edge at the feet.
-const QUAD = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
-class Char {
-  constructor(look, x, z, path) {
-    this.tex = sheetTex[look].clone();
-    this.mesh = new THREE.Mesh(QUAD, new THREE.MeshBasicMaterial({ map: this.tex, alphaTest: 0.5, transparent: false }));
-    const h = CHAR_H / Math.cos(PITCH);
-    this.mesh.scale.set(CHAR_H * CW / CH, h, 1);
-    scene.add(this.mesh);
-    this.shadow = shadow(x, z, 0.75, 0.42);
-    this.x = x; this.z = z; this.path = path; this.wp = 0;
-    this.dir = 'front'; this.mirror = false; this.t = Math.random() * 3; this.blinkIn = 2 + Math.random() * 2;
-    this.pose = 'walk'; this.hold = 0;
+const LOOKS = [
+  { skin: '#ffe3cc', hair: 1, hairColor: '#6a4331', eye: '#3570b8', shirt: '#fff7ee', apron: '#ff9db0', acc: 'clip', cap: null },
+  { skin: '#eec19a', hair: 4, hairColor: '#2d2a3a', eye: '#3b8f62', shirt: '#8fc0f0', apron: null, acc: 'glasses', cap: null },
+  { skin: '#d9a47c', hair: 5, hairColor: '#e7894f', eye: '#8b5cc7', shirt: '#c9eea6', apron: null, acc: 'bow', cap: null },
+  { skin: '#f8d2b0', hair: 0, hairColor: '#f2c46d', eye: '#c85a5a', shirt: '#ffc3a0', apron: null, acc: null, cap: '#7ec4cf' },
+  { skin: '#b98361', hair: 2, hairColor: '#4a2f2a', eye: '#7a4a2a', shirt: '#d7c4f2', apron: null, acc: null, cap: null },
+];
+class Walker {
+  constructor(L, path, pose = 'walk') {
+    this.c = new Chibi(L); scene.add(this.c.mesh);
+    this.sh = shadow(0, 0, 0.6, 0.45);
+    this.path = path; this.wp = 1; this.x = path[0][0]; this.z = path[0][1]; this.pose = pose; this.wait = 0;
   }
-  update(dt, pose) {
-    this.t += dt;
-    const moving = pose === 'walk' || pose === 'carry';
-    if (moving && this.path) {
-      const [tx, tz] = this.path[this.wp];
-      const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
-      if (d < 0.05) this.wp = (this.wp + 1) % this.path.length;
+  update(dt, pose = this.pose) {
+    let show = pose;
+    if ((pose === 'walk' || pose === 'carry') && this.path.length > 1) {
+      if (this.wait > 0) { this.wait -= dt; show = 'idle'; }
       else {
-        const s = Math.min(d, SPEED * dt);
-        this.x += (dx / d) * s; this.z += (dz / d) * s;
-        if (Math.abs(dx) > Math.abs(dz) * 0.9) { this.dir = 'side'; this.mirror = dx < 0; }
-        else { this.dir = dz > 0 ? 'front' : 'back'; this.mirror = false; }
+        const [tx, tz] = this.path[this.wp], dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
+        if (d < 0.05) { this.wp = (this.wp + 1) % this.path.length; this.wait = this.browse ? 1.2 + Math.random() * 1.5 : 0; }
+        else { const s = Math.min(d, SPEED * dt); this.x += (dx / d) * s; this.z += (dz / d) * s; this.c.face(Math.atan2(dx, dz), dt); }
       }
-    } else if (!moving) { this.dir = this.dir === 'back' ? 'front' : this.dir; }
-    let show = pose, frame = Math.floor(this.t * FPS[pose]) % POSES[pose];
-    if (pose === 'idle') {
-      this.blinkIn -= dt;
-      if (this.blinkIn < 0) { show = 'blink'; frame = 0; if (this.blinkIn < -0.14) this.blinkIn = 2.2 + Math.random() * 2.5; }
-    }
-    const r = frameRect(this.dir, show, frame, this.mirror);
-    this.tex.offset.set(r.u, r.v); this.tex.repeat.set(r.w, r.h);
-    this.mesh.position.set(this.x, 0, this.z);
-    this.shadow.position.set(this.x, 0.006, this.z);
+    } else this.c.face(0, dt);
+    this.c.animate(show, dt);
+    this.c.mesh.position.set(this.x, 0, this.z);
+    this.sh.position.set(this.x, 0.004, this.z);
   }
 }
-
-const keeper = new Char('keeper', 5.2, 5.6, [[5.2, 5.6], [5.2, 2.3], [8.8, 2.3], [8.8, 6.2], [5.2, 6.2]]);
-const custA = new Char('custA', 1.2, 2.0, [[1.2, 2.0], [1.2, 4.6], [4.6, 4.6], [4.6, 2.0]]);
-const custB = new Char('custB', 3.0, 6.0);
-let keeperPose = 'walk', bTimer = 0;
+const keeper = new Walker(LOOKS[0], [[5.4, 5.8], [5.4, 2.2], [8.9, 2.2], [8.9, 6.0], [5.4, 6.0]]);
+const shoppers = [
+  new Walker(LOOKS[1], [[1.2, 2.0], [1.2, 4.4], [4.8, 4.4], [4.8, 2.0]]),
+  new Walker(LOOKS[2], [[2.2, 4.2], [4.0, 4.2], [6.0, 3.2], [6.0, 1.8], [2.2, 1.8]]),
+  new Walker(LOOKS[3], [[6.2, 5.9], [6.2, 5.9]], 'idle'),
+  new Walker(LOOKS[4], [[0.9, 3.0], [2.6, 5.6], [5.0, 6.4], [3.0, 4.3]]),
+];
+shoppers[0].browse = shoppers[1].browse = shoppers[3].browse = true;
+let keeperPose = 'walk', waveT = 0;
 
 // ---------------------------------------------------------------- UI
 const bar = document.getElementById('bar');
@@ -244,27 +220,28 @@ bar.addEventListener('click', (e) => {
   keeperPose = b.dataset.pose;
   bar.querySelectorAll('button[data-pose]').forEach((x) => x.classList.toggle('on', x === b));
 });
-const sheetBox = document.getElementById('sheet');
-document.getElementById('btn-sheet').addEventListener('click', (e) => {
-  if (!sheetBox.childElementCount) for (const c of Object.values(sheets)) sheetBox.append(c);
-  sheetBox.classList.toggle('on'); e.target.classList.toggle('on');
+let hairStyle = LOOKS[0].hair;
+document.getElementById('btn-look').addEventListener('click', () => {
+  hairStyle = (hairStyle + 1) % 6;
+  const L = { ...LOOKS[0], hair: hairStyle, acc: ['clip', 'bow', null, 'glasses', 'clip', 'bow'][hairStyle], cap: hairStyle === 2 ? '#ffd27a' : null };
+  scene.remove(keeper.c.mesh); keeper.c.dispose();
+  const old = keeper.c; keeper.c = new Chibi(L); keeper.c.facing = old.facing; scene.add(keeper.c.mesh);
 });
 
 // ---------------------------------------------------------------- loop
 const debug = createDebugOverlay();
 const world = { renderer, scene };
-placeCamera(); resize();
+resize();
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000), interval = now - last; last = now;
   const t0 = performance.now();
   keeper.update(dt, keeperPose);
-  custA.update(dt, 'walk');
-  bTimer = (bTimer + dt) % 6;
-  custB.update(dt, bTimer < 3.5 ? 'idle' : 'wave');
+  waveT = (waveT + dt) % 6;
+  shoppers.forEach((w, i) => w.update(dt, i === 2 ? (waveT < 3.5 ? 'idle' : 'wave') : w.pose));
   renderer.render(scene, camera);
   debug.frame(interval, performance.now() - t0, world, null);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__style = { renderer, scene, camera, setZoom, sheets, INK, topOf };
+window.__style = { renderer, scene, camera, setZoom, keeper, setPose: (p) => { keeperPose = p; } };
