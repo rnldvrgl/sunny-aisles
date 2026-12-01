@@ -24,19 +24,19 @@ A new game starts with the **character creator**: pick your shopkeeper (skin, ha
    - 🧹 Tidy up messes left from yesterday.
    - 🐱 Feed Mochi the shop cat.
    - 🧺 Stock every row.
-2. **Order and unpack.** In the 🚚 **Wholesaler**, use the *Missing* tab and "Add what's missing", or browse by category; the stockroom has a box limit. Deliveries land on the pallet by the door: tap it to bring them into the stockroom.
+2. **Order and unpack.** In the 🚚 **Wholesaler**, use the *Missing* tab and "Add what's missing", or browse by category; the stockroom has a box limit. A delivery truck pulls up outside and drops the boxes on the pallet by the door: tap it to bring them into the stockroom.
 3. **Stock by hand.** Tap a shelf for a close-up and pick a row.
-   - **Hold 🧺:** items go on the shelf one by one, faster the longer you hold.
+   - **Tap the row:** one item hops onto the shelf per tap. Hold the row (or 🧺) to keep stocking.
    - **Take back:** empties the row.
    - **Tap the price tag:** sets the price.
 4. **Open the shop.** Customers fill their baskets, and sometimes spill or drop things. Regular neighbours wear name tags.
 5. **Work the till** (🧾 Till / T):
-   - **Scan:** tap each item on the belt.
-   - **Pack the bag:** heavy at the bottom, fragile (eggs, bread, chips) on top, or things get squished.
+   - **Scan:** tap each item on the belt and it hops straight into the bag. Scan heavy things first and fragile ones (eggs, bread, chips) last, or they get squished.
    - **Card:** tap the reader.
-   - **Cash:** count exact change from the drawer.
+   - **Cash:** shoppers pay the exact amount, a round amount or the next note up; count the change from the drawer.
 6. **Happy customers tip you.** Happy customers in a row build a 🔥 combo that grows the tips. Regulars earn friendship hearts, and each new heart brings a gift.
-7. **End the day.** Collect star bonuses and mail-request payouts. Rent, upkeep and wages come out.
+7. **Weather** changes each day: sunny days bring more shoppers, rainy days a few less.
+8. **End the day.** Collect star bonuses and mail-request payouts. Rent, upkeep and wages come out.
 
 ## Growing the shop
 
@@ -51,7 +51,7 @@ A new game starts with the **character creator**: pick your shopkeeper (skin, ha
 - **👥 Staff & jobs:** hire helpers who walk around and automate the shop. Train each one up to ★★★ to make them faster; wages are paid daily.
   - 🧹 Janitor: cleans messes
   - 📦 Porter: carries deliveries into the stockroom
-  - 🛍️ Bagger: bags at your till
+  - 🛍️ Till helper: scans with you at the till
   - ☀️ Morning helper: lights and cat food
   - 🧺 Stocker: refills shelves
   - 📋 Buyer: re-orders stock

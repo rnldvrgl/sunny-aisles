@@ -892,3 +892,35 @@ h1, h2, h3, h4, .ribbon h2, .btn, .pill-btn, .dock-btn, .day-btn, .back-btn, .ta
   body:has(#edit-sel:not(.hidden)) #edit-side { display: none; }
 }
 .coach.far .coach-bubble p::after { content: ' (It’s over there: tap the floor to walk closer.)'; color: var(--ink-soft); font-size: var(--fs-sm); }
+
+/* =====================================================================
+   v8: bigger, easier-to-read text everywhere; till bag row; delivery chip
+   ===================================================================== */
+@media (min-width: 761px) and (min-height: 561px) {
+  :root { --fs-xs: 14px; --fs-sm: 15.5px; --fs-md: 17px; --fs-lg: 20px; --fs-xl: 25px; --fs-2xl: 32px; }
+}
+@media (max-width: 760px), (max-height: 560px) {
+  :root { --fs-xs: 12.5px; --fs-sm: 14px; --fs-md: 15.5px; --fs-lg: 17.5px; --fs-xl: 20.5px; --fs-2xl: 26px; }
+  .chip { font-size: var(--fs-sm); }
+}
+.t, .goal-top span:first-child, .cat-item .z, .bag-items button small, #edit-side .pill-btn small { font-size: 13px; }
+.hint, .meta, .sub, .row .meta, .pcard .m { font-size: var(--fs-sm); }
+.dock-btn { font-size: var(--fs-sm); }
+.dock-btn.big { font-size: var(--fs-md); }
+.tab { font-size: var(--fs-md); }
+.drawer button { font-size: var(--fs-md); }
+.drawer .coinb { font-size: var(--fs-sm); }
+@media (min-width: 761px) and (min-height: 561px) { .chip { font-size: var(--fs-md); } }
+#hover-tip { font-size: var(--fs-md); }
+.bag-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; min-height: 34px; margin: 6px auto 2px; padding: 6px 12px;
+  background: #f4e3cc; border: 3px solid #d9b38c; border-top: none; border-radius: 0 0 16px 16px; width: fit-content; max-width: 100%; }
+#door-chip.coming { background: #e8f4fb; border-color: #9fd0ec; color: #2f6f8f; animation: none; }
+/* phones: keep the top bar from overlapping */
+@media (max-width: 520px) {
+  .money-pill { font-size: 17px; padding: 3px 12px 3px 3px; }
+  .money-pill .ico.coin { width: 26px; height: 26px; }
+  .xpbar { width: 40px; }
+  .day-pill, .day-btn { font-size: var(--fs-md); }
+  #hud-tr { gap: 4px; }
+  #hud-tr .stock-pill { position: fixed; top: 112px; right: 8px; }
+}

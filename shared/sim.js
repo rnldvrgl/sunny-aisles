@@ -37,7 +37,7 @@ export function createGame() {
   const s = {
     v: 5, shopName: 'Sunny Aisles',
     money: START_MONEY, rep: 4.0, day: 1, time: 0, phase: 'closed', level: 1, xp: 0, record: 0,
-    prices, licenses, zone: 0, lights: false,
+    prices, licenses, zone: 0, lights: false, weather: 'sunny',
     up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])),
     fixtures: [], decor: [], stock: [], pallet: [], deliveries: [], mess: [],
     tills: TILLS.map((t, i) => newTill(i === 0)),
@@ -83,7 +83,7 @@ export function cleanLook(L) {
   if (!L || typeof L !== 'object') return null;
   const hex = (v) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : undefined;
   const int = (v, max) => Number.isInteger(v) && v >= 0 && v < max ? v : undefined;
-  return { skin: int(L.skin, 6), hair: int(L.hair, 6), hairColor: hex(L.hairColor), eye: hex(L.eye), apron: hex(L.apron), shirt: hex(L.shirt),
+  return { body: L.body === 'boy' ? 'boy' : 'girl', skin: int(L.skin, 6), hair: int(L.hair, 8), hairColor: hex(L.hairColor), eye: hex(L.eye), apron: hex(L.apron), shirt: hex(L.shirt),
     acc: ['none', 'clip', 'bow', 'cap', 'glasses'].includes(L.acc) ? L.acc : undefined };
 }
 export function addPlayer(s, id, name, color, look) {
@@ -723,6 +723,7 @@ function takeFromShelf(s, c) {
   const q = Math.min(item.q, row.n);
   row.n -= q;
   for (let i = 0; i < q; i++) c.basket.push({ p: item.p, price });
+  emit(s, { type: 'take', c: c.id, f: f.id, r: f.rows.indexOf(row), p: item.p, n: q, quiet: true });
   if (price < prod.price * 0.9) { cEmote(c, '😍'); c.mood += 5; }
   return true;
 }
@@ -823,12 +824,13 @@ function scan(s, t, it) {
   t.total = round2(t.total + it.price);
   t.t = 0;
   emit(s, { type: 'beep' });
-  if (t.belt.every(b => b.sc)) { t.stage = 'bag'; t.bad = 0; }
+  bagItem(s, t, it);
 }
 
 // Heavy goods go in first; putting something heavier on top of a lighter item is a mistake,
 // and on top of something fragile it squishes it.
 function bagItem(s, t, it) {
+  if (t.belt.filter(b => b.bg).length === 0) t.bad = 0;
   const last = t.belt.filter(b => b.bg).sort((a, b) => a.bg - b.bg).pop();
   it.bg = (last ? last.bg : 0) + 1;
   const c = s.customers.find(c => c.id === t.cust);
@@ -853,11 +855,19 @@ function toPay(t) {
   t.stage = 'pay'; t.t = 0;
   t.method = Math.random() < 0.55 ? 'card' : 'cash';
   if (t.method === 'cash') {
-    const notes = PAY_NOTES;
-    const r = Math.random();
-    t.given = r < 0.3 ? Math.ceil(t.total + 0.001) : notes.find(n => n >= t.total + (r < 0.8 ? 0.01 : 6 * PESO)) || 1000;
-    if (t.given < t.total) t.given = Math.ceil(t.total);
+    t.given = cashGiven(t.total);
   }
+}
+
+// What a shopper hands over: the exact amount, a rounder amount (next ₱10, ₱50 or ₱100),
+// or the smallest note that covers it, sometimes the next note up.
+export function cashGiven(total, r = Math.random()) {
+  const up = (step) => Math.ceil(total / step - 1e-9) * step;
+  const note = PAY_NOTES.find(n => n >= total) || Math.ceil(total / 1000) * 1000;
+  const bigger = PAY_NOTES.find(n => n > note) || note;
+  const opts = [...new Set([up(10), up(50), up(100), note, bigger])].filter(v => v > total + 1e-9).sort((a, b) => a - b);
+  if (r < 0.3 || !opts.length) return round2(total);
+  return opts[Math.min(opts.length - 1, Math.floor(((r - 0.3) / 0.7) * opts.length))];
 }
 
 function finish(s, i, pid) {
@@ -927,18 +937,16 @@ function updateTill(s, i, dt) {
   if (!s.customers.some(c => c.id === t.cust)) return resetTill(t);
   t.t += dt;
   if (t.stage === 'belt' && t.t > 0.8) { t.stage = 'scan'; t.t = 0; }
-  const heaviest = () => t.belt.filter(b => !b.bg).sort((a, b) => PRODUCT_BY_ID[b.p].wt - PRODUCT_BY_ID[a.p].wt)[0];
-  // A hired bagger packs for you while you work the till.
-  const bagger = s.staff.bagger;
-  if (t.op && bagger && t.stage === 'bag' && t.t > 0.4 / workerSpeed(bagger.lvl)) { const it = heaviest(); if (it) { bagItem(s, t, it); t.t = 0; } }
+  const heaviest = () => t.belt.filter(b => !b.sc).sort((a, b) => PRODUCT_BY_ID[b.p].wt - PRODUCT_BY_ID[a.p].wt)[0];
+  if (t.stage === 'bag') toPay(t);   // older saves
+  // A hired till helper scans alongside you, heaviest things first.
+  const helper = s.staff.bagger;
+  if (t.op && helper && t.stage === 'scan' && t.t > 0.9 / workerSpeed(helper.lvl)) { const it = heaviest(); if (it) scan(s, t, it); }
   if (t.op || !t.staff) return;
-  // The hired cashier works on their own and always bags neatly.
+  // The hired cashier works on their own and always packs neatly.
   const sp = workerSpeed(s.cashierLvl);
-  if (t.stage === 'scan' && t.t > 0.6 / sp) { const it = t.belt.find(b => !b.sc); if (it) scan(s, t, it); }
-  else if (t.stage === 'bag' && t.t > 0.5 / sp) {
-    const it = heaviest();
-    if (it) { bagItem(s, t, it); t.t = 0; }
-  } else if ((t.stage === 'pay' || t.stage === 'change') && t.t > 1.2 / sp) {
+  if (t.stage === 'scan' && t.t > 0.6 / sp) { const it = heaviest(); if (it) scan(s, t, it); }
+  else if ((t.stage === 'pay' || t.stage === 'change') && t.t > 1.2 / sp) {
     if (t.method === 'cash') t.gave = round2(t.given - t.total);
     finish(s, i, null);
   }
@@ -1161,11 +1169,20 @@ function endDay(s) {
   emit(s, { type: 'dayEnd' });
 }
 
+// Weather for the day: mostly sunny, sometimes cloudy or rainy. Rain keeps a few shoppers at home.
+export const WEATHER = { sunny: { icon: '☀️', name: 'Sunny', busy: 1 }, cloudy: { icon: '⛅', name: 'Cloudy', busy: 0.95 }, rain: { icon: '🌧️', name: 'Rainy', busy: 0.85 } };
+function rollWeather(s) {
+  if (s.day <= 2) return 'sunny';
+  const r = Math.random();
+  return r < 0.5 ? 'sunny' : r < 0.78 ? 'cloudy' : 'rain';
+}
+
 function nextDay(s) {
   const served = s.stats.served;
   s.day++; s.time = 0; s.phase = 'closed';
   s.stats = newStats(); s.missing = {}; s.combo = 0;
   s.lights = false;
+  s.weather = rollWeather(s);
   s.cat.fed = false; s.cat.petted = false;
   s.daily = makeDaily(s);
   // A busy day leaves a bit of a mess behind.
@@ -1225,7 +1242,7 @@ export function step(s, dt) {
     s.time += dt;
     const t = s.time / DAY_LEN;
     const busy = 0.6 + 0.8 * Math.sin(Math.PI * t);
-    const interval = 10 / ((0.55 + s.rep * 0.12) * busy * (1 + cozy(s) * 0.012) * (0.8 + s.fixtures.length * 0.12));
+    const interval = 10 / ((0.55 + s.rep * 0.12) * busy * ((WEATHER[s.weather] || WEATHER.sunny).busy) * (1 + cozy(s) * 0.012) * (0.8 + s.fixtures.length * 0.12));
     const maxCustomers = Math.min(24, 3 + s.fixtures.length * 2);
     s.spawnTimer -= dt;
     if (s.spawnTimer <= 0) {

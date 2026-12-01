@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import * as D from './shared/data.js';
 import { productCanvas } from './art.js';
-import { drawChibi, drawCat, PROPS, SKIN, HAIR_COLORS, EYE_COLORS, CW, CH } from './sprites.js';
+import { drawChibi, drawCat, PROPS, ART, SKIN, HAIR_COLORS, EYE_COLORS, CW, CH } from './sprites.js';
 
 const { W, H } = D;
 const EMOJI_FONT = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
@@ -12,7 +12,7 @@ const WALL_H = 3.2;
 // ---------------------------------------------------------------- helpers
 // Cel shading: three soft light bands instead of smooth gradients (anime look).
 const TOON = (() => {
-  const t = new THREE.DataTexture(new Uint8Array([150, 205, 255]), 3, 1, THREE.RedFormat);
+  const t = new THREE.DataTexture(new Uint8Array([190, 232, 255]), 3, 1, THREE.RedFormat);
   t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true;
   return t;
 })();
@@ -28,9 +28,26 @@ function mesh(geo, color, x = 0, y = 0, z = 0, opts) {
   m.castShadow = true; m.receiveShadow = true;
   return m;
 }
-const box = (w, h, d, c, x, y, z, o) => mesh(new THREE.BoxGeometry(w, h, d), c, x, y, z, o);
-const cyl = (rt, rb, h, c, x, y, z, o, seg = 18) => mesh(new THREE.CylinderGeometry(rt, rb, h, seg), c, x, y, z, o);
-const ball = (r, c, x, y, z, o) => mesh(new THREE.SphereGeometry(r, 16, 12), c, x, y, z, o);
+// Ink outline: a slightly bigger back-faced copy in dark brown, like a drawn line.
+const INK_MAT = new THREE.MeshBasicMaterial({ color: '#5a3d2e', side: THREE.BackSide });
+const INK_T = 0.016;
+function hull(m, geo) {
+  const h = new THREE.Mesh(geo, INK_MAT);
+  h.userData.hull = true; h.castShadow = false; h.receiveShadow = false; h.raycast = () => {};
+  m.add(h);
+  return m;
+}
+function box(w, h, d, c, x, y, z, o) {
+  const m = mesh(new THREE.BoxGeometry(w, h, d), c, x, y, z, o);
+  if (o && o.transparent) return m;
+  const t = Math.min(INK_T, Math.min(w, h, d) * 0.35 + 0.004);
+  return hull(m, new THREE.BoxGeometry(w + t * 2, h + t * 2, d + t * 2));
+}
+function cyl(rt, rb, h, c, x, y, z, o, seg = 18) {
+  const m = mesh(new THREE.CylinderGeometry(rt, rb, h, seg), c, x, y, z, o);
+  if ((o && o.transparent) || Math.max(rt, rb) < 0.02) return m;
+  return hull(m, new THREE.CylinderGeometry(rt + INK_T, rb + INK_T, h + INK_T * 2, seg));
+}
 
 const texCache = new Map();
 function canvasTex(key, w, h, draw) {
@@ -213,7 +230,7 @@ export function buildDecorModel(type) {
     g.add(cyl(0.18, 0.2, 0.06, '#4a3b32', 0, 0.03, 0));
     g.add(cyl(0.025, 0.025, 1.5, '#4a3b32', 0, 0.78, 0));
     g.add(mesh(new THREE.ConeGeometry(0.28, 0.32, 18, 1, true), '#ffcf8a', 0, 1.6, 0, { side: THREE.DoubleSide, emissive: '#7a4a10' }));
-    g.add(ball(0.08, '#fff3c4', 0, 1.5, 0, { emissive: '#ffd166' }));
+    g.add(cyl(0.07, 0.07, 0.08, '#fff3c4', 0, 1.48, 0, { emissive: '#ffd166' }));
   } else if (type === 'bench') {
     g.add(box(w - 0.2, 0.08, 0.42, '#c58f5a', 0, 0.42, 0.05));
     g.add(box(w - 0.2, 0.36, 0.06, '#c58f5a', 0, 0.68, -0.16));
@@ -258,27 +275,42 @@ function charTex(L, view, frame, face, carry, basket) {
 }
 const catTex = (pose, mirror) => lruTex(`cat|${pose}|${mirror ? 1 : 0}`, 96, 96, (g) => { if (mirror) { g.translate(96, 0); g.scale(-1, 1); } drawCat(g, pose); });
 const propTex = (name) => lruTex('prop|' + name, 96, 128, (g) => PROPS[name](g));
+const artTex = (name) => canvasTex('art:' + name, ART[name][0] * 2, ART[name][1] * 2, (g) => { g.scale(2, 2); ART[name][2](g); });
+function artSprite(name, h, cy = 0.02) {
+  const [w0, h0] = ART[name];
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: artTex(name), transparent: true, alphaTest: 0.1 }));
+  sp.center.set(0.5, cy); sp.scale.set(h * w0 / h0, h, 1); sp.userData.h = h;
+  return sp;
+}
+const bez3 = (out, a, b, c, d, u) => {
+  const v = 1 - u;
+  return out.set(
+    v * v * v * a.x + 3 * v * v * u * b.x + 3 * v * u * u * c.x + u * u * u * d.x,
+    v * v * v * a.y + 3 * v * v * u * b.y + 3 * v * u * u * c.y + u * u * u * d.y,
+    v * v * v * a.z + 3 * v * v * u * b.z + 3 * v * u * u * c.z + u * u * u * d.z);
+};
 
 // Look options (from the creator, or generated for customers / staff) -> drawing options.
 export function lookSpec(L, color) {
   L = L || {};
   const apron = L.apron || color || '#ff8fab';
-  const o = { skin: SKIN[L.skin ?? 0] || SKIN[0], hair: L.hair ?? 0, hairColor: L.hairColor || '#5b3a29', eye: L.eye || EYE_COLORS[1],
+  const o = { body: L.body === 'boy' ? 'boy' : 'girl', skin: SKIN[L.skin ?? 0] || SKIN[0], hair: L.hair ?? 0, hairColor: L.hairColor || '#5b3a29', eye: L.eye || EYE_COLORS[1],
     shirt: L.shirt || '#fff7ee', apron, acc: L.acc || 'clip', cap: L.acc === 'cap' ? apron : null };
   o.key = JSON.stringify(o);
   return o;
 }
 function customerLook(c) {
-  const n = c.look;
-  const o = { skin: SKIN[n % SKIN.length], hair: (n * 7) % 6, hairColor: HAIR_COLORS[(n * 3) % HAIR_COLORS.length], eye: EYE_COLORS[n % EYE_COLORS.length],
+  const n = c.look, boy = Math.floor(n / 7) % 2 === 1;
+  const o = { body: boy ? 'boy' : 'girl', skin: SKIN[n % SKIN.length], hair: boy ? [6, 7, 4, 2][n % 4] : [0, 1, 3, 5, 2][n % 5], hairColor: HAIR_COLORS[(n * 3) % HAIR_COLORS.length], eye: EYE_COLORS[n % EYE_COLORS.length],
     shirt: new THREE.Color().setHSL(n / 360, 0.55, 0.78).getStyle(), apron: null,
-    acc: n % 5 === 0 ? 'glasses' : n % 7 === 0 ? 'bow' : n % 11 === 0 ? 'clip' : null, cap: n % 9 === 0 ? new THREE.Color().setHSL(((n + 120) % 360) / 360, 0.5, 0.6).getStyle() : null };
+    acc: n % 5 === 0 ? 'glasses' : !boy && n % 3 === 0 ? 'bow' : !boy && n % 11 === 0 ? 'clip' : null, cap: n % 9 === 0 ? new THREE.Color().setHSL(((n + 120) % 360) / 360, 0.5, 0.6).getStyle() : null };
   o.key = JSON.stringify(o);
   return o;
 }
 function staffLook(role) {
   const st = D.STAFF[role], ri = Object.keys(D.STAFF).indexOf(role);
-  const o = { skin: SKIN[(ri * 2) % SKIN.length], hair: ri + 1, hairColor: HAIR_COLORS[(ri * 2 + 1) % HAIR_COLORS.length], eye: EYE_COLORS[ri % EYE_COLORS.length],
+  const boy = ri % 2 === 0;
+  const o = { body: boy ? 'boy' : 'girl', skin: SKIN[(ri * 2) % SKIN.length], hair: boy ? [6, 7, 4][ri % 3] : [1, 3, 5, 0][ri % 4], hairColor: HAIR_COLORS[(ri * 2 + 1) % HAIR_COLORS.length], eye: EYE_COLORS[ri % EYE_COLORS.length],
     shirt: '#fffaf0', apron: st.color, acc: null, cap: role === 'porter' || role === 'janitor' ? st.color : null };
   o.key = JSON.stringify(o);
   return o;
@@ -458,7 +490,6 @@ export class World {
     S.add(box(W + 40, 0.14, 0.25, '#d6cbbb', W / 2, 0.05, -9.6));
     const far = new THREE.Mesh(new THREE.PlaneGeometry(W + 40, 3), mat('#e6dccb')); far.rotation.x = -Math.PI / 2; far.position.set(W / 2, 0.006, -11); S.add(far);
     const town = canvasTex('town', 1536, 400, (g, w, h) => {
-      g.fillStyle = '#bfe3f2'; g.fillRect(0, 0, w, h);
       const cols = ['#f6c3a8', '#bfe0d0', '#f7e1a8', '#d7c6ef', '#f5b8c4', '#cfe3bf', '#ffd9b0'];
       for (let i = 0; i < 12; i++) {
         const x = i * 128 - 10, hh = 210 + (i * 53) % 110, c = cols[i % cols.length];
@@ -472,7 +503,7 @@ export class World {
         g.fillStyle = '#b9e0f5'; g.fillRect(x + 8, h - 66, 32, 40); g.fillRect(x + 82, h - 66, 32, 40);
       }
     });
-    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(W + 40, 10.4), new THREE.MeshBasicMaterial({ map: town }));
+    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(W + 40, 10.4), new THREE.MeshBasicMaterial({ map: town, transparent: true, alphaTest: 0.05 }));
     backdrop.position.set(W / 2, 5.2, -12.4); S.add(backdrop);
     const tree = (x, z, s = 1) => { const t = propSprite('tree', 2.8 * s, 2.1 * s); t.add(cyl(0.45, 0.45, 0.06, '#b9a27f', 0, 0.03, 0)); t.position.set(x, 0, z); S.add(t); };
     const lamp = (x, z) => {
@@ -513,15 +544,41 @@ export class World {
     chalk.position.set(11.0, 0, -1.0); chalk.rotation.y = -0.2; S.add(chalk);
 
     // ---- Storefront: glass front with mullions, sliding doors, awning and a lit sign
-    const frameC = '#5f9e8a', kickC = '#8fcfb5', fasciaC = '#fbe9d0', trimC = '#e8775a';
+    const frameC = '#5f9e8a', fasciaC = '#fbe9d0', trimC = '#e8775a';
+    // weather you can see from inside: rain running down the glass, sunbeams on the floor
+    const rainGlassTex = canvasTex('rainglass', 256, 512, (g, w, h) => {
+      for (let i = 0; i < 70; i++) {
+        const x = (i * 97) % w, y = (i * 173) % h, l = 18 + (i * 31) % 60;
+        g.strokeStyle = 'rgba(210,232,250,.55)'; g.lineWidth = 2; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 3, y + l / 2, x + 1, y + l); g.stroke();
+        g.fillStyle = 'rgba(235,246,255,.7)'; g.beginPath(); g.arc(x + 1, y + l, 3.2, 0, Math.PI * 2); g.fill();
+      }
+      for (let i = 0; i < 90; i++) { g.fillStyle = 'rgba(225,240,255,.55)'; g.beginPath(); g.arc((i * 53) % w, (i * 211) % h, 1.6 + (i % 3), 0, Math.PI * 2); g.fill(); }
+    });
+    const beamTex = canvasTex('sunbeam', 128, 256, (g, w, h) => {
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,214,120,.95)'); gr.addColorStop(1, 'rgba(255,214,120,0)');
+      g.fillStyle = gr; g.beginPath(); g.moveTo(16, 0); g.lineTo(112, 0); g.lineTo(80, h); g.lineTo(-16, h); g.closePath(); g.fill();
+    });
+    this.rainGlass = []; this.beams = [];
     const glass = (x0, x1) => {
       const w = x1 - x0, cx = (x0 + x1) / 2;
-      const g = box(w, 1.95, 0.03, '#d6f1ff', cx, 1.52, 0.86, { transparent: true, opacity: 0.16, depthWrite: false });
+      const rt = rainGlassTex.clone(); rt.wrapS = rt.wrapT = THREE.RepeatWrapping; rt.repeat.set(w / 1.4, 1); rt.needsUpdate = true;
+      const rg = new THREE.Mesh(new THREE.PlaneGeometry(w, 2.4), new THREE.MeshBasicMaterial({ map: rt, transparent: true, depthWrite: false, opacity: 0.9 }));
+      rg.position.set(cx, 1.27, 0.84); rg.visible = false; S.add(rg); this.rainGlass.push(rg);
+      for (let x = x0 + 0.5; x < x1 - 0.4; x += 1.7) {
+        const b = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.6), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, opacity: 0.45 }));
+        b.rotation.x = -Math.PI / 2; b.position.set(x + 0.6, 0.015, 2.2); b.visible = false; S.add(b); this.beams.push(b);
+      }
+      const g = box(w, 2.42, 0.03, '#d6f1ff', cx, 1.27, 0.86, { transparent: true, opacity: 0.14, depthWrite: false });
       g.castShadow = false; S.add(g);
-      for (let x = x0; x <= x1 + 0.01; x += w / Math.max(1, Math.round(w / 1.8))) S.add(box(0.08, 1.95, 0.12, frameC, x, 1.52, 0.86));
+      for (let x = x0; x <= x1 + 0.01; x += w / Math.max(1, Math.round(w / 1.8))) S.add(box(0.07, 2.44, 0.1, frameC, x, 1.26, 0.86));
+      S.add(box(w, 0.06, 0.14, frameC, cx, 0.03, 0.86));                  // thin sill at the floor
+      // a soft highlight streak so the glass reads as glass
+      for (const [ox, sw] of [[0.25, 0.12], [0.45, 0.05]]) for (let x = x0 + 0.4; x < x1 - 0.5; x += 1.8) {
+        const st = box(sw, 1.6, 0.005, '#ffffff', x + ox, 1.35, 0.84, { transparent: true, opacity: 0.22, depthWrite: false });
+        st.rotation.z = 0.35; st.castShadow = false; S.add(st);
+      }
     };
-    S.add(box(W - 1.4, 0.55, 0.3, kickC, W / 2, 0.275, 0.85));               // kick plate
-    S.add(box(W - 1.4, 0.08, 0.34, frameC, W / 2, 0.55, 0.85));
     glass(0.75, 7.95); glass(10.05, W - 0.75);
     S.add(box(0.36, 0.56, 0.06, fasciaC, D.LIGHT_SWITCH.x + 0.5, 1.25, 0.95));   // small panel holding the light switch
     S.add(box(W - 1.4, WALL_H - 2.5, 0.3, fasciaC, W / 2, 2.5 + (WALL_H - 2.5) / 2, 0.85)); // fascia band
@@ -533,7 +590,7 @@ export class World {
       const d = new THREE.Group();
       const pane = box(0.94, 2.3, 0.025, '#e8f8ff', 0, 1.17, 0, { transparent: true, opacity: 0.18, depthWrite: false }); pane.castShadow = false; d.add(pane);
       for (const ex of [-0.46, 0.46]) d.add(box(0.04, 2.32, 0.05, frameC, ex, 1.17, 0));
-      d.add(box(0.94, 0.05, 0.05, frameC, 0, 2.31, 0), box(0.94, 0.08, 0.05, frameC, 0, 0.04, 0));
+      d.add(box(0.94, 0.05, 0.05, frameC, 0, 2.31, 0), box(0.94, 0.04, 0.05, frameC, 0, 0.02, 0));
       d.add(box(0.03, 0.5, 0.06, '#d8d2c8', -sx * 0.36, 1.1, 0.04));
       d.position.set(9 + sx * 0.48, 0, 0.85); d.userData.home = 9 + sx * 0.48; d.userData.sx = sx; S.add(d); return d;
     });
@@ -608,7 +665,7 @@ export class World {
     const door = new THREE.Group();
     door.add(box(0.06, 2.2, 1.2, trimC, 0, 1.1, 0));
     door.add(box(0.06, 2.0, 1.0, '#c58f5a', -0.03, 1.0, 0));
-    door.add(ball(0.05, '#ffd166', -0.08, 1.0, 0.35));
+    door.add(box(0.05, 0.22, 0.05, '#ffd166', -0.08, 1.0, 0.35));
     door.position.set(W - 1.04, 0, sd.y + 0.5);
     door.userData.pick = { kind: 'stockroom' };
     S.add(door); this.pickables.push(door);
@@ -709,6 +766,83 @@ export class World {
     this.arrow = mesh(new THREE.ConeGeometry(0.13, 0.26, 12), '#e8775a', 0, 0, 0, { emissive: '#a04020' });
     this.arrow.rotation.x = Math.PI; this.arrow.castShadow = false; this.arrow.visible = false;
     S.add(this.arrow);
+
+    // ---- Sky & weather: a smiling sun, drifting clouds, rain over the street
+    this.sunSprite = artSprite('sun', 2.6, 0.5); this.sunSprite.position.set(W / 2 + 8, 9.2, -13); S.add(this.sunSprite);
+    this.clouds = [];
+    for (let i = 0; i < 8; i++) {
+      const c = artSprite('cloud', 1.3 + (i % 3) * 0.45, 0.5);
+      c.material = c.material.clone();
+      c.position.set(-12 + i * 5.6, 7.2 + (i % 3) * 1.1, -13.2 + (i % 2) * 0.5); c.userData.speed = 0.2 + (i % 3) * 0.1;
+      S.add(c); this.clouds.push(c);
+    }
+    const N = 900;
+    this.rainGeo = new THREE.BufferGeometry();
+    this.rainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3));
+    this.rainDrops = Array.from({ length: N }, () => ({ x: -8 + Math.random() * (W + 16), y: Math.random() * 8, z: -13 + Math.random() * 13.5 }));
+    this.rain = new THREE.LineSegments(this.rainGeo, new THREE.LineBasicMaterial({ color: '#8fb6dc', transparent: true, opacity: 0.75 }));
+    this.rain.frustumCulled = false; this.rain.visible = false; S.add(this.rain);
+
+    // ---- Delivery truck: drives up, drops the boxes by the door, drives off
+    this.truck = artSprite('truck', 2.4); this.truck.position.set(-24, 0, -4.3); this.truck.visible = false; S.add(this.truck);
+    this.truckState = 'away'; this.truckT = 0; this.lastPallet = null; this.doorHold = 0;
+    this.flyers = []; this.toPallet = 0;
+  }
+
+  // Something flying along a curve: boxes from the truck, items onto shelves, into baskets.
+  fly(sp, pts, dur, delay = 0, onEnd, opts = {}) {
+    sp.visible = false; this.scene.add(sp);
+    this.flyers.push({ sp, pts, dur, t: -delay, onEnd, shrink: opts.shrink, spin: opts.spin || 0, h: sp.scale.y, w: sp.scale.x });
+  }
+  updateFlyers(dt) {
+    for (let i = this.flyers.length - 1; i >= 0; i--) {
+      const f = this.flyers[i];
+      f.t += dt;
+      if (f.t < 0) continue;
+      const u = Math.min(1, f.t / f.dur), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+      f.sp.visible = true;
+      bez3(f.sp.position, ...f.pts, e);
+      const sq = 1 + Math.sin(u * Math.PI) * 0.15;
+      const sh = f.shrink && u > 0.7 ? 1 - (u - 0.7) / 0.3 * 0.8 : 1;
+      f.sp.scale.set(f.w * sh / sq, f.h * sh * sq, 1);
+      if (f.spin) f.sp.material.rotation = Math.sin(u * Math.PI) * f.spin;
+      if (u >= 1) { this.scene.remove(f.sp); this.flyers.splice(i, 1); if (f.onEnd) f.onEnd(); }
+    }
+  }
+  palletSlot(i) {
+    const b = this.palletBoxes[Math.min(i, this.palletBoxes.length - 1)];
+    return this.pallet.position.clone().add(b.position);
+  }
+  // Sim events that deserve a little animation.
+  event(ev, s) {
+    if (ev.type === 'unload') {
+      const sd = D.STOCKROOM_DOOR, n = Math.min(6, Number(String(ev.text).match(/d+/)?.[0]) || 1);
+      for (let i = 0; i < n; i++) {
+        const a = this.palletSlot(i), d = v3(W - 1.2, 0.9, sd.y + 0.5);
+        this.fly(artSprite('carton', 0.42, 0.5), [a, v3(a.x, a.y + 1.4, a.z + 0.6), v3(d.x - 1, d.y + 1.2, d.z), d], 0.75, i * 0.12, null, { shrink: true, spin: 0.4 });
+      }
+    } else if (ev.type === 'stock' && ev.slot != null) {
+      // one item hops from the box at your feet onto the shelf
+      const F = this.fixtures.get(ev.f); if (!F || !F.slots[ev.r]) return;
+      const k = Math.max(0, Math.min(F.slots[ev.r].length - 1, ev.slot));
+      const to = F.group.position.clone().add(F.slots[ev.r][k].position);
+      const from = v3(F.group.position.x + (Math.random() - 0.5) * 0.3, 0.25, F.group.position.z + 1.1);
+      F.inflight[ev.r] = (F.inflight[ev.r] || 0) + 1;
+      const sp = sprite(productTex(ev.p), 0.24); sp.renderOrder = 5;
+      this.fly(sp, [from, v3(from.x, to.y + 0.6, from.z - 0.2), v3(to.x, to.y + 0.45, to.z + 0.2), to], 0.32, 0, () => {
+        F.inflight[ev.r] = Math.max(0, F.inflight[ev.r] - 1); F.bump = { r: ev.r, k, t: 0 };
+      }, { spin: 0.5 });
+    } else if (ev.type === 'take') {
+      const F = this.fixtures.get(ev.f), ch = this.chars.get('c' + ev.c);
+      if (!F || !ch || !F.slots[ev.r]) return;
+      const row = s.fixtures.find(f => f.id === ev.f)?.rows[ev.r];
+      for (let i = 0; i < Math.min(3, ev.n || 1); i++) {
+        const k = Math.max(0, Math.min(F.slots[ev.r].length - 1, (row ? row.n : 0) + i));
+        const a = F.group.position.clone().add(F.slots[ev.r][k].position);
+        const b = ch.root.position.clone(); b.y = 0.55;
+        this.fly(sprite(productTex(ev.p), 0.22), [a, v3(a.x, a.y + 0.5, a.z + 0.3), v3(b.x, b.y + 0.8, b.z), b], 0.45, i * 0.1, null, { shrink: true });
+      }
+    }
   }
 
   buildTill(T, i) {
@@ -723,7 +857,7 @@ export class World {
     belt.rotation.x = -Math.PI / 2; belt.position.set(2.62, 0.935, ty + 1.36); belt.receiveShadow = true; g.add(belt);
     g.add(box(0.04, 0.05, 1.24, '#d8d2c8', 2.4, 0.945, ty + 1.36), box(0.04, 0.05, 1.24, '#d8d2c8', 2.84, 0.945, ty + 1.36));
     g.add(box(0.36, 0.02, 0.26, '#7fd4ff', 2.62, 0.935, ty + 0.56, { emissive: '#2f8fbf' }));
-    const bag = box(0.26, 0.3, 0.2, '#d9b38c', 2.62, 1.08, ty + 0.16); g.add(bag);
+    const bag = artSprite('bag', 0.42); bag.position.set(2.62, 0.93, ty + 0.16); bag.visible = false; g.add(bag);
     // register screen on the far edge, facing the cashier
     const scr = document.createElement('canvas'); scr.width = 256; scr.height = 160;
     const scrTex = new THREE.CanvasTexture(scr); scrTex.colorSpace = THREE.SRGBColorSpace;
@@ -756,21 +890,23 @@ export class World {
       if (!F || F.type !== f.type) {
         if (F) this.removeObj(F.group);
         const m = buildFixtureModel(f.type);
-        F = { group: m.group, rows: m.rows, type: f.type, sprites: [], w: D.FIXTURES[f.type].w };
+        F = { group: m.group, rows: m.rows, type: f.type, slots: [], inflight: [], w: D.FIXTURES[f.type].w };
         F.sign = new THREE.Group();
         F.board = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.34), new THREE.MeshBasicMaterial({ transparent: true }));
         F.sign.add(F.board);
         for (const sx of [-0.4, 0.4]) { const str = cyl(0.008, 0.008, 0.7, '#8a6a52', sx, 0.52, 0); str.castShadow = false; F.sign.add(str); }
         F.sign.position.set(0, 2.2, 0.15); m.group.add(F.sign);
-        const K = Math.round(F.w * 5);
+        const cap = D.FIXTURES[f.type].cap, cols = Math.ceil(cap / 2);
         for (const r of m.rows) {
           const row = [];
-          for (let k = 0; k < K; k++) {
-            const sp = sprite(null, 0.23);
-            sp.position.set(r.x0 + (r.x1 - r.x0) * (K === 1 ? 0.5 : k / (K - 1)), r.y - 0.01, r.z + (k % 2) * 0.04);
+          for (let k = 0; k < cap; k++) {
+            const col = Math.floor(k / 2), back = k % 2;
+            const sp = sprite(null, back ? 0.21 : 0.23);
+            sp.position.set(r.x0 + (r.x1 - r.x0) * (cols === 1 ? 0.5 : col / (cols - 1)) + (back ? 0.04 : 0), r.y - 0.01 + back * 0.03, r.z + 0.08 - back * 0.17);
+            sp.userData.y0 = sp.position.y;
             sp.visible = false; m.group.add(sp); row.push(sp);
           }
-          F.sprites.push(row);
+          F.slots.push(row);
         }
         m.group.userData.pick = { kind: 'fixture', id: f.id };
         this.scene.add(m.group); this.pickables.push(m.group);
@@ -778,14 +914,18 @@ export class World {
       }
       F.group.position.set(f.x + F.w / 2, 0, f.y + 0.5);
       const cap = D.FIXTURES[f.type].cap;
+      if (F.bump) F.bump.t += 1 / 60;
       f.rows.forEach((row, ri) => {
-        const sps = F.sprites[ri], K = sps.length;
-        const shown = row.p && row.n > 0 ? Math.max(1, Math.ceil((row.n / cap) * K)) : 0;
+        const sps = F.slots[ri];
+        const shown = row.p ? Math.max(0, Math.min(cap, row.n - (F.inflight[ri] || 0))) : 0;
         const tex = row.p ? productTex(row.p) : null;
         sps.forEach((sp, k) => {
           if (k < shown) { setSprite(sp, tex); sp.material.opacity = 1; }
           else if (k === 0 && row.p && row.n === 0) { setSprite(sp, tex); sp.material.opacity = 0.28; }
           else sp.visible = false;
+          // a little squash when an item lands
+          const b = F.bump && F.bump.r === ri && F.bump.k === k && F.bump.t < 0.25 ? Math.sin(F.bump.t / 0.25 * Math.PI) : 0;
+          sp.position.y = sp.userData.y0 + b * 0.05;
         });
       });
       const firstP = f.rows.find(r => r.p);
@@ -860,6 +1000,11 @@ export class World {
       const d = this.fitDist(W - 0.5, H * 0.75) * 1.02;
       return { look, pos: look.clone().addScaledVector(v3(0, 0.86, 0.5).normalize(), d) };
     }
+    if (ctx.view === 'world' && s.story <= 2 && (this.truckState === 'coming' || this.truckState === 'parked' || this.flyers.length)) {
+      // eye level, looking out through the shop window at the street
+      const look = v3(9.6, 1.25, -2.2);
+      return { look, pos: look.clone().add(v3(0, 1.3, 9.4 * (a < 1 ? 1.25 : 1))) };
+    }
     const p = ctx.selfPos || { x: W / 2, y: H / 2 };
     const zoom = a < 0.8 ? 1.55 : a < 1.3 ? 1.2 : 1;
     const look = v3(Math.min(W - 6, Math.max(6, p.x)), 0.4, Math.min(H - 3.5, Math.max(3.5, p.y)) - 0.4);
@@ -890,7 +1035,29 @@ export class World {
     this.sun.intensity = (2.0 - eve * 0.5) * (0.45 + 0.55 * L);
     this.hemi.intensity = (1.8 - eve * 0.35) * (0.4 + 0.6 * L);
     this.hemi.color.set('#fff6ea').lerp(new THREE.Color('#9fb3d9'), 1 - L);
-    this.scene.background.set('#bfe3f2').lerp(new THREE.Color('#f2b79c'), eve * 0.7);
+    const wx = s.weather || 'sunny';
+    this.scene.background.set(wx === 'rain' ? '#a9b9c9' : wx === 'cloudy' ? '#c9d7e2' : '#bfe3f2').lerp(new THREE.Color('#f2b79c'), eve * 0.7);
+    if (wx === 'rain') { this.sun.intensity *= 0.78; this.hemi.intensity *= 0.88; } else if (wx === 'cloudy') this.sun.intensity *= 0.88;
+    this.sunSprite.visible = wx === 'sunny';
+    this.clouds.forEach((c, i) => {
+      c.visible = i < (wx === 'sunny' ? 3 : 8);
+      c.position.x += dt * c.userData.speed * (wx === 'rain' ? 1.6 : 1);
+      if (c.position.x > W + 16) c.position.x = -16;
+      c.material.color.set(wx === 'rain' ? '#aab5c2' : wx === 'cloudy' ? '#eef2f6' : '#ffffff');
+    });
+    this.rain.visible = wx === 'rain';
+    for (const rg of this.rainGlass) { rg.visible = wx === 'rain'; rg.material.map.offset.y += dt * 0.08; }
+    for (const b of this.beams) { b.visible = wx === 'sunny' && eve < 0.85; b.material.opacity = (0.62 - eve * 0.4) * (0.85 + 0.15 * Math.sin(t * 0.8 + b.position.x)); }
+    if (this.rain.visible) {
+      const a = this.rainGeo.attributes.position.array;
+      this.rainDrops.forEach((d, i) => {
+        d.y -= dt * 11; d.x -= dt * 1.2;
+        if (d.y < 0) { d.y += 8; d.x = -8 + Math.random() * (W + 16); }
+        a[i * 6] = d.x; a[i * 6 + 1] = d.y; a[i * 6 + 2] = d.z;
+        a[i * 6 + 3] = d.x + 0.05; a[i * 6 + 4] = d.y + 0.38; a[i * 6 + 5] = d.z;
+      });
+      this.rainGeo.attributes.position.needsUpdate = true;
+    }
     for (const b of this.lamps) b.material = mat(s.lights ? '#fff3c4' : '#9a8f80', s.lights ? { emissive: '#ffd166' } : {});
     this.switchToggle.position.y = s.lights ? 0.06 : -0.06;
     this.switchToggle.material = mat(s.lights ? '#4caf7d' : '#e8775a');
@@ -915,7 +1082,7 @@ export class World {
         } else {
           const decal = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), new THREE.MeshBasicMaterial({ map: emojiTex(D.MESS[m.type].icon), transparent: true, depthWrite: false }));
           decal.rotation.x = -Math.PI / 2; decal.rotation.z = Math.random() * 6; decal.position.y = 0.02; o.add(decal);
-          if (m.type === 'litter') { const b = ball(0.09, '#f4f1ea', 0.12, 0.08, 0.05); o.add(b); }
+          if (m.type === 'litter') { const b = propSprite('litter', 0.32, 0.32); b.position.set(0.12, 0, 0.05); o.add(b); }
         }
         o.position.set(m.x + 0.5, 0, m.y + 0.5);
         o.userData.pick = { kind: 'mess', id: m.id };
@@ -933,11 +1100,14 @@ export class World {
     if (shop !== this._shop) { this._shop = shop; for (const m of [this.outSign, this.inSign]) { m.material.map = this.signTex(shop); m.material.needsUpdate = true; } }
     for (const [id, F] of this.fixtures) F.sign.visible = !(view === 'shelf' && ctx.viewArg === id);
     setSprite(this.openSign, s.phase === 'open' ? label('OPEN', '#ffffff', '#4caf7d') : label('CLOSED', '#ffffff', '#e86c6c'), 0.26);
-    const near = s.customers.some(c => c.y < 2.3 && Math.abs(c.x - 9) < 1.6);
+    this.updateTruck(s, dt);
+    this.updateFlyers(dt);
+    this.doorHold = Math.max(0, this.doorHold - dt);
+    const near = this.doorHold > 0 || s.customers.some(c => c.y < 2.3 && Math.abs(c.x - 9) < 1.6);
     for (const d of this.doors) d.position.x += ((d.userData.home + (near ? d.userData.sx * 0.8 : 0)) - d.position.x) * Math.min(1, dt * 6);
 
     // Pallet & stockroom
-    this.palletBoxes.forEach((b, i) => { b.visible = i < s.pallet.length; });
+    this.palletBoxes.forEach((b, i) => { b.visible = i < s.pallet.length - this.toPallet; });
     if (s.pallet.length) {
       setSprite(this.palletLabel, label(`📦 ${s.pallet.length} at the door!`, '#7a4a10', '#ffe27a'), 0.28);
       this.palletLabel.position.y = 1.3 + Math.sin(t * 4) * 0.05;
@@ -974,7 +1144,7 @@ export class World {
       const ch = this.getChar(p.id, () => lookSpec(p.look, p.color));
       this.moveChar(ch, pos.x, pos.y, Math.atan2(pos.ax ?? p.fx, pos.ay ?? p.fy), dt, solo || isMe);
       setFace(ch, p.emote ? 'happy' : 'normal', dt);
-      ch.root.visible = !(isMe && (view === 'till'));
+      ch.root.visible = !(isMe && (view === 'till' || view === 'shelf'));
       if (p.emote) setSprite(ch.bubble, bubbleTex(p.emote), 0.5); else ch.bubble.visible = false;
       if (!solo) setSprite(ch.tag, label(p.name, '#ffffff', new THREE.Color(p.color).multiplyScalar(0.62).getStyle()), 0.22);
     }
@@ -1062,6 +1232,48 @@ export class World {
     this.renderer.render(this.scene, this.camera);
   }
 
+  updateTruck(s, dt) {
+    const STOP = 10.2, LEAD = 4.5;
+    const pend = s.deliveries.length ? Math.min(...s.deliveries.map(d => d.t)) : null;
+    const pal = s.pallet.length;
+    if (this.lastPallet == null) this.lastPallet = pal;
+    const arrived = Math.max(0, pal - this.lastPallet);
+    this.lastPallet = pal;
+    const T = this.truck;
+    if (arrived) {
+      if (this.truckState !== 'coming' && this.truckState !== 'parked') T.position.x = STOP;
+      this.truckState = 'parked'; this.truckT = 1.2 + arrived * 0.2;
+      for (let i = 0; i < arrived; i++) {
+        const idx = pal - arrived + i, to = this.palletSlot(Math.min(idx, 5));
+        const from = v3(STOP - 1.0, 0.9, -4.1);
+        this.toPallet++; this.doorHold = 2.2;
+        this.fly(artSprite('carton', 0.42, 0.5), [from, v3(9.2, 2.2, -2.6), v3(9.0, 1.3, 0.2), to], 1.0, i * 0.22, () => { this.toPallet = Math.max(0, this.toPallet - 1); }, { spin: 0.35 });
+      }
+    } else if (pend != null && pend < LEAD && (this.truckState === 'away' || this.truckState === 'leaving')) {
+      if (this.truckState === 'leaving') T.position.x = -24;
+      this.truckState = 'coming';
+    }
+    const x0 = T.position.x;
+    if (this.truckState === 'coming') {
+      if (pend == null) { this.truckState = 'parked'; this.truckT = 1; }
+      else { const k = Math.min(1, pend / LEAD); T.position.x = STOP - 34 * k * k; }
+    } else if (this.truckState === 'parked') {
+      T.position.x += (STOP - T.position.x) * Math.min(1, dt * 6);
+      this.truckT -= dt;
+      if (this.truckT <= 0 && !(pend != null && pend < LEAD)) { this.truckState = 'leaving'; this.truckV = 0; }
+    } else if (this.truckState === 'leaving') {
+      this.truckV = Math.min(12, (this.truckV || 0) + dt * 6);
+      T.position.x += dt * this.truckV;
+      if (T.position.x > W + 28) this.truckState = 'away';
+    }
+    T.visible = this.truckState !== 'away';
+    const moving = Math.abs(T.position.x - x0) > 0.001;
+    T.position.y = moving ? Math.abs(Math.sin(this.t * 18)) * 0.03 : 0;
+    // keep the cab pointing the way it drives, whichever side we look from
+    const flip = this.camLook.z > this.camPos.z ? -1 : 1;
+    T.scale.x = Math.abs(T.scale.x) * flip;
+  }
+
   updateTill(s, st, i, dt, focused) {
     const T = this.tills[i];
     const locked = !st.open;
@@ -1077,11 +1289,12 @@ export class World {
     // belt items
     const belt = st.belt || [];
     while (T.items.length < belt.length) {
-      const sp = sprite(null, 0.17); sp.userData.belt = T.items.length; sp.userData.till = i;
+      const sp = sprite(null, 0.17); sp.userData.belt = T.items.length; sp.userData.till = i; sp.renderOrder = 3;
       sp.position.set(2.62, 0.99, T.ty + 1.95); this.scene.add(sp); T.items.push(sp);
     }
     const unscanned = belt.map((b, k) => (b.sc ? -1 : k)).filter(k => k >= 0);
-    const waiting = belt.map((b, k) => (b.sc && !b.bg ? k : -1)).filter(k => k >= 0);
+    const bagged = belt.map((b, k) => [b, k]).filter(([b]) => b.sc).sort((a, b) => (a[0].bg || 99) - (b[0].bg || 99)).map(([, k]) => k);
+    const bagTop = v3(2.62, 1.24, T.ty + 0.16);
     const gap = Math.min(0.16, 1.1 / Math.max(1, unscanned.length));
     let moving = false;
     T.items.forEach((sp, k) => {
@@ -1089,21 +1302,37 @@ export class World {
       if (!b) { sp.visible = false; sp.userData.belt = -1; return; }
       setSprite(sp, productTex(b.p), focused ? 0.19 : 0.22);
       sp.userData.belt = k;
-      let gx = 2.62, gy = 0.99, gz;
-      // scanned items wait by the scanner for bagging; bagged ones drop into the bag
-      if (b.bg) { gx = 2.62; gy = 1.2; gz = T.ty + 0.16; }
-      else if (b.sc) { const j = waiting.indexOf(k); gx = 2.3 + (j % 2) * 0.2; gy = 0.99 + Math.floor(j / 4) * 0.12; gz = T.ty + 0.42 + (Math.floor(j / 2) % 2) * 0.18; }
-      else gz = T.ty + 0.82 + unscanned.indexOf(k) * gap;
-      if (st.stage === 'belt' && !b.sc && sp.position.z > T.ty + 1.9) moving = true;
-      if (sp.userData.fresh !== st.cust) { sp.userData.fresh = st.cust; sp.position.set(gx, gy, T.ty + 1.95); }
+      if (sp.userData.fresh !== st.cust) { sp.userData.fresh = st.cust; sp.userData.hop = null; sp.userData.inBag = false; sp.position.set(2.62, 0.99, T.ty + 1.95); }
+      sp.material.opacity = 1; sp.material.rotation = 0;
+      if (b.sc) {
+        // beep → a little hop over the scanner → into the bag
+        const j = bagged.indexOf(k), shownFrom = Math.max(0, bagged.length - 3);
+        const rest = v3(2.62 + ((j % 3) - 1) * 0.07, 1.2 + (j % 2) * 0.02, T.ty + 0.16 + ((j % 3) - 1) * 0.02);
+        if (!sp.userData.inBag) {
+          if (!sp.userData.hop) sp.userData.hop = { t: 0, from: sp.position.clone() };
+          const h = sp.userData.hop; h.t += dt;
+          const u = Math.min(1, h.t / 0.38);
+          bez3(sp.position, h.from, v3(h.from.x, h.from.y + 0.45, h.from.z - 0.2), v3(bagTop.x, bagTop.y + 0.4, bagTop.z + 0.15), rest, u);
+          sp.material.rotation = Math.sin(u * Math.PI) * 0.6;
+          if (u >= 1) { sp.userData.inBag = true; T.pop = 1; }
+        } else sp.position.copy(rest);
+        setSprite(sp, productTex(b.p), sp.userData.inBag ? 0.14 : 0.19);
+        sp.visible = !sp.userData.inBag || j >= shownFrom;
+        return;
+      }
+      const gx = 2.62, gy = 0.99, gz = T.ty + 0.82 + unscanned.indexOf(k) * gap;
+      if (st.stage === 'belt' && sp.position.z > T.ty + 1.9) moving = true;
       const kk = Math.min(1, dt * 8);
       sp.position.x += (gx - sp.position.x) * kk; sp.position.y += (gy - sp.position.y) * kk; sp.position.z += (gz - sp.position.z) * kk;
-      if (Math.abs(gz - sp.position.z) > 0.02 && !b.sc) moving = true;
-      sp.material.opacity = b.bg ? Math.max(0, sp.material.opacity - dt * 3) : 1;
-      sp.visible = sp.material.opacity > 0.02;
+      if (Math.abs(gz - sp.position.z) > 0.02) moving = true;
+      sp.visible = true;
     });
     if (moving) T.belt.offset.y -= dt * 0.8;
-    T.bag.scale.y = 1 + Math.min(0.6, belt.filter(b => b.bg).length * 0.08);
+    // the bag shows up for each customer and gives a happy wobble when something lands
+    T.bag.visible = !!st.cust && st.stage !== 'idle';
+    T.pop = Math.max(0, (T.pop || 0) - dt * 4);
+    const wob = Math.sin((1 - T.pop) * Math.PI * 2) * T.pop * 0.12;
+    T.bag.scale.set(0.42 * 96 / 112 * (1 - wob), 0.42 * (1 + wob), 1);
 
     // register screen
     const sig = `${st.stage}|${st.total}|${st.method}|${st.given}|${st.gave}|${belt.length}|${s.up.pos}`;
@@ -1135,7 +1364,7 @@ export class World {
         this.ghostMat = new THREE.MeshBasicMaterial({ color: '#4caf7d', transparent: true, opacity: 0.45, depthWrite: false });
         this.ghostSprites = [];
         this.ghost.traverse(o => {
-          if (o.isMesh) { o.material = this.ghostMat; o.castShadow = false; }
+          if (o.isMesh) { o.material = this.ghostMat; o.castShadow = false; if (o.userData.hull) o.visible = false; }
           if (o.isSprite) { o.material = o.material.clone(); o.material.opacity = 0.65; o.material.transparent = true; this.ghostSprites.push(o); }
         });
         this.scene.add(this.ghost);
@@ -1192,6 +1421,28 @@ export class World {
     const r = this.canvas.getBoundingClientRect();
     return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, behind: v.z > 1 };
   }
+  // A point on a shelf row, for the guide's pointing hand.
+  rowPoint(fid, r) {
+    const F = this.fixtures.get(fid), row = F && F.rows[r];
+    if (!row) return null;
+    const p = F.group.position;
+    return [p.x, row.y + 0.05, p.z + row.z + 0.15];
+  }
+  // Which shelf row is under the pointer (shelf view), or -1.
+  pickRow(fid, cx, cy) {
+    const F = this.fixtures.get(fid);
+    if (!F) return -1;
+    const p = F.group.position;
+    let best = -1, bd = 1e9;
+    F.rows.forEach((row, r) => {
+      const a = this.project(p.x + row.x0 - 0.2, row.y + 0.24, p.z + row.z + 0.2), b = this.project(p.x + row.x1 + 0.2, row.y - 0.12, p.z + row.z + 0.2);
+      if (cx < Math.min(a.x, b.x) - 30 || cx > Math.max(a.x, b.x) + 30) return;
+      const top = Math.min(a.y, b.y), bot = Math.max(a.y, b.y);
+      const d = cy < top ? top - cy : cy > bot ? cy - bot : Math.abs(cy - (top + bot) / 2) * 0.01;
+      if (d < bd) { bd = d; best = r; }
+    });
+    return bd < 50 ? best : -1;
+  }
   // World position of a fixture row's front edge (for price tags in the shelf view).
   rowAnchor(fid, r) {
     const F = this.fixtures.get(fid);
@@ -1201,7 +1452,7 @@ export class World {
   }
 
   floatText(x, y, text, color, h = 1.4) {
-    const s = sprite(label(text, color, 'rgba(255,253,248,.92)'), 0.28);
+    const s = sprite(label(text, color, 'rgba(255,253,248,.92)'), 0.34);
     s.position.set(x, h, y);
     s.renderOrder = 10;
     this.scene.add(s);

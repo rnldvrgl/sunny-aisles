@@ -1,7 +1,7 @@
 import * as D from './shared/data.js';
 import {
   createGame, restoreGame, addPlayer, removePlayer, command, step, movePlayer, serialize, round2, playerSpeed,
-  grid, bfs, walkable, canPlace, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages,
+  grid, bfs, walkable, canPlace, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages, WEATHER,
 } from './shared/sim.js';
 import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from './shared/missions.js';
 import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS } from './render3d.js';
@@ -140,11 +140,13 @@ function myView() {
 document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
 
 const SHIRTS = ['#fff7ee', '#ffd9e2', '#d9f0ff', '#e5f6d9', '#fff1b8', '#e8ddff'];
-const HAIRS = ['Bob', 'Twin tails', 'Bun', 'Ponytail', 'Spiky', 'Long'];
+const HAIRS = ['Bob', 'Twin tails', 'Bun', 'Ponytail', 'Spiky', 'Long', 'Short', 'Messy'];
+const BODIES = [['girl', 'Girl'], ['boy', 'Boy']];
 const ACCS = [['none', 'None'], ['clip', 'Hair clip'], ['bow', 'Bow'], ['cap', 'Cap'], ['glasses', 'Glasses']];
 const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
-const randomLook = () => ({ skin: Math.floor(Math.random() * 6), hair: Math.floor(Math.random() * 6), hairColor: pickOne(HAIR_COLORS), eye: pickOne(EYE_COLORS),
-  shirt: pickOne(SHIRTS), apron: pickOne(D.PLAYER_COLORS), acc: pickOne(ACCS)[0] });
+const randomLook = () => { const body = Math.random() < 0.5 ? 'boy' : 'girl'; return { body, skin: Math.floor(Math.random() * 6),
+  hair: body === 'boy' ? pickOne([6, 7, 4, 2]) : pickOne([0, 1, 2, 3, 5]), hairColor: pickOne(HAIR_COLORS), eye: pickOne(EYE_COLORS),
+  shirt: pickOne(SHIRTS), apron: pickOne(D.PLAYER_COLORS), acc: pickOne(body === 'boy' ? ACCS.filter(a => a[0] !== 'bow') : ACCS)[0] }; };
 let draft = null;
 
 const hasSave = () => !!loadJSON(SAVE_KEY);
@@ -177,6 +179,7 @@ let preview = null, creatorThen = null;
 function openCreator(then) {
   creatorThen = then;
   draft = { ...(prefs.look || randomLook()) };
+  if (!draft.body) draft.body = 'girl';
   $('#cr-name').value = prefs.name || '';
   $('#cr-shop').value = prefs.shop || '';
   $('#title').classList.add('hidden');
@@ -195,6 +198,7 @@ function swatches(key, list) {
 const chips = (key, list) => list.map(([v, label]) => `<button class="chip-opt ${draft[key] === v ? 'sel' : ''}" data-k="${key}" data-v="${v}">${label}</button>`).join('');
 function renderCreator() {
   $('#cr-opts').innerHTML = `
+    <div class="cr-row"><span>Body</span><div>${chips('body', BODIES)}</div></div>
     <div class="cr-row"><span>Skin</span><div>${swatches('skin', SKIN)}</div></div>
     <div class="cr-row"><span>Hair</span><div>${chips('hair', HAIRS.map((n, i) => [i, n]))}</div></div>
     <div class="cr-row"><span>Hair colour</span><div>${swatches('hairColor', HAIR_COLORS)}</div></div>
@@ -301,6 +305,11 @@ $('#sh-msg').addEventListener('click', (e) => { if (e.target.dataset.go) openMod
 
 function handleEvent(ev) {
   const mine = !ev.player || ev.player === host.me;
+  if (ev.type === 'unload' || ev.type === 'take') world.event(ev, S());
+  if (ev.type === 'stock' && ev.player === host.me && view === 'shelf' && /^\+\d+$/.test(ev.text || '')) {
+    const amt = Number(ev.text.slice(1)), row = S().fixtures.find(f => f.id === ev.f)?.rows[ev.r];
+    if (row) for (let i = Math.max(0, amt - 6); i < amt; i++) world.event({ type: 'stock', f: ev.f, r: ev.r, slot: ev.n - amt + i, p: row.p }, S());
+  }
   switch (ev.type) {
     case 'toast': case 'order': case 'unload': case 'sell': if (mine && ev.text) toast(ev.text); break;
     case 'shelfMsg':
@@ -545,7 +554,16 @@ function hoverLabel(hit) {
 
 // ---------------------------------------------------------------- pointer on the 3D view
 let down = null;
-canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointerdown', (e) => {
+  down = { x: e.clientX, y: e.clientY };
+  // Shelf view: tap a row to stock one item; keep holding to keep stocking.
+  if (view === 'shelf' && host && !anyModal()) {
+    const r = world.pickRow(viewArg, e.clientX, e.clientY);
+    if (r >= 0) { selRow = r; popSig = ''; down.row = true; startHold(); }
+  }
+});
+canvas.addEventListener('pointerup', () => { if (view === 'shelf') stopHold(); });
+canvas.addEventListener('pointerleave', () => { if (view === 'shelf') stopHold(); });
 canvas.addEventListener('pointermove', (e) => { if (view === 'edit' && (edit.armed || edit.moving)) updateGhost(e.clientX, e.clientY); });
 canvas.addEventListener('pointerup', (e) => {
   if (!host || !down) return;
@@ -589,7 +607,7 @@ $('#btn-staff').onclick = () => openModal('staff');
 $('#hud-stock').onclick = () => openModal('stockroom');
 $('#btn-edit').onclick = () => openEdit();
 $('#btn-till').onclick = () => openTill(bestTill());
-$('#door-chip').onclick = () => walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload);
+$('#door-chip').onclick = () => { if (S().pallet.length) walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); };
 $('#btn-day').onclick = () => { const ph = S().phase; if (ph === 'closed') host.send({ c: 'open' }); else if (ph === 'after') host.send({ c: 'endDay' }); };
 $('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
 function renderMute() { $('#btn-mute').textContent = prefs.muted ? '🔇 Sound off' : '🔊 Sound on'; }
@@ -687,9 +705,10 @@ function renderWhole() {
     html += '</div>';
   } else {
     let list = D.PRODUCTS.filter(p => available(s, p));
-    if (whTab === 'missing') list = list.filter(p => miss[p.id] || cart[p.id]);
+    if (whTab === 'missing' && (Object.keys(miss).length || Object.values(cart).some(q => q > 0))) list = list.filter(p => miss[p.id] || cart[p.id]);
     else if (whTab !== 'all') list = list.filter(p => p.cat === whTab);
-    if (!list.length) html += `<p class="hint">${whTab === 'missing' ? 'Nothing is running low. 👍 Look in <b>All</b> to stock up or try new products.' : 'No products here yet.'}</p>`;
+    if (whTab === 'missing' && !Object.keys(miss).length) html += '<p class="hint">Nothing is running low. 👍 Here’s everything you can order:</p>';
+    if (!list.length) html += '<p class="hint">No products here yet.</p>';
     html += '<div class="cards">';
     for (const p of list) {
       const sh = onShelf(s, p.id), sc = shelfCapFor(s, p.id), st = stockCount(s, p.id), inc = incoming(s, p.id);
@@ -946,7 +965,7 @@ $('#sh-fill').addEventListener('dblclick', () => { const f = curFix(), row = cur
 function tickHold(dt) {
   if (!hold) return;
   hold.t += dt;
-  const rate = (6 + Math.min(hold.t, 2) * 7) * D.upVal(S(), 'hands');   // items per second
+  const rate = (3 + Math.min(hold.t, 2) * 2.5) * D.upVal(S(), 'hands');   // items per second, one at a time
   hold.acc += dt * rate;
   while (hold && hold.acc >= 1) { hold.acc -= 1; if (!shelfFill(1)) stopHold(); }
 }
@@ -987,7 +1006,7 @@ $('#sh-pop').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]');
   if (!b) return;
   const s = S(), f = curFix(), row = curRow();
-  if (b.dataset.a === 'pick') { host.send({ c: 'fill', f: f.id, r: selRow, p: b.dataset.p, n: 1 }); popMode = null; $('#sh-pop').classList.add('hidden'); toast('Hold 🧺 to keep stocking'); }
+  if (b.dataset.a === 'pick') { host.send({ c: 'fill', f: f.id, r: selRow, p: b.dataset.p, n: 1 }); popMode = null; $('#sh-pop').classList.add('hidden'); toast('Tap the row again for each item (or hold it)'); }
   if (b.dataset.a === 'price' && row?.p) host.send({ c: 'price', p: row.p, v: round2(s.prices[row.p] + Number(b.dataset.d)) });
   if (b.dataset.a === 'reset' && row?.p) host.send({ c: 'price', p: row.p, v: P(row.p).price });
   if (b.dataset.a === 'close') { popMode = null; $('#sh-pop').classList.add('hidden'); }
@@ -1031,7 +1050,7 @@ function renderShelf(dt) {
   $('#sh-price').disabled = !row.p;
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) $('#sh-msg').classList.add('hidden'); }
   tickHold(dt);
-  if (!row.p && !fittingStock(f).length && !msgTimer) shelfMessage('Empty row', 'Order stock from the wholesaler, then hold 🧺 here', true), msgTimer = 999;
+  if (!row.p && !fittingStock(f).length && !msgTimer) shelfMessage('Empty row', 'Order stock from the wholesaler, then tap the row to stock it', true), msgTimer = 999;
   if ((row.p || fittingStock(f).length) && msgTimer > 100) { msgTimer = 0; $('#sh-msg').classList.add('hidden'); }
   // popover
   if (popMode) {
@@ -1063,7 +1082,6 @@ $('#till-back').onclick = () => setView('world');
 function tillPrimary() {
   const t = S().tills[viewArg];
   if (t.stage === 'scan') { const k = t.belt.findIndex(b => !b.sc); if (k >= 0) host.send({ c: 'scan', i: viewArg, k }); }
-  else if (t.stage === 'bag') { const k = t.belt.findIndex(b => !b.bg); if (k >= 0) host.send({ c: 'bag', i: viewArg, k }); }
   else if (t.stage === 'pay') host.send({ c: t.method === 'card' ? 'card' : 'cash', i: viewArg });
 }
 $('#till-panel').addEventListener('click', (e) => {
@@ -1098,8 +1116,10 @@ function renderTill() {
   } else if (t.stage === 'belt') {
     html = `<h3>Putting items on the belt…</h3>${q}`;
   } else if (t.stage === 'scan') {
-    html = `<h3>Scan the items</h3><div class="sub">Click each item on the belt (or press Space)</div>
-      <div class="till-total">${money(t.total)}</div><div class="sub">${scanned}/${t.belt.length} scanned</div>
+    const inBag = t.belt.filter(b => b.sc).sort((a, b) => (a.bg || 99) - (b.bg || 99));
+    html = `<h3>Scan into the bag 🛍️</h3><div class="sub">Tap each item on the belt (or press Space). <b>Heavy</b> first, <b>fragile</b> last!</div>
+      <div class="till-total">${money(t.total)}</div><div class="sub">${scanned}/${t.belt.length} in the bag</div>
+      <div class="bag-row">${inBag.map(b => pimg(b.p, 'pi sm')).join('') || '<span class="sub">empty bag</span>'}</div>
       ${s.up.scanner ? '<button class="pill-btn yellow" data-a="scanall">🔫 Scan all</button>' : ''}${q}`;
   } else if (t.stage === 'bag') {
     const inBag = t.belt.filter(b => b.bg).sort((a, b) => a.bg - b.bg);
@@ -1340,6 +1360,7 @@ function clockText(s) {
   const h = Math.floor(hrs), m = Math.floor((hrs - h) * 6) * 10;
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 }
+let lastWeather = '';
 function updateHUD() {
   const s = S();
   setText('#hud-level', String(s.level));
@@ -1350,7 +1371,12 @@ function updateHUD() {
   setText('#hud-stock-n', `${boxesUsed(s)}/${storageCap(s)}`);
   $('#hud-stock').classList.toggle('full', boxesUsed(s) >= storageCap(s));
   const ph = s.phase;
-  setText('#hud-day', `Day ${s.day} · ${ph === 'open' ? clockText(s) : ph === 'closing' ? 'Closing…' : 'Closed'}`);
+  const wx = WEATHER[s.weather] || WEATHER.sunny;
+  if (lastWeather !== s.weather + s.day) {
+    if (lastWeather) toast(s.weather === 'rain' ? '🌧️ Rainy day: a few less shoppers today' : s.weather === 'cloudy' ? '⛅ A cloudy, calm day' : '☀️ A sunny day: lots of shoppers!');
+    lastWeather = s.weather + s.day;
+  }
+  setText('#hud-day', `${wx.icon} Day ${s.day} · ${ph === 'open' ? clockText(s) : ph === 'closing' ? 'Closing…' : 'Closed'}`);
   const btn = $('#btn-day');
   const showBtn = ph === 'closed' || ph === 'after';
   btn.classList.toggle('hidden', !showBtn);
@@ -1390,8 +1416,10 @@ function updateHUD() {
   cb.classList.toggle('hidden', !(s.combo > 1 && (ph === 'open' || ph === 'closing')));
   setText('#combo', `🔥 Happy combo ×${s.combo}`);
   // chips & badges
-  $('#door-chip').classList.toggle('hidden', !s.pallet.length);
-  setText('#door-chip', `🚚 ${s.pallet.length} at the door!`);
+  const eta = s.deliveries.length ? Math.ceil(Math.min(...s.deliveries.map(d => d.t))) : 0;
+  $('#door-chip').classList.toggle('hidden', !s.pallet.length && !s.deliveries.length);
+  $('#door-chip').classList.toggle('coming', !s.pallet.length);
+  setText('#door-chip', s.pallet.length ? `📦 ${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} at the door!` : `🚚 Truck arrives in ${Math.max(1, eta)}s`);
   setBadge('#whole-badge', Object.keys(missingItems(s)).length);
   setBadge('#mail-badge', s.mail.filter(m => m.state === 'new').length);
   setBadge('#till-badge', s.tills.reduce((a, t) => a + (t.open && !t.staff && !t.op ? t.line.length : 0), 0));
@@ -1462,8 +1490,9 @@ function renderReceipt(s) {
 // Dev shortcut: /?solo jumps straight into a solo game (continues the save if there is one).
 if (new URLSearchParams(location.search).has('solo')) {
   if (ensureWorld()) { host = new LocalHost(loadJSON(SAVE_KEY)); enterGame(); }
-  window.__game = { get host() { return host; }, get world() { return world; }, setView, openModal, get view() { return view; } };
 }
+// Hook for automated browser tests.
+window.__game = { get host() { return host; }, get world() { return world; }, setView, openModal, get view() { return view; } };
 
 // ---------------------------------------------------------------- guide (in-play tutorial)
 // Lola Pina talks you through the first goals and points at exactly what to tap next.
@@ -1483,7 +1512,7 @@ function coachStep(s) {
     if (!t || t.stage === 'idle' || t.stage === 'belt') return { text: 'Waiting for the next customer… they put their basket on the belt.' };
     if (t.stage === 'scan') {
       const k = t.belt.findIndex(b => !b.sc), sp = world.tills[viewArg].items[k];
-      return { text: 'Tap each item on the belt to scan it. <i>Beep!</i>', world: sp ? [sp.position.x, sp.position.y, sp.position.z] : null };
+      return { text: 'Tap each item on the belt. <i>Beep!</i> It hops straight into the bag. Heavy things first, fragile last.', world: sp ? [sp.position.x, sp.position.y, sp.position.z] : null };
     }
     if (t.stage === 'bag') {
       const left = t.belt.map((b, k) => [b, k]).filter(([b]) => !b.bg).sort((a, b) => P(b[0].p).wt - P(a[0].p).wt);
@@ -1511,12 +1540,12 @@ function coachStep(s) {
       return { text: 'A shelf needs things to sell. Let’s order from the <b>Wholesaler</b>.', el: '#btn-whole' };
     case 2:
       if (isOpen('whole')) return { text: 'Good! Close this while the truck drives over.', el: '#whole .x-btn' };
-      if (!s.pallet.length) return { text: 'The delivery truck is on its way… 🚚' };
+      if (!s.pallet.length) return { text: 'The delivery truck is on its way… 🚚 Watch the street!' };
       return { text: 'Your boxes are at the door! Tap them to carry them into the stockroom.', world: [D.PALLET.x + 0.5, 0.7, D.PALLET.y + 0.5] };
     case 3: {
       if (view === 'shelf') {
         if (popMode === 'pick') return { text: 'Choose what goes on this row.', el: '#sh-pop [data-a=pick]' };
-        return { text: 'Press and <b>hold</b> the basket. Items go up one by one!', el: '#sh-fill' };
+        return { text: 'Tap the glowing <b>row</b> to put an item on it. Tap again for the next one, or hold to keep going!', world: shelfRowPoint(s) };
       }
       const f = s.fixtures[0];
       return f ? { text: 'Tap your shelf to stock it.', world: [f.x + D.FIXTURES[f.type].w / 2, 1.3, f.y + 0.6] } : null;
@@ -1535,6 +1564,10 @@ function coachStep(s) {
   return null;
 }
 
+function shelfRowPoint(s) {
+  const f = s.fixtures.find(f => f.id === viewArg);
+  return f ? world.rowPoint(f.id, selRow) : null;
+}
 let coachSig = '';
 function updateCoach(s) {
   const box = $('#coach'), hand = $('#coach-hand'), spot = $('#coach-spot');

@@ -150,7 +150,7 @@ export const SELL_BACK = 0.5;
 // ---- Upgrades, staff, money ---------------------------------------------------------
 // levels[i] = value at tier i, costs[i] = price of tier i -> i+1, need[i] = player level for that step.
 export const UPGRADES = {
-  express: { name: 'Express delivery', icon: '🚚', desc: 'Boxes reach the door sooner', levels: [20, 12, 6, 2], costs: [100, 260, 600], need: [2, 5, 9], fmt: v => `${v}s` },
+  express: { name: 'Express delivery', icon: '🚚', desc: 'Boxes reach the door sooner', levels: [10, 7, 4, 2], costs: [100, 260, 600], need: [2, 5, 9], fmt: v => `${v}s` },
   storage: { name: 'Bigger stockroom', icon: '📦', desc: 'Room for more boxes', levels: [20, 35, 60, 100], costs: [120, 300, 700], need: [2, 4, 8], fmt: v => `${v} boxes` },
   hands:   { name: 'Quick hands', icon: '🧤', desc: 'Stock shelves faster', levels: [1, 1.6, 2.4], costs: [150, 400], need: [3, 7], fmt: v => `×${v}` },
   scanner: { name: 'Scanner gun', icon: '🔫', desc: 'Scan the whole belt in one go', levels: [0, 1], costs: [250], need: [5], fmt: v => v ? 'yes' : 'no' },
@@ -164,7 +164,7 @@ export const upVal = (s, key) => UPGRADES[key].levels[s.up[key]];
 export const STAFF = {
   janitor: { name: 'Janitor', icon: '🧹', color: '#7ec4cf', desc: 'Mops up spills and litter all day', cost: 220, wage: 8, lvl: 3, train: [200, 450], home: [7, 9] },
   porter:  { name: 'Porter', icon: '📦', color: '#f4a261', desc: 'Carries deliveries from the door into the stockroom', cost: 260, wage: 10, lvl: 4, train: [220, 500], home: [12, 3] },
-  bagger:  { name: 'Bagger', icon: '🛍️', color: '#ff8fab', desc: 'Packs bags perfectly while you work the till', cost: 280, wage: 10, lvl: 4, train: [240, 520], home: [1, 3] },
+  bagger:  { name: 'Till helper', icon: '🛍️', color: '#ff8fab', desc: 'Scans items with you at the till, heaviest first', cost: 280, wage: 10, lvl: 4, train: [240, 520], home: [1, 3] },
   opener:  { name: 'Morning helper', icon: '☀️', color: '#ffd166', desc: `Turns on the lights and feeds ${'Mochi'} every morning`, cost: 300, wage: 8, lvl: 5, train: [250, 550], home: [6, 2] },
   stocker: { name: 'Stocker', icon: '🧺', color: '#95d5b2', desc: 'Refills shelves from the stockroom', cost: 450, wage: 15, lvl: 6, train: [350, 700], home: [6, 6] },
   buyer:   { name: 'Buyer', icon: '📋', color: '#b39cd0', desc: 'Re-orders stock before it runs out (always keeps ₱3,000 in the till)', cost: 500, wage: 18, lvl: 7, train: [400, 800], home: [15, 8] },

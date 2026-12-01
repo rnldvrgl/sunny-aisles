@@ -28,7 +28,7 @@ export const STORY = [
   { text: `Feed ${CAT_NAME} the cat`, icon: '🐱', n: 1, val: s => s.life.fed, money: 5, xp: 5, hint: 'Tap the food bowl next to the cat bed' },
   { text: 'Open the shop', icon: '🔑', n: 1, val: s => s.life.opened, money: 15, xp: 5, ui: '#btn-day' },
   { text: 'Serve 3 customers at the till', icon: '🧾', n: 3, val: s => s.life.served, money: 20, xp: 10, hint: 'Press 🧾 Till when someone is waiting', ui: '#btn-till' },
-  { text: 'Pack a perfect bag', icon: '🛍️', n: 1, val: s => s.life.perfectBags, money: 15, xp: 10, hint: 'Heavy things first, fragile things last' },
+  { text: 'Pack a perfect bag', icon: '🛍️', n: 1, val: s => s.life.perfectBags, money: 15, xp: 10, hint: 'At the till, scan heavy things first and fragile things last' },
   { text: 'Give perfect change 3 times', icon: '🪙', n: 3, val: s => s.life.exact, money: 25, xp: 10 },
   lvl(2),
   lic('snacks'),
