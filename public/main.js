@@ -6,6 +6,7 @@ import {
 import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from './shared/missions.js';
 import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS } from './render3d.js';
 import { icon, pimg } from './art.js';
+import { createDebugOverlay } from './debug.js';
 
 const $ = (s) => document.querySelector(s);
 // The save format version lives inside the save (s.v) and is upgraded by migrate() in sim.js.
@@ -1581,8 +1582,10 @@ function updateCoach(s) {
 let nearAct = null;
 $('#action-hint').addEventListener('click', () => { if (nearAct) { SFX.click(); nearAct.act(); } });
 let last = performance.now();
+const debug = new URLSearchParams(location.search).has('debug') ? createDebugOverlay() : null;
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const interval = now - last, t0 = performance.now();
+  const dt = Math.min(0.05, interval / 1000);
   last = now;
   if (host && host.state && host.self) {
     const s = S();
@@ -1639,6 +1642,7 @@ function frame(now) {
     world.update(demo, { me: null, selfPos: null, solo: true, view: titleView, viewArg: null }, dt);
     if (preview && titleView === 'creator') preview.render(dt);
   }
+  if (debug) debug.frame(interval, performance.now() - t0, world, host?.state || demo);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
