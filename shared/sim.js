@@ -8,6 +8,7 @@ import { BASKET_SPOT,
   NEIGHBORS, HEART_XP, MAX_HEARTS, MESS, EMOTES, xpFor, starGoals, starBonus, unlocksAt,
 } from './data.js';
 import { STORY, ACHIEVEMENTS, makeDaily, dailyProgress, cozy, hearts } from './missions.js';
+import { rnd, rand, randInt, pick, chance, shuffle, newSeed } from './rng.js';
 
 const PLAYER_SPEED = 4.2;   // tiles / second
 const PLAYER_R = 0.28;
@@ -16,8 +17,6 @@ const PICK_TIME = 0.8;
 const STOCK_WAIT = 7;
 
 export const round2 = (v) => Math.round(v * 100) / 100;
-const rand = (a, b) => a + Math.random() * (b - a);
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const key = (x, y) => x + ',' + y;
 const isEdit = (s) => s.phase === 'closed' || s.phase === 'after';
 
@@ -30,12 +29,15 @@ const newLife = () => ({ served: 0, sold: 0, revenue: 0, days: 0, orders: 0, unl
 const emptyRows = (type) => Array.from({ length: FIXTURES[type].rows }, () => ({ p: null, n: 0 }));
 const newTill = (open) => ({ open, staff: false, op: null, line: [], cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0 });
 
-export function createGame() {
+export const SAVE_V = 6;
+
+// A new game. Pass { seed } for a reproducible game (tests, replays); otherwise a random seed is picked.
+export function createGame(opts = {}) {
   const prices = {}, licenses = {};
   for (const p of PRODUCTS) prices[p.id] = p.price;
   for (const [k, c] of Object.entries(CATS)) licenses[k] = !c.license;
   const s = {
-    v: 5, shopName: 'Sunny Aisles',
+    v: SAVE_V, shopName: 'Sunny Aisles',
     money: START_MONEY, rep: 4.0, day: 1, time: 0, phase: 'closed', level: 1, xp: 0, record: 0,
     prices, licenses, zone: 0, lights: false, weather: 'sunny', eve: {},
     up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])),
@@ -46,6 +48,7 @@ export function createGame() {
     cat: { x: CAT_BED.x + 0.5, y: CAT_BED.y + 0.5, fx: -1, fy: 0, state: 'nap', t: 20, fed: false, petted: false },
     mail: [], combo: 0, streak: 0,
     nextId: 1, spawnTimer: 2, messTimer: 40,
+    rng: (opts.seed ?? newSeed()) >>> 0,
     story: 0, daily: [], ach: {},
     stats: newStats(), life: newLife(),
     events: [],
@@ -55,8 +58,25 @@ export function createGame() {
   return s;
 }
 
+// Save migrations: MIGRATIONS[v] upgrades a save from version v to v + 1. Never edit an old step.
+const MIGRATIONS = {
+  5: (d) => { d.rng = newSeed(); },   // v6: seeded random numbers
+};
+// Returns an upgraded copy of a saved game. Throws if the save is from a newer version.
+export function migrate(saved) {
+  const d = JSON.parse(JSON.stringify(saved));
+  d.v = d.v || 5;
+  if (d.v > SAVE_V) throw new Error(`This save is from a newer version of the game (v${d.v})`);
+  while (d.v < SAVE_V) {
+    if (!MIGRATIONS[d.v]) throw new Error(`No migration from save v${d.v}`);
+    MIGRATIONS[d.v](d); d.v++;
+  }
+  return d;
+}
+
 // Prepare a saved game for play again (customers are not persisted). Fills in fields added later.
 export function restoreGame(saved) {
+  saved = migrate(saved);
   const fresh = createGame();
   const s = Object.assign(fresh, saved);
   s.up = Object.assign(Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), saved.up);
@@ -257,7 +277,7 @@ function spawnMess(s, type, x, y) {
 function randomMessSpot(s) {
   const g = grid(s);
   for (let i = 0; i < 30; i++) {
-    const x = 1 + Math.floor(Math.random() * (wallX(s.zone) - 1)), y = 2 + Math.floor(Math.random() * (H - 4));
+    const x = 1 + randInt(s, wallX(s.zone) - 1), y = 2 + randInt(s, H - 4);
     if (walkable(g, x, y) && !RESERVED.has(key(x, y))) return [x, y];
   }
   return null;
@@ -311,7 +331,7 @@ export function command(s, pid, cmd) {
       if (!job || s.phase !== 'after' || s.eve[job.k]) return;
       s.eve[job.k] = cmd.skip ? 'skip' : 'done';
       if (!cmd.skip) {
-        const tip = round2(job.tip * PESO * (1 + Math.random() * 0.3));
+        const tip = round2(job.tip * PESO * (1 + rnd(s) * 0.3));
         s.money = round2(s.money + tip); s.stats.tips = round2(s.stats.tips + tip);
         addXp(s, 3);
         emit(s, { type: 'evejob', player: pid, text: `✨ ${job.name}: done! +${peso(tip)}` });
@@ -692,30 +712,30 @@ function spawnCustomer(s) {
   const extra = PRODUCTS.filter(p => available(s, p) && !shown.includes(p.id)).map(p => p.id);
   // Sometimes a regular neighbour drops by; they love one aisle in particular.
   let reg = null;
-  if (Math.random() < 0.3) {
+  if (chance(s, 0.3)) {
     const here = new Set(s.customers.map(c => c.reg));
     const free = NEIGHBORS.filter(n => !here.has(n.name));
-    if (free.length) reg = pick(free);
+    if (free.length) reg = pick(s, free);
   }
-  const count = 1 + Math.floor(Math.random() * 3) + (s.level >= 5 ? 1 : 0);
+  const count = 1 + randInt(s, 3) + (s.level >= 5 ? 1 : 0);
   const list = [];
   if (reg) {
     const favs = shown.filter(id => PRODUCT_BY_ID[id].cat === reg.fav);
-    if (favs.length) list.push({ p: pick(favs), q: 2 });
+    if (favs.length) list.push({ p: pick(s, favs), q: 2 });
   }
   for (let i = list.length; i < count; i++) {
-    const from = (Math.random() < 0.12 && extra.length) ? extra : shown;
-    const p = pick(from);
-    if (!list.some(l => l.p === p)) list.push({ p, q: Math.random() < 0.7 ? 1 : 2 });
+    const from = (chance(s, 0.12) && extra.length) ? extra : shown;
+    const p = pick(s, from);
+    if (!list.some(l => l.p === p)) list.push({ p, q: chance(s, 0.7) ? 1 : 2 });
   }
-  const [dx, dy] = pick(DOOR);
+  const [dx, dy] = pick(s, DOOR);
   const cz = cozy(s);
   s.customers.push({
     id: s.nextId++, x: dx + 0.5, y: dy + 0.5, fx: 0, fy: 1,
-    look: reg ? reg.hue : Math.floor(Math.random() * 360), hat: reg ? 1 + (reg.hue % 3) : Math.floor(Math.random() * 4),
+    look: reg ? reg.hue : randInt(s, 360), hat: reg ? 1 + (reg.hue % 3) : randInt(s, 4),
     reg: reg ? reg.name : null,
     list, idx: 0, basket: [], mood: Math.min(100, 75 + cz + (reg ? 5 : 0)), state: 'decide', timer: 0, wait: 0, till: -1,
-    thrift: rand(1.0, 1.35) * (1 + Math.min(cz, 40) * 0.004), emote: null, emoteT: 0,
+    thrift: rand(s, 1.0, 1.35) * (1 + Math.min(cz, 40) * 0.004), emote: null, emoteT: 0,
     _path: [], _fix: -1, _seen: [],
   });
   const nc = s.customers[s.customers.length - 1];
@@ -912,21 +932,22 @@ function bagItem(s, t, it) {
       if (c) { c.mood += 6; cEmote(c, '🥰'); }
       emit(s, { type: 'perfectBag', text: '🛍️ Perfect bag!' });
     }
-    toPay(t);
+    toPay(s, t);
   }
 }
 
-function toPay(t) {
+function toPay(s, t) {
   t.stage = 'pay'; t.t = 0;
-  t.method = Math.random() < 0.55 ? 'card' : 'cash';
+  t.method = chance(s, 0.55) ? 'card' : 'cash';
   if (t.method === 'cash') {
-    t.given = cashGiven(t.total);
+    t.given = cashGiven(t.total, rnd(s));
   }
 }
 
 // What a shopper hands over: the exact amount, a rounder amount (next ₱10, ₱50 or ₱100),
 // or the smallest note that covers it, sometimes the next note up.
-export function cashGiven(total, r = Math.random()) {
+// r: a random number in [0, 1) from the caller (the sim passes its seeded generator).
+export function cashGiven(total, r) {
   const up = (step) => Math.ceil(total / step - 1e-9) * step;
   const note = PAY_NOTES.find(n => n >= total) || Math.ceil(total / 1000) * 1000;
   const bigger = PAY_NOTES.find(n => n > note) || note;
@@ -995,7 +1016,7 @@ function updateTill(s, i, dt) {
     if (c && c.state === 'atTill') {
       resetTill(t);
       t.cust = c.id; t.stage = 'belt';
-      t.belt = c.basket.map(b => ({ p: b.p, price: b.price, sc: 0, bg: 0 })).sort(() => Math.random() - 0.5);
+      t.belt = shuffle(s, c.basket.map(b => ({ p: b.p, price: b.price, sc: 0, bg: 0 })));
     }
     return;
   }
@@ -1003,7 +1024,7 @@ function updateTill(s, i, dt) {
   t.t += dt;
   if (t.stage === 'belt' && t.t > 0.8) { t.stage = 'scan'; t.t = 0; }
   const heaviest = () => t.belt.filter(b => !b.sc).sort((a, b) => PRODUCT_BY_ID[b.p].wt - PRODUCT_BY_ID[a.p].wt)[0];
-  if (t.stage === 'bag') toPay(t);   // older saves
+  if (t.stage === 'bag') toPay(s, t);   // older saves
   // A hired till helper scans alongside you, heaviest things first.
   const helper = s.staff.bagger;
   if (t.op && helper && t.stage === 'scan' && t.t > 0.9 / workerSpeed(helper.lvl)) { const it = heaviest(); if (it) scan(s, t, it); }
@@ -1162,12 +1183,12 @@ function updateCat(s, dt) {
   const cat = s.cat;
   cat.t -= dt;
   if (cat._path && cat._path.length) { moveAlong(cat, dt, 1.3); return; }
-  if (cat.state === 'walk') { cat.state = Math.random() < 0.3 ? 'nap' : 'sit'; cat.t = rand(4, 12); }
+  if (cat.state === 'walk') { cat.state = chance(s, 0.3) ? 'nap' : 'sit'; cat.t = rand(s, 4, 12); }
   if (cat.t > 0) return;
   const g = grid(s);
   // A hungry cat hangs around its bowl.
-  const goHome = !cat.fed || Math.random() < 0.25;
-  const tx = goHome ? CAT_BED.x : Math.floor(rand(1, wallX(s.zone))), ty = goHome ? CAT_BED.y : Math.floor(rand(2, H - 1));
+  const goHome = !cat.fed || chance(s, 0.25);
+  const tx = goHome ? CAT_BED.x : Math.floor(rand(s, 1, wallX(s.zone))), ty = goHome ? CAT_BED.y : Math.floor(rand(s, 2, H - 1));
   if (walkable(g, tx, ty)) {
     const path = bfs(g, Math.floor(cat.x), Math.floor(cat.y), new Set([key(tx, ty)]));
     if (path && path.length < 16) { cat._path = path; cat.state = 'walk'; return; }
@@ -1179,13 +1200,13 @@ function updateMess(s, dt) {
   if (s.phase !== 'open') return;
   s.messTimer -= dt;
   if (s.messTimer > 0) return;
-  s.messTimer = rand(35, 65);
+  s.messTimer = rand(s, 35, 65);
   const shoppers = s.customers.filter(c => c.state === 'toShelf' || c.state === 'pick' || c.state === 'queue');
   if (!shoppers.length || s.mess.length >= 5) return;
-  const c = pick(shoppers);
+  const c = pick(s, shoppers);
   const x = Math.floor(c.x), y = Math.floor(c.y);
   if (!RESERVED.has(key(x, y)) && walkable(grid(s), x, y)) {
-    spawnMess(s, pick(['spill', 'litter', 'mud']), x, y);
+    spawnMess(s, pick(s, ['spill', 'litter', 'mud']), x, y);
     cEmote(c, '😳');
     emit(s, { type: 'spill' });
   }
@@ -1237,7 +1258,7 @@ function endDay(s) {
 export const WEATHER = { sunny: { icon: '☀️', name: 'Sunny', busy: 1 }, cloudy: { icon: '⛅', name: 'Cloudy', busy: 0.95 }, rain: { icon: '🌧️', name: 'Rainy', busy: 0.85 } };
 function rollWeather(s) {
   if (s.day <= 2) return 'sunny';
-  const r = Math.random();
+  const r = rnd(s);
   return r < 0.5 ? 'sunny' : r < 0.78 ? 'cloudy' : 'rain';
 }
 
@@ -1251,12 +1272,12 @@ function nextDay(s) {
   s.daily = makeDaily(s);
   // A busy day leaves a bit of a mess behind.
   const messes = 1 + Math.min(3, Math.floor(served / 8));
-  for (let i = 0; i < messes; i++) { const spot = randomMessSpot(s); if (spot) spawnMess(s, pick(['spill', 'litter', 'mud']), ...spot); }
+  for (let i = 0; i < messes; i++) { const spot = randomMessSpot(s); if (spot) spawnMess(s, pick(s, ['spill', 'litter', 'mud']), ...spot); }
   s.mail = s.mail.filter(m => m.state === 'new' || m.state === 'ready');
   const avail = PRODUCTS.filter(p => available(s, p));
-  if (s.mail.length < 3 && Math.random() < 0.8 && avail.length) {
-    const prod = pick(avail), n = 2 + Math.floor(Math.random() * 3);
-    const m = { id: s.nextId++, who: pick(NEIGHBORS).name, p: prod.id, n, reward: Math.round(prod.price * n * 1.5 + (5 + s.level * 2) * PESO), state: 'new', until: s.day + 1 };
+  if (s.mail.length < 3 && chance(s, 0.8) && avail.length) {
+    const prod = pick(s, avail), n = 2 + randInt(s, 3);
+    const m = { id: s.nextId++, who: pick(s, NEIGHBORS).name, p: prod.id, n, reward: Math.round(prod.price * n * 1.5 + (5 + s.level * 2) * PESO), state: 'new', until: s.day + 1 };
     s.mail.push(m);
     emit(s, { type: 'mail', text: `💌 New letter from ${m.who}` });
   }
@@ -1311,7 +1332,7 @@ export function step(s, dt) {
     s.spawnTimer -= dt;
     if (s.spawnTimer <= 0) {
       if (s.customers.length < maxCustomers) spawnCustomer(s);
-      s.spawnTimer = interval * rand(0.7, 1.3);
+      s.spawnTimer = interval * rand(s, 0.7, 1.3);
     }
     if (s.time >= DAY_LEN) {
       s.phase = 'closing';
