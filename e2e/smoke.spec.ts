@@ -164,3 +164,18 @@ test('notebook: change a price and reset it (React panel)', async ({ page }) => 
   await expect(book).toContainText('Loves');
   expect(errors).toEqual([]);
 });
+
+// Stockroom (React): boxes waiting at the door get carried in from the panel's button.
+test('stockroom: bring the boxes in from the door (React panel)', async ({ page }) => {
+  const errors = await boot(page, '/?solo');
+  await page.waitForFunction(() => window.__game?.host?.state?.players?.me, null, { polling: 250 });
+  await page.evaluate(() => { const s = window.__game.host!.state; s.pallet.push({ p: 'rice', n: 12 }, { p: 'pasta', n: 12 }); });
+  await page.locator('#hud-stock').click();
+  const room = page.locator('#stockroom-body');
+  await expect(room).toContainText('2 boxes waiting at the door');
+  await room.locator('[data-a=unload]').click();
+  await expect(page.locator('#stockroom')).toBeHidden();
+  // the shopkeeper walks to the door, then the boxes go onto the racks
+  await expect.poll(() => page.evaluate(() => window.__game.host!.state.stock.length), { timeout: 30000 }).toBe(2);
+  expect(errors).toEqual([]);
+});

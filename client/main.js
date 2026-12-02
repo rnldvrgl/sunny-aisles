@@ -652,7 +652,8 @@ function openModal(m) {
 }
 function closeModals() { MODALS.forEach(m => $('#' + m).classList.add('hidden')); curModal = ''; }
 bindActions({ send: (cmd) => host && host.send(cmd), openModal, closeModals, sound: (k) => SFX[k] && SFX[k](),
-  orderItem: (p) => { cart[p] = Math.max(cart[p] || 0, 1); openModal('whole'); } });
+  orderItem: (p) => { cart[p] = Math.max(cart[p] || 0, 1); openModal('whole'); },
+  unloadDoor: () => walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload) });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModals));
 document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'summary') closeModals(); }));
 const sigs = {};
@@ -833,49 +834,6 @@ const fmtGoal = (m, v) => m.fmt === 'money' ? `${money(v)} / ${money(m.n)}` : `$
 // ---------------------------------------------------------------- notebook
 
 // ---------------------------------------------------------------- stockroom
-$('#stockroom-body').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-a]');
-  if (!b) return;
-  if (b.dataset.a === 'whole') openModal('whole');
-  if (b.dataset.a === 'unload') { closeModals(); walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); }
-});
-function renderStockroom() {
-  const s = S();
-  const sig = JSON.stringify([s.stock, s.pallet.length, s.deliveries.length, s.up.storage]);
-  if (sig === sigs.stockroom || pointerHeld) return;
-  sigs.stockroom = sig;
-  // The back room: wooden racks, one space per box you can store; boxes sorted by aisle.
-  const cap = storageCap(s), used = s.stock.length, full = used >= cap;
-  const crate = hasSpr('x_box') ? sprURL('x_box') : '';
-  const order = Object.keys(D.CATS);
-  const boxes = [...s.stock].sort((a, b) => order.indexOf(P(a.p).cat) - order.indexOf(P(b.p).cat) || P(a.p).name.localeCompare(P(b.p).name));
-  const by = {};
-  for (const b of s.stock) { by[b.p] = by[b.p] || { boxes: 0, n: 0 }; by[b.p].boxes++; by[b.p].n += b.n; }
-  let html = `<div class="sr-top">
-      <div class="sr-cap ${full ? 'full' : ''}"><div><b>${used}</b> / ${cap} boxes${full ? ' · full!' : ''}</div><div class="sr-bar"><i style="width:${Math.round(used / cap * 100)}%"></i></div></div>
-      ${s.deliveries.length ? `<div class="sr-chip">🚚 ${s.deliveries.length} on the way</div>` : ''}
-    </div>`;
-  if (s.pallet.length) html += `<div class="sr-door"><div class="sr-door-boxes">${s.pallet.slice(0, 4).map(b => `<span class="sr-mini">${crate ? `<img src="${crate}" alt="">` : ''}${pimg(b.p, 'sr-st')}</span>`).join('')}</div>
-      <div class="grow"><b>${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} waiting at the door</b><div class="meta">Carry them in to put them on the racks</div></div>
-      <button class="pill-btn yellow small" data-a="unload">Bring them in</button></div>`;
-  html += '<div class="sr-racks">';
-  const per = 5;
-  for (let r = 0; r < Math.ceil(cap / per); r++) {
-    html += '<div class="sr-rack"><div class="sr-slots">';
-    for (let k = r * per; k < Math.min(cap, r * per + per); k++) {
-      const b = boxes[k];
-      html += b ? `<div class="sr-box" title="${P(b.p).name} · ${b.n} pcs">${crate ? `<img class="sr-crate" src="${crate}" alt="">` : '<span class="sr-crate-css"></span>'}<span class="sr-sticker">${pimg(b.p, 'sr-st')}</span><b class="sr-n">×${b.n}</b></div>`
-        : '<div class="sr-box empty"></div>';
-    }
-    html += '</div><div class="sr-plank"></div></div>';
-  }
-  html += '</div>';
-  if (used) html += `<div class="sr-sum">${Object.entries(by).map(([id, v]) => `<span class="sr-pill">${pimg(id, 'sr-st')}<b>${P(id).name}</b> ${v.n} pcs</span>`).join('')}</div>`;
-  else html += '<p class="hint center">Empty racks! Order boxes from the wholesaler.</p>';
-  html += `<div class="sr-actions"><button class="pill-btn yellow" data-a="whole">🚚 Open the wholesaler</button></div>`;
-  $('#stockroom-body').innerHTML = iconize(html);
-}
-
 // ---------------------------------------------------------------- shelf view
 let anchorEls = [];
 $('#sh-back').onclick = () => { closeShelfName(); setView('world'); };
@@ -1901,7 +1859,6 @@ function frame(now) {
     { const o = openOrder(st), chip = $('#phone-chip');
       chip.classList.toggle('hidden', !o || view !== 'world');
       if (o) setText('#phone-chip', `📞 ${o.who}'s order · ${timeLeft(o.until, st.time)} left`); }
-    if (isOpen('stockroom')) renderStockroom();
     if (view === 'till') renderTill();
     if (view === 'edit') renderEdit();
     renderGhostTag();
