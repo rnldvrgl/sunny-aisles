@@ -5,15 +5,17 @@ A cozy anime-style corner-shop game for the browser, with prices in Philippine p
 ## Run it
 
 ```bash
-npm start          # or: node server.js   (Node 20+, no npm dependencies)
+npm install
+npm start          # builds the client into dist/, then serves it (Node 22.18+)
+npm run dev        # while working: hot reload at http://localhost:5173 (co-op works there too)
 ```
 
-Open http://localhost:3000. three.js loads from the jsDelivr CDN, so the browser needs internet access.
+Open http://localhost:3000. The game is bundled with Vite (three.js included), so it no longer needs the jsDelivr CDN; only the web fonts still load from Google Fonts.
 
 - **Solo:** "New shop". Progress saves automatically in your browser. `http://localhost:3000/?solo` skips the title screen.
 - **Co-op:** one player clicks "Create co-op room" and shares the 4-letter code. Friends enter it and click "Join".
   - Same Wi-Fi: friends open `http://<your-PC-IP>:3000`.
-  - Over the internet: deploy to any Node host that supports WebSockets. It listens on `PORT`.
+  - Over the internet: deploy to any Node host that supports WebSockets (run `npm run build`, then `node server.js`). It listens on `PORT`.
 - **Debug:** add `?debug` to the URL for an fps / draw-call overlay.
 
 ### Self-hosting with Docker
@@ -23,7 +25,7 @@ docker compose up -d                    # http://<host>:3000
 SA_PORT=8080 docker compose up -d       # or pick the host port
 ```
 
-- The container has no npm dependencies, runs as a non-root user with a read-only filesystem, and reports health at `/healthz`.
+- The image builds the client in a first stage, so the final container has no `node_modules`. It runs as a non-root user with a read-only filesystem, and reports health at `/healthz`.
 - Co-op rooms live in memory, so restarting the container ends any open rooms. Solo saves are in each player's browser and are not affected.
 - For play over the internet, put it behind a reverse proxy with HTTPS. On an `https://` page the game connects with `wss://`, and Google sign-in (planned) needs HTTPS too. The proxy must pass WebSocket upgrades on `/ws`. For nginx:
 
@@ -39,7 +41,7 @@ SA_PORT=8080 docker compose up -d       # or pick the host port
   ```
 
   Caddy and Nginx Proxy Manager pass WebSockets on their own; in Nginx Proxy Manager, turn on "Websockets Support".
-- Players' browsers still load three.js and the fonts from public CDNs.
+- Players' browsers still load the web fonts from Google Fonts; everything else is served by the container.
 
 ## Tests
 
@@ -122,15 +124,17 @@ A new game starts with the **character creator**: pick your shopkeeper (skin, ha
 ## Code layout
 
 ```
-server.js            static file server + tiny WebSocket + co-op rooms (runs the sim at 20 Hz)
+server.js            serves the built client (dist/) + tiny WebSocket + co-op rooms (runs the sim at 20 Hz)
+vite.config.js       builds client/ into dist/; dev server with hot reload and a /ws proxy
 shared/data.js       layout, products, fixtures, decor, upgrades & costs: tweak balance here
 shared/missions.js   next-goal chain, daily goals, achievements
 shared/sim.js        all game rules (customers, tills, stockroom, placement, days, missions)
-public/main.js       hosts (solo/online), views (world, shelf, till, edit), HUD & screens
-public/render3d.js   three.js scene: shop, storefront, fixtures, till close-up; characters shown as sprites
-public/char3d.js     procedural 3D chibi characters (sculpted head, painted anime face, hair, swinging limbs)
-public/sprites.js    hand-drawn 2D art: the cat, props, truck, clouds, bag
-public/art.js        drawn product packages and UI icons
+client/main.js       hosts (solo/online), views (world, shelf, till, edit), HUD & screens
+client/render3d.js   three.js scene: shop, storefront, fixtures, till close-up; characters shown as sprites
+client/char3d.js     procedural 3D chibi characters (sculpted head, painted anime face, hair, swinging limbs)
+client/sprites.js    hand-drawn 2D art: the cat, props, truck, clouds, bag
+client/art.js        drawn product packages and UI icons
+client/public/art/   the painted sprite sheets (copied as-is into the build)
 docs/ONLINE_PLAN.md  plan for Google sign-in, cloud saves (Firebase) and the Play Store
 BACKLOG.md           what is next
 ```

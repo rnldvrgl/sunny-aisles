@@ -1,4 +1,4 @@
-// Browser smoke tests: `npm run test:e2e`. Starts the real server; three.js comes from the CDN.
+// Browser smoke tests: `npm run test:e2e`. Builds the client, then starts the real server.
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = Number(process.env.E2E_PORT) || 3917;
@@ -21,7 +21,7 @@ export default defineConfig({
     { name: 'phone', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: 'node server.js',
+    command: 'npm run build && node server.js',
     env: { PORT: String(PORT) },
     url: `http://localhost:${PORT}/`,
     reuseExistingServer: !process.env.CI,

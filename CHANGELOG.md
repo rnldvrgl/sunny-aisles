@@ -1,5 +1,15 @@
 # Changelog
 
+## M1 · Look and feel (in progress)
+
+### Changed
+- **The client is built with Vite.** `public/` is now `client/` (the painted sheets live in `client/public/art/`), and three.js is bundled from npm instead of the jsDelivr CDN. Use `npm start` to build and serve, or `npm run dev` for hot reload with co-op proxied. The Docker image builds the client in its first stage.
+- **Node 22.18+ is required.** It runs TypeScript directly, which the TypeScript move relies on. CI tests on Node 22 and 24.
+
+### Fixed
+- **Lola's guide:** while she highlights something, taps outside the spotlight and keyboard shortcuts are blocked, so players can't wander off mid-step. Skip guide always works. The change-giving step highlights the drawer without blocking, since it spans the till panel and the drawer.
+- **Long lines at the till:** customers past the marked queue spots used to pile onto the last spot. The line now continues over the nearest free floor (never onto the other till's spots), and people in line face the customer ahead.
+
 ## M0 · Foundations
 
 The game plays exactly as before. These changes are under the hood, and existing saves load.
