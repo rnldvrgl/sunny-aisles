@@ -255,7 +255,7 @@ function makeDemo() {
   s.cat.fed = true;
   s.stock = ['pasta', 'rice', 'soup', 'soda', 'juice', 'milk', 'lolly', 'choc', 'apple', 'banana', 'bread', 'croissant', 'baguette'].map(p => ({ p, n: 24 }));
   s.tills.forEach(t => { t.open = true; t.staff = true; });
-  s.staff.stocker = { role: 'stocker', lvl: 3, x: 6.5, y: 6.5, fx: 0, fy: 1, task: null, t: 0, carry: null, _path: [] };
+  s.staff.stocker = { role: 'stocker', name: 'Sol', trait: 'Waters the plants', skills: { speed: 3, focus: 1, charm: 1 }, x: 6.5, y: 6.5, fx: 0, fy: 1, task: null, t: 0, carry: null, _path: [] };
   s.phase = 'open'; s.time = 40; s.spawnTimer = 0.5;
   return s;
 }

@@ -70,6 +70,8 @@ test('guide: while Lola points at something, taps elsewhere are blocked', async 
 });
 
 test('co-op: a friend joins by room code and both see two players', async ({ page: host, playwright }, info) => {
+  // Two full game pages in two browsers on software WebGL: slow on a busy machine, so allow 2 minutes.
+  test.setTimeout(120_000);
   // The guest gets its own browser, like a second device: software WebGL in one shared GPU
   // process is too slow for two full game pages.
   const u = info.project.use;
