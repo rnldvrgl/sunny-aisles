@@ -16,7 +16,10 @@
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true,
     "types": ["node"],
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "jsx": "react-jsx",
+    "baseUrl": ".",
+    "paths": { "@/*": ["./client/src/*"] }
   },
-  "include": ["shared", "test", "server.ts", "scripts", "e2e", "*.config.ts"]
+  "include": ["shared", "test", "server.ts", "scripts", "e2e", "*.config.ts", "client/src"]
 }

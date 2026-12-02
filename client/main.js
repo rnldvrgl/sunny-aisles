@@ -11,6 +11,8 @@ import { icon, pimg, iconize, iconDefs, setProductEmoji } from './art.js';
 setProductEmoji(D.PRODUCTS);
 import { audio, setAmbience } from './audio.js';
 import { createDebugOverlay } from './debug.js';
+import './src/mount.tsx';                                     // the React UI (panels move over one by one, #19)
+import { publishGame, bindActions } from './src/game/bridge.ts';
 
 // ---- drawn peso notes and coins (for the till and the closing-time games)
 const NOTE_C = { 1000: '#7fb3e0', 500: '#f2c94c', 200: '#8ccf86', 100: '#b9a3e3', 50: '#f08a7a', 20: '#f4a261' };
@@ -641,12 +643,14 @@ canvas.addEventListener('pointerup', (e) => {
 const MODALS = ['phone', 'today', 'whole', 'missions', 'mail', 'notebook', 'stockroom', 'pause', 'levelup', 'staff'];
 const isOpen = (m) => !$('#' + m).classList.contains('hidden');
 const anyModal = () => MODALS.some(isOpen) || isOpen('summary');
+let curModal = '';               // the open panel, published to the React UI
 function openModal(m) {
-  closeModals(); $('#' + m).classList.remove('hidden');
+  closeModals(); $('#' + m).classList.remove('hidden'); curModal = m;
   sigs[m] = ''; keys.clear(); walk = null;
   if (m === 'whole') { whLic = false; whTab = Object.keys(missingItems(S())).length ? 'missing' : 'all'; }
 }
-function closeModals() { MODALS.forEach(m => $('#' + m).classList.add('hidden')); }
+function closeModals() { MODALS.forEach(m => $('#' + m).classList.add('hidden')); curModal = ''; }
+bindActions({ send: (cmd) => host && host.send(cmd), openModal, closeModals, sound: (k) => SFX[k] && SFX[k]() });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModals));
 document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'summary') closeModals(); }));
 const sigs = {};
@@ -2148,6 +2152,7 @@ function frame(now) {
     const evs = host.update(dt, paused);
     for (const ev of evs) handleEvent(ev);
     const st = S();
+    publishGame({ state: st, view, modal: curModal });
     if (view === 'world') { updateHUD(); showLevelUps(); staffChatter(st, dt); }
     else if (view === 'till') updateHUD();
     else if (st.phase === 'summary') updateHUD();
