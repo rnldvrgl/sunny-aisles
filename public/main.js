@@ -525,6 +525,7 @@ const canvas = $('#game');
 const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT';
 window.addEventListener('keydown', (e) => {
   if (typing() || !host || !host.self) return;
+  if (guideBlocking) return;   // the guide is pointing at something: shortcuts wait
   const k = e.code;
   if (k === 'Space' || k === 'Tab') e.preventDefault();
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
@@ -1913,7 +1914,7 @@ function coachStep(s) {
     if (t.stage === 'pay') return { text: 'They’re paying with cash. Tap their money to put it in the register.', world: hw };
     if (t.stage === 'change') {
       const due = round2(t.given - t.total - t.gave);
-      return { text: `Give back <b>${money(due)}</b> in change: tap the notes and coins, then <b>Give change</b>.`, el: '#till-panel .drawer' };
+      return { text: `Give back <b>${money(due)}</b> in change: tap the notes and coins, then <b>Give change</b>.`, el: '#cash-drawer', free: true };
     }
     return null;
   };
@@ -1960,11 +1961,26 @@ function shelfRowPoint(s) {
   return f ? world.rowPoint(f.id, selRow) : null;
 }
 let coachSig = '';
+// While the spotlight is on, four panels around the lit hole catch every tap, so only the highlighted
+// thing (and Lola's own buttons, which sit above them) can be used. Steps marked `free` don't block.
+let guideBlocking = false;
+const coachBlock = $('#coach-block');
+function blockAround(r) {
+  guideBlocking = !!r;
+  coachBlock.classList.toggle('hidden', !r);
+  if (!r) return;
+  const vw = innerWidth, vh = innerHeight, [top, left, right, bottom] = coachBlock.children;
+  const t = Math.max(0, r.top), b = Math.min(vh, r.bottom), l = Math.max(0, r.left), rt = Math.min(vw, r.right);
+  Object.assign(top.style, { left: '0px', top: '0px', width: vw + 'px', height: t + 'px' });
+  Object.assign(bottom.style, { left: '0px', top: b + 'px', width: vw + 'px', height: Math.max(0, vh - b) + 'px' });
+  Object.assign(left.style, { left: '0px', top: t + 'px', width: l + 'px', height: Math.max(0, b - t) + 'px' });
+  Object.assign(right.style, { left: rt + 'px', top: t + 'px', width: Math.max(0, vw - rt) + 'px', height: Math.max(0, b - t) + 'px' });
+}
 function updateCoach(s) {
   const box = $('#coach'), hand = $('#coach-hand'), spot = $('#coach-spot');
   const c = !prefs.coachOff && host.solo !== undefined && !isOpen('summary') && !isOpen('levelup') && !isOpen('pause') ? coachStep(s) : null;
   box.classList.toggle('hidden', !c);
-  if (!c) { hand.classList.add('hidden'); spot.classList.add('hidden'); return; }
+  if (!c) { hand.classList.add('hidden'); spot.classList.add('hidden'); blockAround(null); return; }
   box.classList.toggle('top', view !== 'world' || anyModal());
   box.classList.toggle('mid', view === 'edit' && !anyModal());
   const sig = c.text + (c.ok ? 1 : 0);
@@ -1994,6 +2010,7 @@ function updateCoach(s) {
     // spotlight: everything else is dimmed
     Object.assign(spot.style, { left: x - w / 2 + 'px', top: y - h / 2 + 'px', width: w + 'px', height: h + 'px', borderRadius: round ? '50%' : '18px' });
   }
+  blockAround(x != null && !offscreen && !c.free ? { left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 } : null);
 }
 
 // ---------------------------------------------------------------- main loop

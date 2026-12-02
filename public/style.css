@@ -1556,3 +1556,6 @@ img.spr-money { object-fit: contain; display: block; }
 .cat-item .i img.cat-pic { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 3px 0 rgba(90,61,46,.15)); }
 .cat-item .i:has(img.cat-pic) { height: clamp(56px, 9vh, 80px); width: 100%; }
 .cat-item .i img.cat-pic { width: 100%; height: 100%; }
+
+/* guide: taps outside the spotlight are caught here (below the spotlight and Lola, above everything else) */
+.coach-block > div { position: fixed; z-index: 54; pointer-events: auto; touch-action: none; }
