@@ -684,6 +684,28 @@ export function bfs(g, sx, sy, goals) {
   return null;
 }
 
+// Where the pos-th customer in till i's line stands. The marked spots come first; a longer line
+// carries on over the nearest free floor beyond the last spot (breadth-first, in a fixed order so
+// every co-op client agrees), never onto another till's spots, so nobody stacks on one tile.
+export function queueSpot(s, i, pos) {
+  const spots = TILLS[i].queue;
+  if (pos < spots.length) return spots[pos];
+  const g = grid(s), marked = new Set(TILLS.flatMap(t => t.queue).map(([x, y]) => key(x, y)));
+  const [sx, sy] = spots[spots.length - 1];
+  const seen = new Set([key(sx, sy)]), q = [[sx, sy]], extra = [];
+  const want = pos - spots.length;
+  for (let k = 0; k < q.length && extra.length <= want; k++) {
+    const [x, y] = q[k];
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx, ny = y + dy, kk = key(nx, ny);
+      if (seen.has(kk) || !walkable(g, nx, ny) || ny < 2) continue;   // not in the doorway row
+      seen.add(kk); q.push([nx, ny]);
+      if (!marked.has(kk)) extra.push([nx, ny]);
+    }
+  }
+  return extra[want] ?? spots[spots.length - 1];
+}
+
 function walkTo(s, c, goals) {
   const path = bfs(grid(s), Math.floor(c.x), Math.floor(c.y), goals);
   c._path = path || [];
@@ -861,15 +883,20 @@ function updateCustomer(s, c, dt) {
     case 'atTill': {
       const t = s.tills[c.till];
       const pos = t.line.indexOf(c.id);
-      const spots = TILLS[c.till].queue;
       if (pos !== c._qpos) {
         c._qpos = pos;
-        const [qx, qy] = spots[Math.min(pos, spots.length - 1)];
+        const [qx, qy] = queueSpot(s, c.till, pos);
         walkTo(s, c, new Set([key(qx, qy)]));
         c.state = 'queue';
       }
       const arrived = moveAlong(c, dt);
       if (arrived && pos === 0 && c.state === 'queue') { c.state = 'atTill'; c.fx = -1; c.fy = 0; }
+      else if (arrived && pos > 0) {
+        // wait facing the person ahead
+        const [ax, ay] = queueSpot(s, c.till, pos - 1);
+        const dx = ax + 0.5 - c.x, dy = ay + 0.5 - c.y;
+        if (Math.abs(dx) >= Math.abs(dy)) { c.fx = Math.sign(dx); c.fy = 0; } else { c.fx = 0; c.fy = Math.sign(dy); }
+      }
       c.wait += dt;
       const served = t.op || t.staff;
       if (c.wait > 25) c.mood -= 1.2 * dt;

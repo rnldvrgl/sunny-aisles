@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newShop, cmd } from './helpers.js';
-import { canPlace, grid, bfs, accessTiles, createGame } from '../shared/sim.js';
+import { canPlace, grid, bfs, accessTiles, createGame, queueSpot, walkable } from '../shared/sim.js';
 import { DOOR, TILLS, PALLET, STOCKROOM_DOOR, CAT_BOWL_SPOT, FIXTURES, DECOR, W, H, EXPANSIONS } from '../shared/data.js';
 import { randInt, pick } from '../shared/rng.js';
 
@@ -21,6 +21,22 @@ test('placement rules: bounds, reserved tiles, expansions, overlap', () => {
   assert.equal(canPlace(s, 'fixture', 'wood', 6, 4).why, 'Something is already here');
   assert.equal(canPlace(s, 'decor', 'plant', 6, 4).why, 'Something is already here');
   assert.ok(canPlace(s, 'fixture', 'wood', 5, 4, s.fixtures[0].id).ok, 'an item never blocks its own move');
+});
+
+test('a long line at the till never puts two customers on one tile', () => {
+  const s = newShop(1);
+  Object.assign(s, { level: 20, money: 1e9 });
+  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'wood', x: 5, y: 4 });
+  for (let i = 0; i < TILLS.length; i++) {
+    const tiles = Array.from({ length: 16 }, (_, pos) => queueSpot(s, i, pos));
+    const keys = tiles.map(([x, y]) => x + ',' + y);
+    assert.equal(new Set(keys).size, keys.length, `till ${i}: every place in line is its own tile`);
+    for (const [x, y] of tiles) assert.ok(walkable(grid(s), x, y), `till ${i}: ${x},${y} is floor`);
+    if (i === 0) {
+      const other = new Set(TILLS[1].queue.map(([x, y]) => x + ',' + y));
+      assert.ok(keys.every(k => !other.has(k)), "the overflow never takes the other till's spots");
+    }
+  }
 });
 
 test('shelves cannot be placed so that a shelf front is walled in', () => {
