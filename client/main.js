@@ -265,6 +265,22 @@ window.addEventListener('beforeunload', () => { if (host && host.solo) host.save
 
 // ---------------------------------------------------------------- toasts & messages
 let lastToast = '', lastToastAt = 0;
+// A short buzz on phones that support it (off in the pause menu).
+const buzz = (ms) => { if (prefs.noBuzz || !navigator.vibrate) return; try { navigator.vibrate(ms); } catch { /* not allowed */ } };
+// Confetti from a screen point (default: the top middle). Pure CSS, removed when it lands.
+const CONFETTI = ['#ff8fab', '#ffd166', '#7ec4cf', '#95d5b2', '#b39cd0', '#f4a261'];
+function confetti(n = 36, from = { x: innerWidth / 2, y: innerHeight * 0.28 }) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (let i = 0; i < n; i++) {
+    const el = document.createElement('i');
+    el.className = 'confetti';
+    const a = Math.random() * Math.PI * 2, v = 140 + Math.random() * 220;
+    el.style.cssText = `left:${from.x}px;top:${from.y}px;background:${CONFETTI[i % CONFETTI.length]};--dx:${Math.cos(a) * v}px;--dy:${Math.sin(a) * v * 0.6 - 120}px;--r:${Math.random() * 720 - 360}deg;animation-delay:${Math.random() * 80}ms`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1500);
+  }
+}
+const topMid = () => ({ x: innerWidth / 2, y: Math.min(160, innerHeight * 0.2) });
 function toast(text, big) {
   const now = performance.now();
   if (text === lastToast && now - lastToastAt < 2500) return;
@@ -305,16 +321,30 @@ function handleEvent(ev) {
       if (mine && ev.id && view === 'edit') { Object.assign(edit, { armed: null, ghost: null, sel: { kind: ev.kind, id: ev.id }, moving: false, confirmSell: false }); editSig = ''; }
       break;
     case 'stored': world.floatText(ev.x, ev.y, ev.text, '#9a6a12', 1.6); break;
-    case 'unlock': case 'closing': case 'closed': case 'open': case 'dayStart': case 'delivery': case 'hired':
-    case 'mission': case 'achievement': case 'mail': case 'prep': case 'friend':
+    case 'unlock': case 'closing': case 'closed': case 'open': case 'dayStart': case 'delivery': case 'hired': case 'mail':
       if (ev.text) bigToast(ev.text); break;
+    // rewards: coins fly into your money; the big ones get confetti too
+    case 'mission': case 'prep':
+      if (ev.text) bigToast(ev.text);
+      if (view === 'world') coinBurst(topMid(), 6); buzz(15);
+      break;
+    case 'achievement':
+      if (ev.text) bigToast(ev.text);
+      confetti(40); coinBurst(topMid(), 8); buzz([20, 40, 20]);
+      break;
+    case 'friend':
+      if (ev.text) bigToast(ev.text);
+      if (ev.x != null) { world.floatText(ev.x, ev.y, '💛💛💛', '#e8775a', 1.9); if (view === 'world') confetti(24, world.project(ev.x, 1.4, ev.y)); }
+      buzz([15, 30, 15]);
+      break;
+    case 'like': if (ev.x != null) world.floatText(ev.x, ev.y, '💛', '#e8775a', 1.7); break;
     case 'levelUp': levelUpQueue.push(ev); break;
     case 'squish': case 'perfectBag': if (view === 'till') toast(ev.text); break;
     case 'cash':
       world.floatText(ev.x, ev.y, ev.text, '#2f7d58');
       if (view === 'till' || view === 'world') coinBurst(world.project(ev.x, 1.1, ev.y), 3 + Math.min(7, ev.combo || 0) + (ev.exact ? 2 : 0));
       if (ev.tip > 0) setTimeout(() => world.floatText(ev.x, ev.y, `+${money(ev.tip)} tip${ev.combo > 1 ? ` · 🔥×${ev.combo}` : ''}`, '#e8775a', 1.8), 350);
-      if (ev.exact && view === 'till' && viewArg === ev.till) toast('✨ Perfect change!');
+      if (ev.exact && view === 'till' && viewArg === ev.till) { toast('✨ Perfect change!'); buzz(12); }
       if (ev.combo > 1) { const el = $('#combo'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
       break;
     case 'stock': {
@@ -447,6 +477,7 @@ function tapWorld(cx, cy) {
   const hit = world.pick(cx, cy);
   if (!hit) return;
   SFX.click();
+  if (hit.kind !== 'floor' && world.lastPicked) { world.setFocus(world.lastPicked, 0.45); buzz(8); }   // the tapped thing flashes
   if (hit.kind === 'fixture') {
     const f = s.fixtures.find(f => f.id === hit.id);
     if (f) walkThen(new Set(accessTiles(f).map(([x, y]) => key(x, y))), () => openShelf(f.id));
@@ -525,10 +556,11 @@ canvas.addEventListener('pointermove', (e) => {
   hoverAt = now;
   const tip = $('#hover-tip'), what = hoverLabel(world.pick(e.clientX, e.clientY));
   canvas.style.cursor = what ? 'pointer' : 'default';
+  world.setFocus(what ? world.lastPicked : null);
   tip.classList.toggle('hidden', !what);
   if (what) { tip.textContent = what; tip.style.left = e.clientX + 16 + 'px'; tip.style.top = e.clientY + 18 + 'px'; }
 });
-canvas.addEventListener('pointerleave', () => $('#hover-tip').classList.add('hidden'));
+canvas.addEventListener('pointerleave', () => { $('#hover-tip').classList.add('hidden'); world && world.setFocus(null); });
 function hoverLabel(hit) {
   if (!hit) return null;
   const s = S();
@@ -636,11 +668,13 @@ $('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
 function renderMute() {
   $('#btn-mute').innerHTML = `<span class="ico sm">${icon('sound')}</span> Sound effects: <b>${prefs.muted ? 'off' : 'on'}</b>`;
   $('#btn-music').innerHTML = `<span class="ico sm">${icon('music')}</span> Music: <b>${prefs.musicOff ? 'off' : 'on'}</b>`;
+  $('#btn-buzz').innerHTML = `<span class="ico sm">${icon('sparkle')}</span> Vibration: <b>${prefs.noBuzz ? 'off' : 'on'}</b>`;
   audio.setSfx(!prefs.muted); audio.setMusic(!prefs.musicOff);
 }
 renderMute();
 $('#btn-mute').onclick = () => { prefs.muted = !prefs.muted; savePrefs(); renderMute(); };
 $('#btn-music').onclick = () => { prefs.musicOff = !prefs.musicOff; savePrefs(); renderMute(); };
+$('#btn-buzz').onclick = () => { prefs.noBuzz = !prefs.noBuzz; savePrefs(); renderMute(); buzz(20); };
 $('#btn-howto').onclick = () => { openModal('notebook'); setTab('notebook', 'help'); };
 $('#btn-quit').onclick = () => { if (host && host.solo) host.save(); location.href = location.pathname; };
 
@@ -1506,7 +1540,7 @@ function showLevelUps() {
   $('#lu-level').textContent = ev.level;
   $('#lu-list').innerHTML = iconize((ev.unlocks.length ? ev.unlocks : ['⭐ Bigger daily goals and rewards']).map((u, i) => `<div style="animation-delay:${i * 0.08}s">${u}</div>`).join(''));
   $('#levelup').classList.remove('hidden');
-  SFX.levelUp();
+  SFX.levelUp(); confetti(60); buzz([25, 50, 25]);
 }
 // HUD text: emoji become our drawn icons
 function setText(sel, text) { if (hudCache[sel] !== text) { hudCache[sel] = text; $(sel).innerHTML = iconize(escapeHtml(text)); } }

@@ -1030,6 +1030,17 @@ export class World {
     this.selBox.rotation.x = -Math.PI / 2; this.selBox.visible = false; S.add(this.selBox);
 
     // Destination ring for click-to-walk
+    // Focus glow: a warm halo on the floor under the thing you can use, and a little swell
+    this.focusGlow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: canvasTex('focus-glow', 256, 256, (g) => {
+      // a soft warm pool with a bright rounded outline, so it shows around the edges of whatever stands on it
+      const grd = g.createRadialGradient(128, 128, 20, 128, 128, 128);
+      grd.addColorStop(0, 'rgba(255,214,102,.55)'); grd.addColorStop(1, 'rgba(255,190,90,.15)');
+      g.fillStyle = grd; g.beginPath(); g.roundRect(14, 14, 228, 228, 46); g.fill();
+      g.shadowColor = 'rgba(255,200,80,.9)'; g.shadowBlur = 16;
+      g.strokeStyle = '#ffd166'; g.lineWidth = 14; g.beginPath(); g.roundRect(18, 18, 220, 220, 44); g.stroke();
+    }), transparent: true, depthWrite: false }));
+    this.focusGlow.rotation.x = -Math.PI / 2; this.focusGlow.visible = false; this.focusGlow.renderOrder = 1; S.add(this.focusGlow);
+    this.focus = null;   // { obj, box, base, until }
     this.destRing = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.36, 32), new THREE.MeshBasicMaterial({ color: '#e8775a', transparent: true, opacity: 0.85, depthWrite: false }));
     this.destRing.rotation.x = -Math.PI / 2; this.destRing.visible = false;
     S.add(this.destRing);
@@ -1559,6 +1570,20 @@ export class World {
       } else this.rowGlow.visible = false;
     } else this.rowGlow.visible = false;
 
+    // Focus glow and swell (world view only)
+    const F = this.focus;
+    if (F && (view !== 'world' || this.t > F.until || !F.obj.parent)) { F.obj.scale.copy(F.base); this.focus = null; }
+    this.focusGlow.visible = !!this.focus;
+    if (this.focus) {
+      const f = this.focus; f.t += dt;
+      const size = f.box.getSize(new THREE.Vector3()), mid = f.box.getCenter(new THREE.Vector3());
+      const pulse = 0.5 + 0.5 * Math.sin(f.t * 7), pop = Math.min(1, f.t / 0.12);
+      this.focusGlow.position.set(mid.x, 0.02, mid.z);
+      this.focusGlow.scale.set(size.x + 0.7, size.z + 0.7, 1);
+      this.focusGlow.material.opacity = (0.55 + 0.35 * pulse) * pop;
+      f.obj.scale.copy(f.base).multiplyScalar(1 + 0.035 * pop * (0.6 + 0.4 * pulse));
+    }
+
     // Edit mode
     this.editGrid.visible = view === 'edit';
     this.leftWall.visible = view !== 'till';   // the till camera stands where the wall is
@@ -1804,14 +1829,25 @@ export class World {
   }
   pick(cx, cy) {
     this.setRay(cx, cy);
+    this.lastPicked = null;
     const hits = this.raycaster.intersectObjects(this.pickables, true);
     for (const h of hits) {
       let o = h.object;
       while (o && !o.userData.pick) o = o.parent;
-      if (o) return o.userData.pick;
+      if (o) { this.lastPicked = o; return o.userData.pick; }
     }
     const f = this.floorAt(cx, cy, true);
     return f ? { kind: 'floor', ...f } : null;
+  }
+  // Glow under the last picked thing: while hovered (no `flash`), or briefly after a tap (`flash` seconds).
+  setFocus(obj, flash = 0) {
+    if (this.focus && this.focus.obj !== obj) { this.focus.obj.scale.copy(this.focus.base); this.focus = null; }
+    if (!obj) return;
+    if (!this.focus) {
+      const box = new THREE.Box3().setFromObject(obj);
+      this.focus = { obj, box, base: obj.scale.clone(), t: 0, until: 0 };
+    }
+    this.focus.until = flash ? this.t + flash : Infinity;
   }
   pickBelt(cx, cy, i) {
     this.setRay(cx, cy);

@@ -1061,7 +1061,7 @@ function finish(s: S, i: number, pid: string | null): void {
   if (happy) s.stats.happy++;
   if (c) {
     emit(s, { type: 'cash', x: c.x, y: c.y, text: `+${peso(received)}`, tip, combo: happy ? s.combo : 0, till: i, exact });
-    if (c.reg && happy) befriend(s, c.reg);
+    if (c.reg && happy) befriend(s, c.reg, c);
   }
   addXp(s, xp);
   t.line = t.line.filter(id => id !== t.cust);
@@ -1069,15 +1069,16 @@ function finish(s: S, i: number, pid: string | null): void {
   if (c) { c.till = -1; leave(s, c, happy ? '😊' : c.mood >= 40 ? '🙂' : '😒'); }
 }
 
-function befriend(s: S, name: string): void {
+function befriend(s: S, name: string, c: Customer): void {
   const before = hearts(s, name);
   s.friends[name] = (s.friends[name] || 0) + 1;
   const after = hearts(s, name);
+  emit(s, { type: 'like', x: c.x, y: c.y, quiet: true });   // a little heart floats up
   if (after > before) {
     const gift = 10 * PESO * after;
     s.money = round2(s.money + gift); s.stats.gifts = round2(s.stats.gifts + gift);
     addXp(s, 5 * after);
-    emit(s, { type: 'friend', text: `💛 ${name} is now a ${after}♥ friend and left you a ${peso(gift, false)} gift!` });
+    emit(s, { type: 'friend', x: c.x, y: c.y, text: `💛 ${name} is now a ${after}♥ friend and left you a ${peso(gift, false)} gift!` });
   }
 }
 

@@ -1595,3 +1595,12 @@ img.spr-money { object-fit: contain; display: block; }
 .jobs:has(.staff-card) { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
 .sc-foot .small-btn, .sc-foot .pill-btn { min-height: 44px; }
 .sk-up { white-space: nowrap; }
+
+/* confetti: a burst of paper bits that flutter down */
+.confetti { position: fixed; z-index: 70; width: 9px; height: 14px; border-radius: 2px; pointer-events: none;
+  animation: confetti-fly 1.4s cubic-bezier(.2,.7,.4,1) forwards; }
+@keyframes confetti-fly {
+  0% { transform: translate(-50%, -50%) rotate(0); opacity: 1; }
+  60% { opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy) + 260px)) rotate(var(--r)); opacity: 0; }
+}
