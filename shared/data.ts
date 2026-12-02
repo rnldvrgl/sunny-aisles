@@ -8,6 +8,28 @@ export interface Spot { x: number; y: number }
 export const isKey = <T extends object>(o: T, k: unknown): k is keyof T => typeof k === 'string' && Object.hasOwn(o, k);
 
 export const DAY_LEN = 300;        // seconds the shop is open per in-game day (8am – 8pm)
+
+// ---- The shape of a day ------------------------------------------------------------
+// Rush hours: from/to are fractions of the open day (0 = 8 am, 1 = 8 pm); busy multiplies how often
+// shoppers come in. Between rushes the shop is calm.
+export interface Rush { name: string; icon: string; from: number; to: number; busy: number }
+export const RUSHES: Rush[] = [
+  { name: 'Morning rush', icon: '☕', from: 0.06, to: 0.17, busy: 1.7 },    // ~8:45 – 10:00
+  { name: 'Lunch rush', icon: '🍱', from: 0.33, to: 0.45, busy: 2.0 },      // 12:00 – 1:25
+  { name: 'After-school rush', icon: '🎒', from: 0.62, to: 0.72, busy: 1.6 }, // ~3:30 – 4:40
+];
+export const CALM_BUSY = 0.75;          // how busy the quiet stretches are
+export const rushAt = (frac: number): Rush | null => RUSHES.find(r => frac >= r.from && frac < r.to) || null;
+// Market day: every MARKET_EVERY days the town comes out. More shoppers, more regulars, bigger baskets.
+export const MARKET_EVERY = 7;
+export const MARKET = { busy: 1.3, regulars: 0.5, extraItem: 0.5 };
+export const isMarketDay = (day: number): boolean => day % MARKET_EVERY === 0;
+// Weather changes what people come in for: some shoppers pick from these when the shop has them.
+export const WEATHER_WANTS: Record<string, { items: string[]; chance: number }> = {
+  rain: { items: ['soup', 'coffee', 'cracker', 'bread', 'dumpling'], chance: 0.4 },
+  sunny: { items: ['soda', 'juice', 'fizz', 'icecream', 'boba'], chance: 0.3 },
+  cloudy: { items: ['cookie', 'choc', 'popcorn'], chance: 0.2 },
+};
 export const MAX_PLAYERS = 4;
 
 // ---- Money: Philippine peso. Balance numbers below are written in "units" and scaled by PESO.

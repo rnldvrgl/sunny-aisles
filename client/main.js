@@ -321,6 +321,7 @@ function handleEvent(ev) {
       if (mine && ev.id && view === 'edit') { Object.assign(edit, { armed: null, ghost: null, sel: { kind: ev.kind, id: ev.id }, moving: false, confirmSell: false }); editSig = ''; }
       break;
     case 'stored': world.floatText(ev.x, ev.y, ev.text, '#9a6a12', 1.6); break;
+    case 'rush': if (ev.text) bigToast(ev.text); buzz(15); break;
     case 'unlock': case 'closing': case 'closed': case 'open': case 'dayStart': case 'delivery': case 'hired': case 'mail':
       if (ev.text) bigToast(ev.text); break;
     // rewards: coins fly into your money; the big ones get confetti too
@@ -1761,7 +1762,15 @@ function updateHUD() {
     if (lastWeather) toast(s.weather === 'rain' ? '🌧️ Rainy day: a few less shoppers today' : s.weather === 'cloudy' ? '⛅ A cloudy, calm day' : '☀️ A sunny day: lots of shoppers!');
     lastWeather = s.weather + s.day;
   }
-  setText('#hud-day', `${wx.icon} Day ${s.day} · ${ph === 'open' ? clockText(s) : ph === 'closing' ? 'Closing…' : 'Closed'}`);
+  setText('#hud-day', `${wx.icon} Day ${s.day}${D.isMarketDay(s.day) ? ' · 🎪 Market' : ''} · ${ph === 'open' ? (s.rush ? s.rush : clockText(s)) : ph === 'closing' ? 'Closing…' : 'Closed'}`);
+  // the day's timeline: rush hours as warm blocks, and where we are now
+  const line = $('#day-line');
+  if (!line.dataset.built) {
+    line.dataset.built = '1';
+    line.innerHTML = D.RUSHES.map(r => `<i class="rush" style="left:${r.from * 100}%;width:${(r.to - r.from) * 100}%" title="${r.name}"></i>`).join('') + '<b class="now"></b>';
+  }
+  line.classList.toggle('hidden', ph !== 'open');
+  if (ph === 'open') line.querySelector('.now').style.left = Math.min(100, (s.time / D.DAY_LEN) * 100) + '%';
   const btn = $('#btn-day');
   const showBtn = ph === 'closed' || ph === 'after';
   btn.classList.toggle('hidden', !showBtn);

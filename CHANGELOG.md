@@ -7,6 +7,10 @@
   - **Glow on tappable things.** On desktop, whatever is under your pointer gets a warm outline on the floor and swells a little; on phones, the thing you tap flashes.
   - **Rewards you can see.** Coins fly into your money for goals and the prep bonus; achievements and level-ups burst into confetti; when a regular becomes a closer friend, hearts and confetti pop over them, and a little 💛 floats up on every happy visit.
   - **Vibration** on phones for taps, perfect change and rewards (switch it off in the pause menu). Confetti is skipped for players who ask their system for reduced motion.
+- **The shape of a day, step 3:**
+  - **Rush hours:** a morning rush (about 8:45), a lunch rush (12:00) and an after-school rush (about 3:30), each announced when it starts. Between them the shop is calm. Over a whole day it's about as busy as before; the crowds just come in waves now. The clock pill shows the rush by name, and a timeline under it marks the rushes and where the day is.
+  - **Market day** every 7th day: about 30% more shoppers, more regulars, and bigger baskets. It's announced in the morning and shown in the clock pill.
+  - **Weather changes what people want:** rain puts soup, coffee, crackers, bread and dumplings on more shopping lists; sunny days bring cold drinks and ice cream; cloudy days bring cookies and popcorn (only things your shop has on its shelves).
 - **Customers and characters, step 2:**
   - **Mood meter:** a small bar with a face over each shopper (cross to delighted), so you can see who needs help before they leave unhappy.
   - **Regulars say hello** by your name when they come in.

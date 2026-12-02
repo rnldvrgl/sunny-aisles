@@ -1,7 +1,7 @@
 // Game simulation. Pure TypeScript, no DOM: runs in the browser (solo) and on the server (co-op).
 // State is plain JSON. Keys starting with "_" are internal and never sent over the network.
 import { BASKET_SPOT,
-  W, H, DAY_LEN, START_MONEY, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
+  W, H, DAY_LEN, START_MONEY, CALM_BUSY, rushAt, isMarketDay, MARKET, WEATHER_WANTS, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
   SKILL_SPEED, SKILL_MAX, SKILLS, skillCost, staffWage, STAFF_NAMES, STAFF_TRAITS, PESO, PAY_NOTES, peso, EVE_JOBS, rowCap,
   TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
   CATS, PRODUCTS, PRODUCT_BY_ID, FIXTURES, DECOR, SELL_BACK, UPGRADES, upVal, STAFF, RENT, FIXTURE_UPKEEP,
@@ -778,19 +778,21 @@ function spawnCustomer(s: S): void {
   const extra = PRODUCTS.filter(p => available(s, p) && !shown.includes(p.id)).map(p => p.id);
   // Sometimes a regular neighbour drops by; they love one aisle in particular.
   let reg = null;
-  if (chance(s, 0.3)) {
+  if (chance(s, isMarketDay(s.day) ? MARKET.regulars : 0.3)) {
     const here = new Set(s.customers.map(c => c.reg));
     const free = NEIGHBORS.filter(n => !here.has(n.name));
     if (free.length) reg = pick(s, free);
   }
-  const count = 1 + randInt(s, 3) + (s.level >= 5 ? 1 : 0);
+  const count = 1 + randInt(s, 3) + (s.level >= 5 ? 1 : 0) + (isMarketDay(s.day) && chance(s, MARKET.extraItem) ? 1 : 0);
+  // the weather puts some things on people's minds (only what the shop actually shows)
+  const want = WEATHER_WANTS[s.weather], weatherPicks = want ? shown.filter(id => want.items.includes(id)) : [];
   const list: Customer['list'] = [];
   if (reg) {
     const favs = shown.filter(id => PRODUCT_BY_ID[id].cat === reg.fav);
     if (favs.length) list.push({ p: pick(s, favs), q: 2 });
   }
   for (let i = list.length; i < count; i++) {
-    const from = (chance(s, 0.12) && extra.length) ? extra : shown;
+    const from = weatherPicks.length && chance(s, want.chance) ? weatherPicks : (chance(s, 0.12) && extra.length) ? extra : shown;
     const p = pick(s, from);
     if (!list.some(l => l.p === p)) list.push({ p, q: chance(s, 0.7) ? 1 : 2 });
   }
@@ -1407,7 +1409,7 @@ function nextDay(s: S): void {
     s.mail.push(m);
     emit(s, { type: 'mail', text: `💌 New letter from ${m.who}` });
   }
-  emit(s, { type: 'dayStart', text: `Good morning! Day ${s.day}. Get the shop ready, then open up.` });
+  emit(s, { type: 'dayStart', text: isMarketDay(s.day) ? `🎪 Day ${s.day} is market day! Expect a busy shop and lots of regulars.` : `Good morning! Day ${s.day}. Get the shop ready, then open up.` });
 }
 
 function checkMissions(s: S): void {
@@ -1452,7 +1454,12 @@ export function step(s: S, dt: number): void {
   if (s.phase === 'open') {
     s.time += dt;
     const t = s.time / DAY_LEN;
-    const busy = 0.6 + 0.8 * Math.sin(Math.PI * t);
+    const rush = rushAt(t);
+    const busy = (rush ? rush.busy : CALM_BUSY) * (isMarketDay(s.day) ? MARKET.busy : 1);
+    if ((rush ? rush.name : '') !== (s.rush || '')) {
+      if (rush) { s.spawnTimer = Math.min(s.spawnTimer, 1); emit(s, { type: 'rush', text: `${rush.icon} ${rush.name}!` }); }
+      s.rush = rush ? rush.name : '';
+    }
     const interval = 10 / ((0.55 + s.rep * 0.12) * busy * ((WEATHER[s.weather] || WEATHER.sunny).busy) * (1 + cozy(s) * 0.012) * (0.8 + s.fixtures.length * 0.12));
     const maxCustomers = Math.min(24, 3 + s.fixtures.length * 2);
     s.spawnTimer -= dt;

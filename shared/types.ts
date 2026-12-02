@@ -79,6 +79,7 @@ export interface GameState {
   money: number; rep: number; day: number; time: number; phase: Phase; level: number; xp: number; record: number;
   prices: Record<string, number>; licenses: Record<CatId, boolean>; zone: number; lights: boolean;
   weather: Weather; eve: Record<string, 'done' | 'skip'>; basketsOut?: number;
+  rush?: string;   // the rush hour going on right now ('' when calm)
   up: Record<UpgradeId, number>;
   fixtures: Fixture[]; decor: Decor[]; stock: Box[]; pallet: Box[]; deliveries: Delivery[]; mess: Mess[];
   tills: Till[];
