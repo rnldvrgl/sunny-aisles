@@ -1526,3 +1526,15 @@ img.spr-money { object-fit: contain; display: block; }
   font-size: var(--fs-md); box-shadow: var(--shadow); cursor: pointer; animation: phone-ring 1.6s ease-in-out infinite; }
 @keyframes phone-ring { 0%, 70%, 100% { transform: rotate(0); } 75% { transform: rotate(-4deg); } 85% { transform: rotate(4deg); } }
 @media (max-width: 760px), (max-height: 560px) { .phone-chip { top: auto; bottom: 190px; right: auto; left: 50%; translate: -50% 0; font-size: 14px; white-space: nowrap; } }
+
+/* title card, as in the intro design: brown title, coral Continue, peach New shop, white Play with friends */
+.title-card h1 { color: #b5603a; text-shadow: none; }
+.title-card .tag { color: #6e5446; }
+.title-card .btn { min-height: 48px; border-radius: 16px; font-family: var(--display); font-weight: 600; font-size: 18px;
+  border: 3px solid #e8d6bf; background: #fffdf8; color: #4a3529; box-shadow: 0 3px 0 rgba(120, 84, 56, .18); opacity: 1; }
+.title-card .btn:hover { filter: brightness(1.04); background-color: inherit; }
+.title-card #btn-continue { background: #ef6b4f; border-color: #c94f36; color: #fff; }
+.title-card #btn-solo { background: #f4a48b; border-color: #e3876c; color: #fff; }
+.title-card #btn-continue.hidden + #btn-solo { background: #ef6b4f; border-color: #c94f36; }   /* no save: New shop leads */
+.title-card .join-row input { background: #f3e8d8; border: 3px solid #e8d6bf; border-radius: 16px; min-height: 48px; color: #8a7262; }
+.title-card .join-row .btn { background: #fffdf8; }

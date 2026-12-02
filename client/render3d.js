@@ -821,6 +821,26 @@ export class World {
       l.position.set(x, 0, z); S.add(l);
     };
     tree(1.2, -2.6, 1.05); tree(16.8, -2.6, 1.1); tree(4, -10.6, 1.3); tree(13, -10.6, 1.2);
+    // The title view's framing, like the intro art: soft clouds in the sky over the shop, leafy trees at
+    // both edges of the pavement and low bushes in the corners. Only shown on the title and creator.
+    this.titleDeco = new THREE.Group(); S.add(this.titleDeco);
+    const softCloud = canvasTex('softcloud', 512, 220, (g) => {
+      g.fillStyle = 'rgba(255,255,255,.96)';
+      for (const [x, y, r] of [[120, 150, 70], [200, 110, 90], [300, 100, 100], [390, 140, 72], [250, 160, 80], [160, 170, 55], [440, 170, 45]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+      g.fillStyle = 'rgba(214,232,245,.6)'; g.fillRect(60, 178, 420, 40);
+    });
+    for (const [x, y, z, s] of [[3.5, 7.6, 18, 5], [13.5, 8.8, 24, 6.5], [21.5, 7.4, 17, 4.2]]) {
+      const c = new THREE.Mesh(new THREE.PlaneGeometry(s, s * 0.43), new THREE.MeshBasicMaterial({ map: softCloud, transparent: true, depthWrite: false }));
+      c.position.set(x, y, z); c.rotation.y = Math.PI; this.titleDeco.add(c);
+    }
+    const leafy = (x, z, h, name = 'o_tree') => {
+      let sp;
+      if (hasSpr(name)) { sp = new THREE.Sprite(upright(new THREE.SpriteMaterial({ map: sprTex(name), alphaTest: 0.4 }))); sp.center.set(0.5, 0.02); const c = sprCanvas(name); sp.scale.set(h * c.width / c.height, h, 1); }
+      else sp = propSprite('tree', h, h * 0.75);
+      sp.position.set(x, 0, z); this.titleDeco.add(sp);
+    };
+    leafy(2.6, -1.6, 4.6); leafy(0.9, -3.2, 4.0); leafy(18.4, -1.4, 4.4); leafy(19.6, -3.0, 3.8);   // trees framing the shop
+    leafy(6.2, -6.0, 1.3); leafy(16.2, -6.2, 1.5);                                                   // bushes in the near corners
     lamp(5.5, -3.0); lamp(12.8, -3.0);
     // bench + bike rack + planters + chalkboard in front of the shop
     const bench = new THREE.Group();
@@ -917,14 +937,22 @@ export class World {
       val.position.set((x0 + x1) / 2, 2.0, -0.4); this.segs[i].add(val);
     }
     // big shop sign on the outside fascia, a small one inside
+    // the shop sign: a wooden board (grain, a lighter bevel, nail heads) with cream lettering outlined in cocoa
     this.signTex = (name) => canvasTex('shopsign:' + name, 1024, 200, (g, w, h) => {
-      g.fillStyle = '#e8775a'; g.beginPath(); g.roundRect(6, 6, w - 12, h - 12, 60); g.fill();
-      g.strokeStyle = '#fffaf0'; g.lineWidth = 8; g.beginPath(); g.roundRect(22, 22, w - 44, h - 44, 46); g.stroke();
-      g.fillStyle = '#fffaf0'; g.font = '700 104px Fredoka, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(name, w / 2, h / 2 + 6);
+      g.lineJoin = 'round';
+      g.fillStyle = '#6e4529'; g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 26); g.fill();
+      const wood = g.createLinearGradient(0, 14, 0, h - 14); wood.addColorStop(0, '#b07a4c'); wood.addColorStop(1, '#94603a');
+      g.fillStyle = wood; g.beginPath(); g.roundRect(14, 14, w - 28, h - 28, 18); g.fill();
+      g.strokeStyle = 'rgba(70,40,20,.22)'; g.lineWidth = 3;
+      for (let k = 0; k < 6; k++) { const y = 36 + k * 26; g.beginPath(); g.moveTo(24, y); g.bezierCurveTo(w * 0.3, y - 6, w * 0.6, y + 7, w - 24, y - 2); g.stroke(); }
+      g.strokeStyle = 'rgba(255,230,190,.35)'; g.lineWidth = 4; g.beginPath(); g.roundRect(20, 20, w - 40, h - 40, 14); g.stroke();
+      g.fillStyle = '#5a3a24'; for (const x of [34, w - 34]) for (const y of [34, h - 34]) { g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); }
+      g.font = '700 108px Fredoka, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = 16; g.strokeStyle = '#4a2c1a'; g.strokeText(name, w / 2, h / 2 + 6);
+      g.fillStyle = '#fff5e1'; g.fillText(name, w / 2, h / 2 + 6);
     });
     this.outSign = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.0), new THREE.MeshBasicMaterial({ map: this.signTex('Sunny Aisles'), transparent: true }));
-    this.outSign.position.set(9, 2.86, 0.68); this.outSign.rotation.y = Math.PI; S.add(this.outSign);
+    this.outSign.position.set(9, 3.74, 0.66); this.outSign.rotation.y = Math.PI; S.add(this.outSign);   // on top of the shop front, above the bunting
     this.inSign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.5), new THREE.MeshBasicMaterial({ map: this.signTex('Sunny Aisles'), transparent: true }));
     this.inSign.position.set(9, 2.82, 1.02); S.add(this.inSign);
     // window posters facing in
@@ -974,9 +1002,10 @@ export class World {
     // the shop's own upper wall, not the street and roofs beyond. One-sided (facing in), so from outside
     // (the title screen, the street camera) they are invisible and the town still shows.
     const upperTex = canvasTex('upperwall', 4, 256, (g) => { const gr = g.createLinearGradient(0, 256, 0, 0); gr.addColorStop(0, '#f6e2c6'); gr.addColorStop(1, '#ead2b2'); g.fillStyle = gr; g.fillRect(0, 0, 4, 256); });
+    this.upperWalls = [];   // shown only while the camera is inside the shop (see update)
     const upperWall = (w, x, z, rotY) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 8), new THREE.MeshBasicMaterial({ map: upperTex }));
-      m.position.set(x, WALL_H + 4 - 0.01, z); m.rotation.y = rotY; m.castShadow = false; return m;
+      m.position.set(x, WALL_H + 4 - 0.01, z); m.rotation.y = rotY; m.castShadow = false; this.upperWalls.push(m); return m;
     };
     // ---- Side walls: tiled lower half, cream upper, checkout sign over the tills
     const wallC = '#fbe9d0', wainC = '#9fd3bd';
@@ -1412,8 +1441,9 @@ export class World {
     if (ctx.view === 'title' || ctx.view === 'creator') {
       // Outside on the street, looking at the shop front.
       const far = a < 1 ? 1.7 : 1;
-      const look = v3(ctx.view === 'creator' && a > 1 ? 6.5 : 9, 1.7, -0.5);
-      return { look, pos: v3(11.5, 2.6 + far, -9.5 * far) };
+      // on a phone the card fills the lower half, so the shop sits higher in the frame
+      const look = v3(ctx.view === 'creator' && a > 1 ? 6.5 : 9.4, a < 1 ? 0.4 : 2.1, -0.5);
+      return { look, pos: v3(11.4, 2.7 + far, -9.8 * far) };
     }
     if (ctx.view === 'edit' && ctx.plan) {
       // Plan view: the whole shop from straight above (a hair of tilt keeps "up" pointing to the back wall)
@@ -1550,6 +1580,8 @@ export class World {
     this.updateFlyers(dt);
     if (this.anims) for (let k = this.anims.length - 1; k >= 0; k--) { const a = this.anims[k]; a.t += dt; const u = Math.min(1, a.t / a.dur); a.step(u); if (u >= 1) { this.anims.splice(k, 1); a.end && a.end(); } }
     this.doorHold = Math.max(0, this.doorHold - dt);
+    { const inside = this.camera.position.z > 1.2; for (const m of this.upperWalls) m.visible = inside; }
+    this.titleDeco.visible = view === 'title' || view === 'creator';
     // automatic doors: they slide open for anyone walking up to them (customers, you, helpers)
     const atDoor = (o) => o && o.y < 2.3 && Math.abs(o.x - 9) < 1.6;
     const near = this.doorHold > 0 || s.customers.some(atDoor) || Object.values(s.players).some(atDoor) || atDoor(ctx.selfPos) || Object.values(s.staff || {}).some(atDoor);
