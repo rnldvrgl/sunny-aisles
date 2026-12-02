@@ -74,10 +74,9 @@ const loadSave = () => loadJSON(SAVE_KEY) || loadJSON(LEGACY_SAVE_KEY);
 function saveJSON(k, v) { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* storage unavailable */ } }
 const prefs = Object.assign({ name: '', color: D.PLAYER_COLORS[0], muted: false }, loadJSON(PREF_KEY));
 const savePrefs = () => saveJSON(PREF_KEY, prefs);
-// Everyone plays the same shopkeeper: the 3D-rendered girl from the painted sheets. There is no
-// character creator (older saved looks and the old 3D-chibi option are ignored).
-const SHOPKEEPER_LOOK = { body: 'girl' };
-prefs.look = SHOPKEEPER_LOOK; delete prefs.charStyle;
+// The only look choice is girl or boy; everything else comes from the painted sheets (the girl is
+// 3D-rendered). Older saved looks keep just their body; the old 3D-chibi option is gone.
+prefs.look = { body: prefs.look && prefs.look.body === 'boy' ? 'boy' : 'girl' }; delete prefs.charStyle;
 setCharStyle('sprite');
 
 // ---------------------------------------------------------------- audio (see audio.js)
@@ -164,7 +163,7 @@ function renderTitle() {
   $('#btn-continue').classList.toggle('hidden', !hasSave());
   const who = $('#title-who');
   who.classList.toggle('hidden', !prefs.name);
-  if (prefs.name) who.innerHTML = `Hi, <b>${escapeHtml(prefs.name || 'Shopkeeper')}</b>! <button class="link-btn" id="btn-edit-char">Change name</button>`;
+  if (prefs.name) who.innerHTML = `Hi, <b>${escapeHtml(prefs.name || 'Shopkeeper')}</b>! <button class="link-btn" id="btn-edit-char">Change</button>`;
   const e = $('#btn-edit-char'); if (e) e.onclick = () => openCreator(() => showTitle());
 }
 const escapeHtml = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -186,9 +185,13 @@ $('#btn-join').onclick = () => {
 $('#room-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-join').click(); });
 
 let creatorThen = null;
-// Before the first shop: your name and the shop's name (no looks to pick).
+// Before the first shop: girl or boy, your name and the shop's name.
+let bodyDraft = 'girl';
+const renderBody = () => document.querySelectorAll('#cr-body [data-body]').forEach(b => b.classList.toggle('sel', b.dataset.body === bodyDraft));
+$('#cr-body').addEventListener('click', (e) => { const b = e.target.closest('[data-body]'); if (b) { bodyDraft = b.dataset.body; renderBody(); SFX.click(); } });
 function openCreator(then) {
   creatorThen = then;
+  bodyDraft = prefs.look.body; renderBody();
   $('#cr-name').value = prefs.name || '';
   $('#cr-shop').value = prefs.shop || '';
   $('#title').classList.add('hidden');
@@ -198,6 +201,7 @@ function openCreator(then) {
 }
 $('#cr-back').onclick = () => showTitle();
 $('#cr-go').onclick = () => {
+  prefs.look = { body: bodyDraft };
   prefs.name = $('#cr-name').value.trim() || 'Shopkeeper';
   prefs.shop = $('#cr-shop').value.trim() || 'Sunny Aisles';
   savePrefs();

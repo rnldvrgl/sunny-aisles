@@ -1563,3 +1563,5 @@ img.spr-money { object-fit: contain; display: block; }
 /* the creator only asks for names now: a centred card over the shop front */
 .creator.names-only { grid-template-columns: minmax(300px, 420px); place-content: center; background: rgba(74, 59, 50, .25); }
 .creator.names-only .cr-panel { border: 4px solid var(--line); border-radius: 22px; box-shadow: var(--shadow); overflow: visible; }
+.creator.names-only .cr-body { display: flex; gap: 8px; }
+.creator.names-only .cr-body .chip-opt { min-height: 44px; min-width: 88px; }
