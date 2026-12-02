@@ -4,7 +4,7 @@ import {
   buyChance, grid, bfs, walkable, canPlace, fixtureCenter, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages, WEATHER,
 } from '../shared/sim.ts';
 import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from '../shared/missions.ts';
-import { World, setCharStyle } from './render3d.js';
+import { World } from './render3d.js';
 import { sheetReady, hasSpr, sprURL } from './sheet.js';
 await sheetReady;                 // the painted sprite sheet (falls back to drawn art if it fails to load)
 import { icon, pimg, iconize, iconDefs, setProductEmoji } from './art.js';
@@ -81,7 +81,6 @@ const savePrefs = () => saveJSON(PREF_KEY, prefs);
 // The only look choice is girl or boy; everything else comes from the painted sheets (the girl is
 // 3D-rendered). Older saved looks keep just their body; the old 3D-chibi option is gone.
 prefs.look = { body: prefs.look && prefs.look.body === 'boy' ? 'boy' : 'girl' }; delete prefs.charStyle;
-setCharStyle('sprite');
 
 // ---------------------------------------------------------------- audio (see audio.js)
 audio.setSfx(!prefs.muted);
