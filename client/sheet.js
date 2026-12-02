@@ -164,12 +164,18 @@ export const SPR = {
 };
 const SRCS = ["art/sheet.webp","art/chars.webp","art/actions.webp","art/staff.webp","art/cats.webp","art/props.webp","art/icons.webp","art/extras.webp","art/fixtures.webp","art/extra2.webp"];
 const imgs = [];
-export const sheetReady = Promise.all(SRCS.map((src, i) => new Promise((res) => {
-  const im = new Image();
-  im.onload = () => { imgs[i] = im; res(true); };
-  im.onerror = () => res(false);          // the game falls back to its drawn art
-  im.src = src;
-})));
+// The game waits for the sheets before it starts, but never for long: on a slow or stalled connection it
+// starts after SHEET_WAIT ms with its drawn art, and the sheets keep loading and are used once they arrive.
+const SHEET_WAIT = 8000;
+export const sheetReady = Promise.race([
+  Promise.all(SRCS.map((src, i) => new Promise((res) => {
+    const im = new Image();
+    im.onload = () => { imgs[i] = im; res(true); };
+    im.onerror = () => res(false);          // the game falls back to its drawn art
+    im.src = src;
+  }))),
+  new Promise((res) => setTimeout(() => res(false), SHEET_WAIT)),
+]);
 // Sprites drawn in code, in the painted style, for things the sheets don't have (or got wrong).
 // name → [width, height, scale, draw(g, w, h)]; they behave like sheet sprites everywhere.
 const INK = '#4a2c22';

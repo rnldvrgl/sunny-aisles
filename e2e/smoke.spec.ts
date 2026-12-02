@@ -3,7 +3,8 @@ import { test, expect } from '@playwright/test';
 import type { Page, Locator } from '@playwright/test';
 import { SAVE_V } from '../shared/sim.ts';
 
-const PREFS = { name: 'Tester', color: '#ff8fab', muted: true, coachOff: true,
+// gfx: 'low' (1x pixels, small shadows): the tests run on software WebGL and don't need a sharp picture
+const PREFS = { name: 'Tester', color: '#ff8fab', muted: true, coachOff: true, gfx: 'low',
   look: { skin: 1, hair: 0, hairColor: '#5a3d2e', eye: '#5a3d2e', shirt: '#fff7ee', apron: '#ff8fab', acc: 'none' } };
 
 // Start with a returning player's prefs (so the character creator is skipped) and fail on any page error.
@@ -79,21 +80,28 @@ test('co-op: a friend joins by room code and both see two players', async ({ pag
   const other = await playwright.chromium.launch(u.launchOptions);
   const { baseURL, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = u;
   const guest = await (await other.newContext({ baseURL, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch })).newPage();
-  const hostErrors = await boot(host, '/');
-  const guestErrors = await boot(guest, '/');
+  // named steps, so a slow or stuck run says where in the CI log
+  const hostErrors = await test.step('host page boots', () => boot(host, '/'));
+  const guestErrors = await test.step('guest page boots', () => boot(guest, '/'));
 
-  await host.locator('#btn-create').click();
-  const pill = host.locator('#hud-room b');
-  await expect(pill).toHaveText(/^[A-Z]{4}$/);
-  const code = (await pill.textContent()) ?? '';
+  const code = await test.step('host creates a room', async () => {
+    await host.locator('#btn-create').click();
+    const pill = host.locator('#hud-room b');
+    await expect(pill).toHaveText(/^[A-Z]{4}$/);
+    return (await pill.textContent()) ?? '';
+  });
 
-  await guest.locator('#room-code').fill(code);
-  await guest.locator('#btn-join').click();
-  await expect(guest.locator('#hud-room b')).toHaveText(code);
+  await test.step('guest joins by code', async () => {
+    await guest.locator('#room-code').fill(code);
+    await guest.locator('#btn-join').click();
+    await expect(guest.locator('#hud-room b')).toHaveText(code);
+  });
 
   const players = (page: Page) => page.evaluate(() => Object.keys(window.__game?.host?.state?.players || {}).length);
-  await expect.poll(() => players(host)).toBe(2);
-  await expect.poll(() => players(guest)).toBe(2);
+  await test.step('both see two players', async () => {
+    await expect.poll(() => players(host)).toBe(2);
+    await expect.poll(() => players(guest)).toBe(2);
+  });
   expect(hostErrors).toEqual([]);
   expect(guestErrors).toEqual([]);
   await other.close();
