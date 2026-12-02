@@ -412,7 +412,8 @@ const SPR_SETS = {
   kid: { front: 'cust_kid', base: 'right' }, office: { front: 'cust_office', base: 'right' }, raincoat: { front: 'cust_raincoat', base: 'right' },
 };
 // (the grandma and mum drawings come with a cart / basket already in hand, so they wait for new art)
-export const CUSTOMER_SETS = ['beanie', 'kid', 'office', 'raincoat'];
+// everyday outfits; the raincoat is only for shoppers who came in from the rain (c.rain, see spawnCustomer)
+export const CUSTOMER_SETS = ['beanie', 'kid', 'office'];
 const sprTexCache = new Map();
 function sprTex(name, mirror) {
   const k = name + (mirror ? '|m' : '');
@@ -927,6 +928,14 @@ export class World {
     baskets.add(box(0.46, 0.05, 0.04, '#c24f4f', 0, 0.55, 0));
     baskets.position.set(10.55, 0, 1.3); S.add(baskets); this.basketStack = baskets;
 
+    // The inside walls carry on above the shop front and side walls, so however far you zoom out you see
+    // the shop's own upper wall, not the street and roofs beyond. One-sided (facing in), so from outside
+    // (the title screen, the street camera) they are invisible and the town still shows.
+    const upperTex = canvasTex('upperwall', 4, 256, (g) => { const gr = g.createLinearGradient(0, 256, 0, 0); gr.addColorStop(0, '#f6e2c6'); gr.addColorStop(1, '#ead2b2'); g.fillStyle = gr; g.fillRect(0, 0, 4, 256); });
+    const upperWall = (w, x, z, rotY) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 8), new THREE.MeshBasicMaterial({ map: upperTex }));
+      m.position.set(x, WALL_H + 4 - 0.01, z); m.rotation.y = rotY; m.castShadow = false; return m;
+    };
     // ---- Side walls: tiled lower half, cream upper, checkout sign over the tills
     const wallC = '#fbe9d0', wainC = '#9fd3bd';
     const tiles = canvasTex('walltiles', 128, 128, (g) => { g.fillStyle = wainC; g.fillRect(0, 0, 128, 128); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 4; for (let i = 0; i <= 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(128, i); g.stroke(); } });
@@ -940,7 +949,9 @@ export class World {
       const wain = new THREE.Mesh(new THREE.PlaneGeometry(H - 2, 1.2), new THREE.MeshLambertMaterial({ map: tt }));
       wain.position.set(fx, 0.6, H / 2); wain.rotation.y = side ? -Math.PI / 2 : Math.PI / 2; G.add(wain);
       G.add(box(0.06, 0.07, H - 2, '#e8775a', fx, 1.22, H / 2));
+      G.add(upperWall(H + 0.4, fx, H / 2, side ? -Math.PI / 2 : Math.PI / 2));
     }
+    this.segs.forEach((G, i) => G.add(upperWall(EB[i + 1] - EB[i] + 0.02, (EB[i] + EB[i + 1]) / 2, 1.005, 0)));
     // a "this wall can move" sign while there is room to grow
     this.expandSign = sprite(null, 0.34); this.expandSign.position.set(-0.25, 1.9, H / 2); this.rightWall.add(this.expandSign);
     const checkoutTex = canvasTex('checkout', 384, 112, (g, w, h) => {
