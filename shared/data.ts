@@ -20,6 +20,11 @@ export const RUSHES: Rush[] = [
   { name: 'Lunch rush', icon: '🍱', from: 0.33, to: 0.45, busy: 2.0, who: 'Office workers on their lunch break', items: ['rice', 'soup', 'dumpling', 'pasta', 'soda'], wants: 0.35 },
   { name: 'After-school rush', icon: '🎒', from: 0.62, to: 0.72, busy: 1.6, who: 'The school bus stops outside', items: ['pretzel', 'popcorn', 'choc', 'candy', 'lolly', 'juice', 'soda'], wants: 0.4 },
 ];
+// How much over the usual price a shopper will still pay: each shopper rolls a thrift in this range,
+// raised by a cozy shop (COZY_PAY per cozy point, up to COZY_PAY_MAX points) and by the shop's rating.
+export const THRIFT: [number, number] = [1.0, 1.35];
+export const COZY_PAY = 0.004, COZY_PAY_MAX = 40;
+export const repPay = (rep: number): number => 0.9 + rep * 0.04;
 // Phone orders: while open, a neighbour sometimes calls with a short list to pack from the shelves.
 export const PHONE = {
   minLevel: 2,                // calls start at this level

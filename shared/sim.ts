@@ -1,7 +1,7 @@
 // Game simulation. Pure TypeScript, no DOM: runs in the browser (solo) and on the server (co-op).
 // State is plain JSON. Keys starting with "_" are internal and never sent over the network.
 import { BASKET_SPOT,
-  W, H, DAY_LEN, START_MONEY, CALM_BUSY, rushAt, isMarketDay, MARKET, WEATHER_WANTS, PLANNED_VISITS, PHONE, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
+  W, H, DAY_LEN, START_MONEY, CALM_BUSY, rushAt, isMarketDay, MARKET, WEATHER_WANTS, PLANNED_VISITS, PHONE, THRIFT, COZY_PAY, COZY_PAY_MAX, repPay, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
   SKILL_SPEED, SKILL_MAX, SKILLS, skillCost, staffWage, STAFF_NAMES, STAFF_TRAITS, PESO, PAY_NOTES, peso, EVE_JOBS, rowCap,
   TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
   CATS, PRODUCTS, PRODUCT_BY_ID, FIXTURES, DECOR, SELL_BACK, UPGRADES, upVal, STAFF, RENT, FIXTURE_UPKEEP,
@@ -263,6 +263,13 @@ export function movePlayer(s: S, p: Player, dx: number, dy: number, dt: number, 
 export const stockCount = (s: S, p: string): number => s.stock.reduce((a, b) => a + (b.p === p ? b.n : 0), 0);
 export const storageCap = (s: S): number => upVal(s, 'storage');
 export const boxesUsed = (s: S): number => s.stock.length + s.pallet.length + s.deliveries.length + ((s.staff && s.staff.porter && s.staff.porter.carry) || []).length;
+// The share of shoppers who'd still buy a product at this price (thrift is uniform in THRIFT, scaled by
+// the cozy and rating factors), as shown in the notebook and on the price tag.
+export function buyChance(s: S, prod: Product, price = s.prices[prod.id]): number {
+  const f = repPay(s.rep) * (1 + Math.min(cozy(s), COZY_PAY_MAX) * COZY_PAY);
+  const need = price / prod.price / f;   // the thrift a shopper needs to pay this
+  return Math.max(0, Math.min(1, (THRIFT[1] - need) / (THRIFT[1] - THRIFT[0])));
+}
 export const onShelf = (s: S, id: string): number => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? r.n : 0), 0), 0);
 export const shelfCapFor = (s: S, id: string): number => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? rowCap(f.type, id) : 0), 0), 0);
 export const incoming = (s: S, id: string): number => s.pallet.concat(s.deliveries, (s.staff && s.staff.porter && s.staff.porter.carry) || []).reduce((a, b) => a + (b.p === id ? b.n : 0), 0);
@@ -852,7 +859,7 @@ function spawnCustomer(s: S, planned?: NonNullable<S['today']>['visits'][number]
     look: reg ? reg.hue : randInt(s, 360), hat: reg ? 1 + (reg.hue % 3) : randInt(s, 4),
     reg: reg ? reg.name : null,
     list, idx: 0, basket: [], mood: Math.min(100, 75 + cz + (reg ? 5 : 0)), state: 'decide', timer: 0, wait: 0, till: -1,
-    thrift: rand(s, 1.0, 1.35) * (1 + Math.min(cz, 40) * 0.004), emote: null, emoteT: 0,
+    thrift: rand(s, THRIFT[0], THRIFT[1]) * (1 + Math.min(cz, COZY_PAY_MAX) * COZY_PAY), emote: null, emoteT: 0,
     rain: s.weather === 'rain' && chance(s, 0.7),
     _path: [], _fix: -1, _seen: [],
   });
@@ -901,7 +908,7 @@ function takeFromShelf(s: S, c: Customer): boolean {
   if (!row) return false;
   const prod = PRODUCT_BY_ID[item.p];
   const price = s.prices[item.p];
-  const maxPay = prod.price * c.thrift * (0.9 + s.rep * 0.04);
+  const maxPay = prod.price * c.thrift * repPay(s.rep);
   if (price > maxPay) { c.mood -= 8; cEmote(c, '💸'); return true; }
   const q = Math.min(item.q, row.n);
   row.n -= q;
