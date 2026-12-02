@@ -15,6 +15,7 @@
 - **Save v7:** a helper's old training level (★1–3) becomes their Speed; everyone gets a name. The story goal "Train a worker to ★3" is now "Train a helper skill to level 3".
 
 ### Changed
+- **Walking reads as 2.5D.** Seen from our camera above the shop, the flat side-profile drawings looked like cut-outs, so the shopkeeper now shows her ¾ drawings (face toward the camera) when walking left or right. She also takes real steps: the drawing is split at the hips and each leg lifts and swings in turn while the body bobs, instead of the whole drawing gliding. (Staff and customers have only one painted drawing each, so they still hop; they'll get the same walk once they have more drawings.)
 - **No character creator.** Starting a shop asks only: girl or boy, your name, and the shop's name. The girl is the 3D-rendered shopkeeper; the boy uses the painted art until 3D renders of him exist. Skin, hair, outfit and the pause menu's painted/3D character switch are gone; older saved looks keep just girl or boy.
 - **The client is built with Vite.** `public/` is now `client/` (the painted sheets live in `client/public/art/`), and three.js is bundled from npm instead of the jsDelivr CDN. Use `npm start` to build and serve, or `npm run dev` for hot reload with co-op proxied. The Docker image builds the client in its first stage.
 - **Node 22.18+ is required.** It runs TypeScript directly, so the server and tests need no build step. CI tests on Node 22 and 24.

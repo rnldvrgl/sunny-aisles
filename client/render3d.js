@@ -362,7 +362,7 @@ const SPR_PX = 1.5 / 178;                  // world units per sheet pixel (the b
 // Each set lists the drawings it has; base = which way its side/¾ art faces.
 const SPR_SETS = {
   boy: { mop: 'boy_mop', front: 'boy_front', side: 'boy_side', back: 'boy_back', walk: ['boy_walk1', 'boy_walk2'], carry: ['boy_carry1'], base: 'right' },
-  girl: { front: 'girl3d_front', base: 'right', views: { front: 'girl3d_front', fr: 'girl3d_fr', right: 'girl3d_right', br: 'girl3d_back', back: 'girl3d_back', bl: 'girl3d_back', left: 'girl3d_left', fl: 'girl3d_fl' } },
+  girl: { front: 'girl3d_front', base: 'right', legs: 0.2, prefer34: true, views: { front: 'girl3d_front', fr: 'girl3d_fr', right: 'girl3d_right', br: 'girl3d_back', back: 'girl3d_back', bl: 'girl3d_back', left: 'girl3d_left', fl: 'girl3d_fl' } },
   cashier: { front: 'staff_cashier', base: 'right' },
   janitor: { front: 'staff_janitor', base: 'left' }, porter: { front: 'staff_porter', base: 'left' }, stocker: { front: 'staff_stocker', base: 'right' },
   buyer: { front: 'staff_buyer', base: 'right' }, opener: { front: 'staff_opener', base: 'left' }, bagger: { front: 'staff_bagger', base: 'right' }, courier: { front: 'staff_courier', base: 'left' },
@@ -383,6 +383,14 @@ function sprBoard(name, mirror = false) {
   sp.center.set(0.5, 0.01); sizeBoard(sp, name);
   return sp;
 }
+// A piece of a sheet drawing: same texture, cropped by UVs (u0..u1 across, v0..v1 up from the bottom).
+const partTexCache = new Map();
+function sprPartTex(name, u0, u1, v0, v1) {
+  const k = [name, u0, u1, v0, v1].join('|');
+  let pt = partTexCache.get(k);
+  if (!pt) { pt = sprTex(name, false).clone(); pt.offset.set(u0, v0); pt.repeat.set(u1 - u0, v1 - v0); pt.needsUpdate = true; partTexCache.set(k, pt); }
+  return pt;
+}
 function sizeBoard(sp, name) { const c = sprCanvas(name), k = SPR_PX * sprScale(name); sp.scale.set(c.width * k, c.height * k, 1); }
 const useSprites = (L) => CHAR_STYLE === 'sprite' && L && L.spr && SPR_SETS[L.spr] && hasSpr(SPR_SETS[L.spr].front);
 function buildSpriteChar(L) {
@@ -396,6 +404,16 @@ function buildSpriteChar(L) {
   const brm = !set.mop && hasSpr('x_broom') ? sprBoard('x_broom') : null;
   if (brm) { brm.scale.multiplyScalar(0.75); brm.center.set(0.5, 0.05); brm.position.set(0.2, 0, 0.03); brm.visible = false; brm.renderOrder = 2; root.add(brm); }
   if (bsk) { bsk.scale.multiplyScalar(0.62); bsk.center.set(0.5, 0.5); bsk.position.set(0.22, 0.48, 0.02); bsk.visible = false; bsk.renderOrder = 2; root.add(bsk); }
+  // Cut-out legs (sets with `legs`): the drawing is split at the hips into the upper body and a left and
+  // right leg, all anchored at the feet so they line up exactly; each leg lifts and swings in turn.
+  const LEGS = set.legs || 0;
+  const mkPart = (cx, cy) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ alphaTest: 0.45 })); sp.center.set(cx, cy); sp.visible = false; root.add(sp); return sp; };
+  const upper = LEGS ? mkPart(0.5, -LEGS / (1 - LEGS)) : null;
+  // the leg halves overlap a little across the middle so no gap opens when they swing apart
+  const LAP = 0.04, LW = 0.5 + LAP;
+  const legL = LEGS ? mkPart(0.5 / LW, 0) : null, legR = LEGS ? mkPart(LAP / LW, 0) : null;
+  if (upper) upper.renderOrder = 1;   // the body overlaps a lifted leg, never the other way round
+  let partsFor = '';
   // Animation state: walk blends in and out, steps follow the walking pace, turning is a paper flip.
   let t = Math.random() * 6, amt = 0, stride = 0, shown = '', lastMirror = null, flip = 1;
   return {
@@ -416,7 +434,9 @@ function buildSpriteChar(L) {
       else if (walking && set.walk) { name = set.walk[step]; base = set.walkBase || base; }
       else if (side && set.side) name = set.side;
       const turned = set.views && !mopping && !(o.carry && set.carry);
-      if (turned) name = set.views[o.view8 || 'front'] || set.front;
+      // seen from above, a ¾ drawing reads as 2.5D where a flat profile looks like a cut-out
+      const v8in = o.view8 || 'front', v8 = set.prefer34 ? ({ right: 'fr', left: 'fl' }[v8in] || v8in) : v8in;
+      if (turned) name = set.views[v8] || set.front;
       // flip so the drawing faces where the character is heading (turned sets already face the right way)
       const mirror = turned ? false : view === 'right' ? base === 'left' : view === 'left' ? base === 'right' : false;
       if (lastMirror !== null && mirror !== lastMirror) flip = 0;        // turning around: squish through the middle
@@ -424,7 +444,6 @@ function buildSpriteChar(L) {
       flip = Math.min(1, flip + dt / 0.14);
       const key = name + (mirror ? '|m' : '');
       if (key !== shown) { shown = key; body.material.map = sprTex(name, mirror); body.material.needsUpdate = true; }
-      const v8 = o.view8 || 'front';
       const facesRight = turned ? ['fr', 'right', 'br'].includes(v8) : (base === 'right') !== mirror;
       const dir = turned ? (['fr', 'right', 'br'].includes(v8) ? 1 : ['fl', 'left', 'bl'].includes(v8) ? -1 : 0) : side ? (facesRight ? 1 : -1) : 0;
       // one hop per step: low on the planted foot, up between steps
@@ -440,6 +459,32 @@ function buildSpriteChar(L) {
         + Math.sin(t * 1.3) * 0.012 * (1 - amt) + (mopping ? Math.sin(t * 13) * 0.07 : 0);
       const c = sprCanvas(name), k = SPR_PX * sprScale(name);
       body.scale.set(c.width * k * sx, c.height * k * sy, 1);
+      // cut-out walk: show the three parts instead of the whole drawing
+      const rig = LEGS && turned && !mirror;
+      body.visible = !rig;
+      for (const p of [upper, legL, legR]) if (p) p.visible = !!rig;
+      if (rig) {
+        if (partsFor !== name) {
+          partsFor = name;
+          upper.material.map = sprPartTex(name, 0, 1, LEGS, 1);
+          legL.material.map = sprPartTex(name, 0, LW, 0, LEGS);
+          legR.material.map = sprPartTex(name, 0.5 - LAP, 1, 0, LEGS);
+          for (const p of [upper, legL, legR]) p.material.needsUpdate = true;
+        }
+        const W = c.width * k * sx, H = c.height * k * sy, legH = H * LEGS;
+        upper.scale.set(W, H * (1 - LEGS), 1);
+        // a full step cycle every two strides: the left leg lifts while the right is planted, then swap
+        const ph = stride * Math.PI, liftL = Math.max(0, Math.sin(ph)) * amt, liftR = Math.max(0, -Math.sin(ph)) * amt;
+        const swing = Math.cos(ph) * amt * (v8 === 'front' || v8 === 'back' ? 0.015 : 0.045);   // forward / back, more in ¾ views
+        for (const [leg, lift, s] of [[legL, liftL, 1], [legR, liftR, -1]]) {
+          leg.scale.set(W * LW, legH * (1 - lift * 0.1), 1);                   // a bent knee looks a touch shorter
+          leg.center.y = -lift * 0.16;                                         // lift the foot (in leg heights)
+          leg.center.x = (s > 0 ? 0.5 / LW : LAP / LW) + (s * swing * (dir || 1));   // swing it forward and back
+        }
+        for (const p of [upper, legL, legR]) { p.position.y = body.position.y; p.position.x = body.position.x; p.material.rotation = body.material.rotation * (p === upper ? 1 : 0.4); }
+        // the body sways less: the legs carry the walk now
+        upper.material.rotation = body.material.rotation * 0.6;
+      }
       if (shadow) shadow.scale.setScalar(1 - hop * 0.18);
       if (box) { box.visible = !!o.carry && !set.carry; box.position.y = 0.62 + body.position.y; }
       if (brm) {
