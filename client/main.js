@@ -13,6 +13,7 @@ import { audio, setAmbience } from './audio.js';
 import { createDebugOverlay } from './debug.js';
 import './src/mount.tsx';                                     // the React UI (panels move over one by one, #19)
 import { publishGame, bindActions } from './src/game/bridge.ts';
+import { timeLeft } from './src/panels/PhonePanel.tsx';
 
 // ---- drawn peso notes and coins (for the till and the closing-time games)
 const NOTE_C = { 1000: '#7fb3e0', 500: '#f2c94c', 200: '#8ccf86', 100: '#b9a3e3', 50: '#f08a7a', 20: '#f4a261' };
@@ -667,37 +668,7 @@ $('#goal-card').onclick = () => openModal('missions');
 $('#btn-mail').onclick = () => openModal('mail');
 $('#btn-today').onclick = () => openModal('today');
 $('#phone-chip').onclick = () => openModal('phone');
-$('#phone-body').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-a]');
-  if (!b || b.disabled) return;
-  if (b.dataset.a === 'pack') host.send({ c: 'pack', id: +b.dataset.id, p: b.dataset.p });
-  if (b.dataset.a === 'send') { host.send({ c: 'sendOrder', id: +b.dataset.id }); closeModals(); }
-  SFX.click(); sigs.phone = '';
-});
 const openOrder = (s) => (s.phone || []).find(o => o.state === 'open');
-const timeLeft = (s, o) => { const mins = Math.max(0, Math.round((o.until * D.DAY_LEN - s.time) / D.DAY_LEN * 12 * 60)); return mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`; };
-// The crate: each item with how many are packed, how many are on the shelves, and a pack button.
-function renderPhone() {
-  const s = S(), o = openOrder(s);
-  if (!o) { closeModals(); return; }
-  const sig = JSON.stringify([o, s.fixtures.map(f => f.rows), Math.floor(s.time)]);
-  if (sig === sigs.phone) return;
-  sigs.phone = sig;
-  const value = o.items.reduce((a, i) => a + s.prices[i.p] * Math.min(i.q, o.packed[i.p] || 0), 0);
-  const full = o.items.every(i => (o.packed[i.p] || 0) >= i.q);
-  const pay = value * D.PHONE.markup * (full ? 1 + D.PHONE.fullBonus : 1);
-  const h = Math.min(D.MAX_HEARTS, Math.floor((s.friends[o.who] || 0) / D.HEART_XP));
-  let html = `<p class="note-line"><b>${escapeHtml(o.who)}</b> ${h ? '💛'.repeat(h) : ''} would like these sent over. Pack them from your shelves, then send the crate with the courier. A full crate pays a bonus. <b>${timeLeft(s, o)}</b> left.</p><div class="crate">`;
-  for (const i of o.items) {
-    const got = o.packed[i.p] || 0, onS = onShelf(s, i.p), done = got >= i.q;
-    html += `<div class="crate-row ${done ? 'done' : ''}"><span class="i">${pimg(i.p)}</span><div><b>${P(i.p).name}</b><div class="meta">${onS} on the shelves</div></div>
-      <span class="crate-n">${got}/${i.q}</span>
-      <button class="pill-btn green small" data-a="pack" data-id="${o.id}" data-p="${i.p}" ${done || !onS ? 'disabled' : ''}>${done ? '✓ Packed' : '+ Pack'}</button></div>`;
-  }
-  html += `</div><div class="crate-foot"><span>${full ? 'Complete crate' : 'Pays for what is packed'}: <b>${money(pay)}</b></span>
-    <button class="pill-btn yellow" data-a="send" data-id="${o.id}" ${value > 0 ? '' : 'disabled'}>🚚 Send with courier</button></div>`;
-  $('#phone-body').innerHTML = iconize(html);
-}
 $('#btn-whole').onclick = () => openModal('whole');
 $('#btn-notebook').onclick = () => openModal('notebook');
 $('#btn-staff').onclick = () => openModal('staff');
@@ -913,33 +884,6 @@ $('#mail-body').addEventListener('click', (e) => {
   if (b.dataset.a === 'order') { cart[b.dataset.p] = Math.max(cart[b.dataset.p] || 0, 1); openModal('whole'); }
   sigs.mail = '';
 });
-// The Today note: the rush hours and their crowds, and the regulars who said they'd drop by.
-function renderToday() {
-  const s = S();
-  const sig = JSON.stringify([s.day, s.today, s.fixtures.map(f => f.rows), s.stock.length, s.phase]);
-  if (sig === sigs.today) return;
-  sigs.today = sig;
-  const at = (frac) => clockText({ time: frac * D.DAY_LEN });
-  const have = (p) => onShelf(s, p);
-  const item = (p, q) => {
-    const n = have(p), ok = n >= (q || 1);
-    return `<span class="td-item ${ok ? 'ok' : 'no'}" title="${P(p).name}: ${n} on the shelves">${pimg(p)}${q ? `<b>×${q}</b>` : ''}<i>${ok ? '✓' : '✗'}</i></span>`;
-  };
-  let html = `<p class="note-line">${D.isMarketDay(s.day) ? '🎪 <b>Market day!</b> A busy day with lots of regulars. ' : ''}Here’s who’s coming today. A ✓ means it's on your shelves right now.</p>`;
-  html += '<h4 class="td-h">Rush hours</h4><div class="td-list">' + D.RUSHES.map(r => {
-    const items = r.items.filter(p => available(s, P(p)));
-    return `<div class="td-row"><span class="td-time">${at(r.from)}</span><div><b>${r.icon} ${r.name}</b><div class="meta">${r.who}</div>
-      <div class="td-items">${items.length ? items.map(p => item(p)).join('') : '<span class="meta">Nothing they like is licensed yet</span>'}</div></div></div>`;
-  }).join('') + '</div>';
-  const visits = (s.today && s.today.visits) || [];
-  html += '<h4 class="td-h">Regulars dropping by</h4>';
-  html += visits.length ? '<div class="td-list">' + visits.map(v => {
-    const h = Math.min(D.MAX_HEARTS, Math.floor((s.friends[v.who] || 0) / D.HEART_XP));
-    return `<div class="td-row ${v.done ? 'done' : ''}"><span class="td-time">~${at(v.at)}</span><div><b>${v.who}</b> <span class="meta">${h ? '💛'.repeat(h) : '🤍'}</span>
-      <div class="td-items">${v.wants.map(w => item(w.p, w.q)).join('')}</div>${v.done ? '<div class="meta">Already came by</div>' : ''}</div></div>`;
-  }).join('') + '</div>' : '<p class="meta">No regulars have said they’re coming today.</p>';
-  $('#today-body').innerHTML = iconize(html);
-}
 function renderMail() {
   const s = S();
   const sig = JSON.stringify([s.mail, s.stock]);
@@ -2159,11 +2103,9 @@ function frame(now) {
     if (isOpen('whole')) renderWhole();
     if (isOpen('missions')) renderMissions();
     if (isOpen('mail')) renderMail();
-    if (isOpen('today')) renderToday();
-    if (isOpen('phone')) renderPhone();
     { const o = openOrder(st), chip = $('#phone-chip');
       chip.classList.toggle('hidden', !o || view !== 'world');
-      if (o) setText('#phone-chip', `📞 ${o.who}'s order · ${timeLeft(st, o)} left`); }
+      if (o) setText('#phone-chip', `📞 ${o.who}'s order · ${timeLeft(o.until, st.time)} left`); }
     if (isOpen('notebook')) renderNotebook();
     if (isOpen('stockroom')) renderStockroom();
     if (isOpen('staff')) renderStaff();

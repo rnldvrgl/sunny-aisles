@@ -1616,31 +1616,9 @@ img.spr-money { object-fit: contain; display: block; }
 .plan-btn.on { background: #ffd166; }
 @media (max-width: 760px), (max-height: 560px) { .plan-btn { left: 8px; top: 92px; } }
 
-/* Today note */
-.td-h { margin: 10px 0 4px; font-family: var(--display); font-weight: 600; color: #b07a10; }
-.td-list { display: grid; gap: 8px; }
-.td-row { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: start; background: #fffaf0; border: 2px solid var(--line); border-radius: 14px; padding: 8px 10px; }
-.td-row.done { opacity: .55; }
-.td-time { font-family: var(--display); font-weight: 600; color: #e8775a; padding-top: 2px; white-space: nowrap; }
-.td-items { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-.td-item { position: relative; display: inline-flex; align-items: center; gap: 2px; padding: 2px 6px 2px 2px; border-radius: 10px; background: #fff; border: 2px solid #e6d8c4; }
-.td-item .pi { width: 30px; height: 30px; }
-.td-item b { font-size: 13px; }
-.td-item i { font-style: normal; font-weight: 800; font-size: 12px; }
-.td-item.ok i { color: #2f9e6a; } .td-item.no i { color: #d0603f; }
-.td-item.no { border-color: #f2c4b4; }
-
 /* phone order chip (rings) and the crate panel */
 .phone-chip { position: absolute; right: 16px; top: 160px; pointer-events: auto; z-index: 5; min-height: 44px;
   padding: 6px 16px; border-radius: 999px; border: 3px solid #fff; background: #86d9ad; color: #14513a; font-family: var(--display); font-weight: 600;
   font-size: var(--fs-md); box-shadow: var(--shadow); cursor: pointer; animation: phone-ring 1.6s ease-in-out infinite; }
 @keyframes phone-ring { 0%, 70%, 100% { transform: rotate(0); } 75% { transform: rotate(-4deg); } 85% { transform: rotate(4deg); } }
 @media (max-width: 760px), (max-height: 560px) { .phone-chip { top: auto; bottom: 190px; right: auto; left: 50%; translate: -50% 0; font-size: 14px; white-space: nowrap; } }
-.crate { display: grid; gap: 8px; margin: 8px 0; }
-.crate-row { display: grid; grid-template-columns: 44px 1fr auto auto; gap: 10px; align-items: center; background: #fffaf0; border: 2px solid var(--line); border-radius: 14px; padding: 6px 10px; }
-.crate-row.done { background: #effaf2; border-color: #bfe6cb; }
-.crate-row .i .pi { width: 40px; height: 40px; }
-.crate-n { font-family: var(--display); font-weight: 600; font-size: var(--fs-lg); }
-.crate-row .pill-btn { min-height: 44px; }
-.crate-foot { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
-.crate-foot .pill-btn { min-height: 44px; }

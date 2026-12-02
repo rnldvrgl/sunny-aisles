@@ -98,3 +98,36 @@ test('co-op: a friend joins by room code and both see two players', async ({ pag
   expect(guestErrors).toEqual([]);
   await other.close();
 });
+
+// A React panel end to end: a phone order rings, the crate packs from the shelves and pays when sent.
+test('phone order: pack the crate and send it (React panel)', async ({ page }) => {
+  const errors = await boot(page, '/?solo');
+  await page.waitForFunction(() => window.__game?.host?.state?.players?.me, null, { polling: 250 });
+  await page.evaluate(() => {
+    const h = window.__game.host!, s = h.state;
+    s.money = 1e5; s.level = 4;
+    h.send({ c: 'place', kind: 'fixture', type: 'wood', x: 4, y: 2 });
+    for (const f of s.fixtures) f.rows = f.rows.map((_, i) => ({ p: ['pasta', 'rice', 'pasta'][i], n: 12 }));
+    s.lights = true;   // the shop opens only with the lights on
+    h.send({ c: 'open' });
+    s.phoneTimer = 0.2;
+  });
+  await page.locator('#phone-chip').click();
+  const crate = page.locator('#phone-body');
+  await expect(crate.locator('[data-a=pack]').first()).toBeVisible();
+  const money0 = await page.evaluate(() => window.__game.host!.state.money);
+  // pack each item as many times as the order asks, waiting for the crate to update between taps
+  const items = await page.evaluate(() => window.__game.host!.state.phone!.find(o => o.state === 'open')!.items);
+  for (const it of items) for (let k = 1; k <= it.q; k++) {
+    await crate.locator(`[data-a=pack][data-p=${it.p}]`).click();
+    await expect(crate).toContainText(`${k}/${it.q}`);
+  }
+  await expect(crate.locator('[data-a=pack]:not([disabled])')).toHaveCount(0);
+  await expect(crate).toContainText('Complete crate');
+  await crate.locator('[data-a=send]').click();
+  await expect(page.locator('#phone')).toBeHidden();
+  const after = await page.evaluate(() => { const s = window.__game.host!.state; return { money: s.money, sent: s.phone!.some(o => o.state === 'sent') }; });
+  expect(after.sent).toBe(true);
+  expect(after.money).toBeGreaterThan(money0);
+  expect(errors).toEqual([]);
+});

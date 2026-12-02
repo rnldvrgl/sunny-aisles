@@ -5,13 +5,18 @@ import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import './index.css';
 import { useGame } from '@/game/bridge';
+import { TodayPanel } from '@/panels/TodayPanel';
+import { PhonePanel } from '@/panels/PhonePanel';
 
 function Into({ el, children }: { el: string; children: ReactNode }) {
   const target = document.querySelector(el);
   return target ? createPortal(<div className="sa-ui contents">{children}</div>, target) : null;
 }
 // panel name (modal id) → body element and component; filled in as screens move to React
-const PANELS: Record<string, { el: string; C: () => ReactNode }> = {};
+const PANELS: Record<string, { el: string; C: () => ReactNode }> = {
+  today: { el: '#today-body', C: TodayPanel },
+  phone: { el: '#phone-body', C: PhonePanel },
+};
 
 function App() {
   const modal = useGame(s => s.modal);
