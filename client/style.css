@@ -345,7 +345,6 @@ h2 { margin: 0; }
 .row.done { opacity: .65; }
 .row.active { border-color: var(--accent); background: #fff3e8; }
 .row.future { opacity: .5; }
-.price { font-weight: 700; min-width: 64px; text-align: center; font-size: 17px; }
 .small-btn { font-weight: 700; border: 2px solid var(--line); background: var(--cream); border-radius: 10px; padding: 4px 10px; cursor: pointer; }
 .small-btn:disabled { opacity: .45; cursor: not-allowed; }
 .pos { color: #2f7d58; } .neg { color: #b23b3b; }
@@ -358,15 +357,10 @@ h2 { margin: 0; }
 .bdg .meta { font-size: 12px; color: var(--ink-soft); }
 .bdg .bar { height: 7px; background: var(--line); border-radius: 99px; overflow: hidden; }
 .bdg .bar div { height: 100%; background: var(--mint); }
-.help-list { line-height: 1.55; padding-left: 20px; }
-.help-list li { margin-bottom: 6px; }
 
 .summary-card { width: min(440px, 100%); text-align: center; }
 .sum-stars { font-size: 42px; letter-spacing: 6px; margin: 6px 0; color: #d8c8b4; }
 .sum-stars .on { color: #ffb400; }
-.stats { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; text-align: left; margin: 8px 0 18px; font-size: 17px; }
-.stats .v { font-weight: 700; text-align: right; }
-.stats .total { border-top: 2px dashed var(--line); padding-top: 6px; }
 
 /* ---------- loop & reward bits ---------- */
 .goal-hint { font-size: 12px; color: #2f9e6a; font-weight: 600; margin-top: 3px; }
@@ -410,7 +404,6 @@ h2 { margin: 0; }
 .w3 small { background: #c9b6a6; color: #fff; } .w2 small { background: #e9e3dc; color: #6b5d52; } .w1 small { background: #ffd0dc; color: #b2385e; }
 .bag-items button:active { transform: translateY(2px); }
 .bag-stack { display: flex; flex-direction: column-reverse; align-items: center; min-height: 30px; font-size: 24px; line-height: 1; background: #f4e3cc; border-radius: 0 0 16px 16px; padding: 6px 18px; margin: 0 auto; width: fit-content; border: 3px solid #d9b38c; border-top: none; }
-.friend-row .hearts { font-size: 18px; letter-spacing: 1px; }
 
 /* =====================================================================
    Cozy layer: warm paper, sticky notes, a till receipt, soft type.
@@ -660,7 +653,6 @@ h1, h2, h3, h4, .ribbon h2, .btn, .pill-btn, .dock-btn, .day-btn, .back-btn, .ta
 .section-title { font-size: var(--fs-xs); }
 .row b, .pcard b, .job-main b, .bdg b { font-size: var(--fs-md); }
 .row .meta, .pcard .m, .bdg .meta { font-size: var(--fs-sm); }
-.price { font-size: var(--fs-md); }
 .sheet-foot .total b { font-size: var(--fs-xl); }
 .qty span { font-size: var(--fs-xl); }
 .till-panel h3, .pop h3 { font-size: var(--fs-lg); font-family: var(--display); font-weight: 600; }

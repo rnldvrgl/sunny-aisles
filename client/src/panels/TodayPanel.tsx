@@ -1,10 +1,10 @@
 // The Today note: the rush hours (and what each crowd buys), and the regulars who said they'd drop by.
 // Each item shows ✓ when it's on the shelves right now.
-import { RUSHES, PRODUCT_BY_ID, isMarketDay } from '../../../shared/data.ts';
+import { RUSHES, PRODUCT_BY_ID, isMarketDay, MAX_HEARTS } from '../../../shared/data.ts';
 import { onShelf, available } from '../../../shared/sim.ts';
 import { useGame } from '@/game/bridge';
 import { clockAt, heartsOf } from '@/game/format';
-import { ProductImg, Text } from '@/components/art';
+import { ProductImg, Text, Hearts } from '@/components/art';
 import { cn } from '@/lib/utils';
 import type { ReactNode } from 'react';
 
@@ -70,7 +70,7 @@ export function TodayPanel() {
         <div className="grid gap-2">
           {t.visits.map(v => (
             <Row key={v.who} time={`~${clockAt(v.at)}`} done={v.done}>
-              <b>{v.who}</b> <span className="meta"><Text>{v.hearts ? '💛'.repeat(v.hearts) : '🤍'}</Text></span>
+              <b>{v.who}</b> <Hearts n={v.hearts} of={MAX_HEARTS} className="ml-1 text-sm" />
               <div className="mt-1 flex flex-wrap gap-1.5">{v.wants.map(i => <Chip key={i.p} {...i} />)}</div>
               {v.done && <div className="meta">Already came by</div>}
             </Row>

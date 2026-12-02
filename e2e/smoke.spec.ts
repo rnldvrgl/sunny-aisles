@@ -147,3 +147,20 @@ test('staff: hire a janitor and train their speed (React panel)', async ({ page 
   await expect(panel.locator('[data-role=janitor]').first()).toContainText('Let go');
   expect(errors).toEqual([]);
 });
+
+// Notebook (React): raise a price, see the shopper % update, and reset it.
+test('notebook: change a price and reset it (React panel)', async ({ page }) => {
+  const errors = await boot(page, '/?solo');
+  await page.waitForFunction(() => window.__game?.host?.state?.players?.me, null, { polling: 250 });
+  await page.locator('#btn-notebook').click();
+  const book = page.locator('#notebook-body');
+  const usual = await page.evaluate(() => window.__game.host!.state.prices.pasta);
+  for (let i = 0; i < 40; i++) await book.locator('[data-a=price][data-p=pasta][data-d="1"]').click();
+  await expect.poll(() => page.evaluate(() => window.__game.host!.state.prices.pasta)).toBe(usual + 40);
+  await expect(book.locator('.row').first()).not.toContainText('100%');
+  await book.locator('[data-a=reset][data-p=pasta]').click();
+  await expect.poll(() => page.evaluate(() => window.__game.host!.state.prices.pasta)).toBe(usual);
+  await page.locator('#notebook .tab[data-tab=friends]').click();
+  await expect(book).toContainText('Loves');
+  expect(errors).toEqual([]);
+});

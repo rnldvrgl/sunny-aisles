@@ -9,6 +9,7 @@ export interface GameSnapshot {
   state: GameState | null;
   view: string;      // world | shelf | till | edit | title | creator
   modal: string;     // the open panel ('' when none)
+  tab: string;       // the open tab in a tabbed panel (notebook, missions)
 }
 export interface GameActions {
   send(cmd: Command): void;
@@ -18,7 +19,7 @@ export interface GameActions {
   orderItem(p: string): void;   // put one in the wholesaler cart and open it
 }
 
-let snap: GameSnapshot = { state: null, view: 'title', modal: '' };
+let snap: GameSnapshot = { state: null, view: 'title', modal: '', tab: '' };
 const listeners = new Set<() => void>();
 
 export function publishGame(next: Partial<GameSnapshot>): void {

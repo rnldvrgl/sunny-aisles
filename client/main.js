@@ -1,7 +1,7 @@
 import * as D from '../shared/data.ts';
 import {
   createGame, restoreGame, addPlayer, removePlayer, command, step, movePlayer, serialize, round2, playerSpeed,
-  grid, bfs, walkable, canPlace, fixtureCenter, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages, WEATHER,
+  buyChance, grid, bfs, walkable, canPlace, fixtureCenter, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages, WEATHER,
 } from '../shared/sim.ts';
 import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from '../shared/missions.ts';
 import { World, setCharStyle } from './render3d.js';
@@ -14,6 +14,7 @@ import { createDebugOverlay } from './debug.js';
 import './src/mount.tsx';                                     // the React UI (panels move over one by one, #19)
 import { publishGame, bindActions } from './src/game/bridge.ts';
 import { timeLeft } from './src/panels/PhonePanel.tsx';
+import { priceVerdict } from './src/game/format.ts';
 
 // ---- drawn peso notes and coins (for the till and the closing-time games)
 const NOTE_C = { 1000: '#7fb3e0', 500: '#f2c94c', 200: '#8ccf86', 100: '#b9a3e3', 50: '#f08a7a', 20: '#f4a261' };
@@ -741,18 +742,6 @@ function missingItems(s) {
   return out;
 }
 
-function buyChance(s, prod, price = s.prices[prod.id]) {
-  const f = (0.9 + s.rep * 0.04) * (1 + Math.min(cozy(s), 40) * 0.004);
-  const r = price / prod.price;
-  return Math.max(0, Math.min(1, (1.35 * f - r) / (0.35 * f)));
-}
-function verdict(s, prod, price = s.prices[prod.id]) {
-  const ch = buyChance(s, prod, price), r = price / prod.price;
-  if (r < 0.9) return ['cheap', 'Bargain'];
-  if (ch >= 0.95) return ['cheap', 'Fair'];
-  if (ch >= 0.4) return ['low', 'Pricey'];
-  return ['pricey', 'Too pricey'];
-}
 
 // ---------------------------------------------------------------- wholesaler
 let cart = {}, whTab = 'missing', whLic = false;
@@ -881,70 +870,6 @@ const fmtGoal = (m, v) => m.fmt === 'money' ? `${money(v)} / ${money(m.n)}` : `$
 
 // ---------------------------------------------------------------- staff
 // ---------------------------------------------------------------- notebook
-$('#notebook-body').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-a]');
-  if (!b) return;
-  const s = S(), id = b.dataset.p;
-  if (b.dataset.a === 'price') host.send({ c: 'price', p: id, v: round2(s.prices[id] + Number(b.dataset.d)) });
-  if (b.dataset.a === 'reset') host.send({ c: 'price', p: id, v: P(id).price });
-  sigs.notebook = '';
-});
-const HELP = `<p>Your shop starts completely empty. Follow the <b>Next goal</b> card (top left): the glowing button shows where to go.</p>
-<ol class="help-list">
-  <li><b>Build:</b> 🔨 <b>Edit</b> → drag a Wooden shelf onto the floor.</li>
-  <li><b>Order:</b> 🚚 <b>Wholesaler</b> → pick boxes → Order. They arrive on the pallet by the door: tap it to bring them in.</li>
-  <li><b>Stock by hand:</b> tap the shelf, pick a row and <b>hold 🧺</b>. Items go up one by one. Tap a price tag to set prices.</li>
-  <li><b>Morning prep:</b> turn on the 💡 lights, tidy up messes, feed ${D.CAT_NAME} 🐱 and stock every row. Finish the checklist before opening for a bonus and a 🔥 streak.</li>
-  <li><b>Till:</b> tap items to scan them straight into the bag: heavy first, fragile last. Tap the customer's card to swipe it, or tap their cash to put it in the register and count the change from the drawer.</li>
-  <li><b>Happy customers</b> tip you, build a 🔥 combo, and regulars become friends who bring gifts.</li>
-  <li><b>Grow:</b> level up to unlock licenses (Snacks, Sweets, Drinks, Dairy…), new fixtures, decor, upgrades and shop expansions.</li>
-</ol>
-<p class="hint">Keys: WASD / arrows move · click or tap to walk · E interact · T till · B wholesaler · M missions · N notebook · G edit · Esc back.</p>`;
-function renderNotebook() {
-  const s = S(), tab = tabs.notebook;
-  const sig = JSON.stringify([tab, s.prices, s.level, s.licenses, s.rep.toFixed(2), tab === 'stats' ? [s.stats, s.life] : 0, s.fixtures.map(f => f.rows.map(r => r.p)), s.friends]);
-  if (sig === sigs.notebook || pointerHeld) return;
-  sigs.notebook = sig;
-  let html = '';
-  if (tab === 'prices') {
-    const shown = new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)));
-    const list = D.PRODUCTS.filter(p => available(s, p)).sort((a, b) => shown.has(b.id) - shown.has(a.id));
-    html += '<div class="rows">';
-    for (const p of list) {
-      const [cls, word] = verdict(s, p);
-      html += `<div class="row"><div class="icon">${pimg(p.id)}</div><div class="grow"><b>${p.name}</b>${shown.has(p.id) ? '' : ' <span class="meta">(not on a shelf)</span>'}
-        <div class="meta">Cost ${money(p.c)} · usual ${money(p.price)} · profit ${money(s.prices[p.id] - p.c)} each</div></div>
-        <span class="t ${cls}">${word} · ${Math.round(buyChance(s, p) * 100)}%</span>
-        <button class="small-btn" data-a="price" data-p="${p.id}" data-d="-1">−</button><span class="price">${money(s.prices[p.id])}</span>
-        <button class="small-btn" data-a="price" data-p="${p.id}" data-d="1">+</button>
-        <button class="small-btn" data-a="reset" data-p="${p.id}" title="Back to the usual price">↺</button></div>`;
-    }
-    html += '</div><p class="hint">The % is roughly how many customers will still buy at that price. A higher rating and a cozier shop let you charge more.</p>';
-  } else if (tab === 'stats') {
-    const st = s.stats, l = s.life;
-    html += `<div class="stats">
-      <span>Rating</span><span class="v">⭐ ${s.rep.toFixed(1)}</span>
-      <span>Cozy points</span><span class="v">🛋️ ${cozy(s)}</span>
-      <span>Today: customers / items</span><span class="v">${st.served} / ${st.sold}</span>
-      <span>Today: sales</span><span class="v pos">${money(st.revenue)}</span>
-      <span>Today: perfect change</span><span class="v">${st.exact}</span>
-      <span>Best day (customers)</span><span class="v">${s.record}</span>
-      <span>All time: customers</span><span class="v">${l.served}</span>
-      <span>All time: sales</span><span class="v pos">${money(l.revenue)}</span>
-      <span>Days run</span><span class="v">${l.days}</span>
-      <span>Daily costs</span><span class="v neg">${money(D.RENT + D.FIXTURE_UPKEEP * s.fixtures.length + dailyWages(s))}</span></div>`;
-  } else if (tab === 'friends') {
-    html += '<div class="rows">';
-    for (const n of D.NEIGHBORS) {
-      const met = s.friends[n.name] != null, h = hearts(s, n.name), xp = (s.friends[n.name] || 0) % D.HEART_XP;
-      html += `<div class="row friend-row ${met ? '' : 'future'}"><div class="icon">${met ? '🧑' : '❔'}</div><div class="grow"><b>${met ? n.name : '???'}</b>
-        <div class="meta">Loves ${D.CATS[n.fav].icon} ${D.CATS[n.fav].name.toLowerCase()}${met && h < D.MAX_HEARTS ? ` · next ♥ in ${D.HEART_XP - xp} happy visit${D.HEART_XP - xp > 1 ? 's' : ''}` : ''}</div></div>
-        <span class="hearts">${'💛'.repeat(h)}${'🤍'.repeat(D.MAX_HEARTS - h)}</span></div>`;
-    }
-    html += '</div><p class="hint">Regulars wear name tags. Make them happy at the till to earn hearts. Every new heart comes with a gift!</p>';
-  } else html = HELP;
-  $('#notebook-body').innerHTML = iconize(html);
-}
 
 // ---------------------------------------------------------------- stockroom
 $('#stockroom-body').addEventListener('click', (e) => {
@@ -1116,7 +1041,7 @@ function renderShelf(dt) {
       popSig = sig;
       let html = '';
       if (popMode === 'price' && row.p) {
-        const p = P(row.p), [cls, word] = verdict(s, p);
+        const p = P(row.p), [cls, word] = priceVerdict(s, p);
         html = `<h3>${pimg(p.id, 'pi')} ${p.name}</h3><div class="big-price">${money(s.prices[p.id])}</div>
           <div class="row3"><button class="btn" data-a="price" data-d="-5">−₱5</button><button class="btn" data-a="price" data-d="-1">−₱1</button><button class="btn" data-a="price" data-d="1">+₱1</button><button class="btn" data-a="price" data-d="5">+₱5</button></div>
           <p class="meta" style="text-align:center">Usual ${money(p.price)} · cost ${money(p.c)} · profit <b>${money(s.prices[p.id] - p.c)}</b></p>
@@ -2007,7 +1932,7 @@ function frame(now) {
     const evs = host.update(dt, paused);
     for (const ev of evs) handleEvent(ev);
     const st = S();
-    publishGame({ state: st, view, modal: curModal });
+    publishGame({ state: st, view, modal: curModal, tab: tabs[curModal] || '' });
     if (view === 'world') { updateHUD(); showLevelUps(); staffChatter(st, dt); }
     else if (view === 'till') updateHUD();
     else if (st.phase === 'summary') updateHUD();
@@ -2016,7 +1941,6 @@ function frame(now) {
     { const o = openOrder(st), chip = $('#phone-chip');
       chip.classList.toggle('hidden', !o || view !== 'world');
       if (o) setText('#phone-chip', `📞 ${o.who}'s order · ${timeLeft(o.until, st.time)} left`); }
-    if (isOpen('notebook')) renderNotebook();
     if (isOpen('stockroom')) renderStockroom();
     if (view === 'till') renderTill();
     if (view === 'edit') renderEdit();
