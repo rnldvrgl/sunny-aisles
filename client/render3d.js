@@ -1593,8 +1593,10 @@ export class World {
       const o = ctx.editSel.kind === 'decor' ? s.decor.find(d => d.id === ctx.editSel.id) : s.fixtures.find(f => f.id === ctx.editSel.id);
       if (o) {
         const w = (ctx.editSel.kind === 'decor' ? D.DECOR : D.FIXTURES)[o.type].w;
-        this.selBox.visible = true; this.selBox.scale.set(w, 1, 1);
-        this.selBox.position.set(o.x + w / 2, 0.03, o.y + 0.5);
+        // turned a quarter, the footprint runs front-to-back, so the box swaps its length onto z
+        const c = centerOf(o, w), turned = (o.rot || 0) & 1;
+        this.selBox.visible = true; this.selBox.scale.set(turned ? 1 : w, turned ? w : 1, 1);   // a floor plane: local y runs along z
+        this.selBox.position.set(c.x, 0.03, c.z);
         this.selBox.material.opacity = 0.35 + 0.2 * Math.sin(t * 5);
       } else this.selBox.visible = false;
     } else this.selBox.visible = false;
