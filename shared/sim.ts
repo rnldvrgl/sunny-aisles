@@ -802,12 +802,15 @@ function spawnCustomer(s: S): void {
     reg: reg ? reg.name : null,
     list, idx: 0, basket: [], mood: Math.min(100, 75 + cz + (reg ? 5 : 0)), state: 'decide', timer: 0, wait: 0, till: -1,
     thrift: rand(s, 1.0, 1.35) * (1 + Math.min(cz, 40) * 0.004), emote: null, emoteT: 0,
+    rain: s.weather === 'rain' && chance(s, 0.7),
     _path: [], _fix: -1, _seen: [],
   });
   const nc = s.customers[s.customers.length - 1];
   if (walkTo(s, nc, new Set([key(BASKET_SPOT.x, BASKET_SPOT.y)]))) nc.state = 'toBaskets';
   else { nc.hasBasket = true; s.basketsOut = (s.basketsOut || 0) + 1; }
   emit(s, { type: 'enter' });
+  // a regular says hello as they come in
+  if (reg) emit(s, { type: 'greet', who: reg.name, x: dx + 0.5, y: dy + 1.2, quiet: true });
 }
 
 function cEmote(c: Customer, e: string): void { c.emote = e; c.emoteT = 1.8; }
@@ -1293,13 +1296,25 @@ function updateWorkers(s: S, dt: number): void {
 function updateCat(s: S, dt: number): void {
   const cat = s.cat;
   cat.t -= dt;
+  // Shoppers Mochi brushes past brighten up (once each)
+  if (s.phase === 'open') for (const c of s.customers) {
+    if (!c._cat && c.state !== 'leave' && Math.hypot(c.x - cat.x, c.y - cat.y) < 0.9) {
+      c._cat = true; c.mood = Math.min(100, c.mood + 6); cEmote(c, '😻');
+      emit(s, { type: 'catVisit', x: c.x, y: c.y, quiet: true });
+    }
+  }
   if (cat._path && cat._path.length) { moveAlong(cat, dt, 1.3); return; }
   if (cat.state === 'walk') { cat.state = chance(s, 0.3) ? 'nap' : 'sit'; cat.t = rand(s, 4, 12); }
   if (cat.t > 0) return;
   const g = grid(s);
   // A hungry cat hangs around its bowl.
   const goHome = !cat.fed || chance(s, 0.25);
-  const tx = goHome ? CAT_BED.x : Math.floor(rand(s, 1, wallX(s.zone))), ty = goHome ? CAT_BED.y : Math.floor(rand(s, 2, H - 1));
+  // a fed cat sometimes goes to say hello to a shopper
+  const shopper = !goHome && s.phase === 'open' && chance(s, 0.45)
+    ? pick(s, s.customers.filter(c => !c._cat && (c.state === 'pick' || c.state === 'queue' || c.state === 'waitStock')).concat([null as unknown as Customer]))
+    : null;
+  const tx = goHome ? CAT_BED.x : shopper ? Math.floor(shopper.x) : Math.floor(rand(s, 1, wallX(s.zone)));
+  const ty = goHome ? CAT_BED.y : shopper ? Math.floor(shopper.y) : Math.floor(rand(s, 2, H - 1));
   if (walkable(g, tx, ty)) {
     const path = bfs(g, Math.floor(cat.x), Math.floor(cat.y), new Set([key(tx, ty)]));
     if (path && path.length < 16) { cat._path = path; cat.state = 'walk'; return; }

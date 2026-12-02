@@ -7,6 +7,12 @@
   - **Glow on tappable things.** On desktop, whatever is under your pointer gets a warm outline on the floor and swells a little; on phones, the thing you tap flashes.
   - **Rewards you can see.** Coins fly into your money for goals and the prep bonus; achievements and level-ups burst into confetti; when a regular becomes a closer friend, hearts and confetti pop over them, and a little 💛 floats up on every happy visit.
   - **Vibration** on phones for taps, perfect change and rewards (switch it off in the pause menu). Confetti is skipped for players who ask their system for reduced motion.
+- **Customers and characters, step 2:**
+  - **Mood meter:** a small bar with a face over each shopper (cross to delighted), so you can see who needs help before they leave unhappy.
+  - **Regulars say hello** by your name when they come in.
+  - **Rainy days:** most shoppers come in wearing raincoats.
+  - **Mochi visits shoppers.** When the shop is open and she's been fed, she sometimes wanders over to someone browsing or queueing; they brighten up (once each).
+  - **Staff chatter:** every so often a helper says a line that fits their trait ("♪ strum strum ♪", "Adobo for lunch, anyone?").
 - **Staff skills.** Every helper now has a name, a little trait and three skills from 1 to 5: **Speed**, **Focus** and **Charm**. Tap **+** in the Staff panel to train a skill. Training costs 40% of the hire price × the current level, and each level above 1 adds 15% to that helper's daily wage. The panel shows what each skill does in each job:
   - Speed: every job works faster.
   - Janitor: Focus scrubs harder (fewer swipes per mess); Charm cheers up shoppers they pass.

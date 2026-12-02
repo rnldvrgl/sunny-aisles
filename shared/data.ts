@@ -251,6 +251,21 @@ export const skillTotal = (sk: Skills): number => sk.speed + sk.focus + sk.charm
 // New hires get a name and a little trait (made up, picked with the game's seeded dice).
 export const STAFF_NAMES = ['Amihan', 'Bayani', 'Carmela', 'Dante', 'Elena', 'Ferdie', 'Gemma', 'Hiro', 'Isko', 'Jojo', 'Kaye', 'Lito',
   'Maya', 'Nonoy', 'Odette', 'Paco', 'Rina', 'Sol', 'Toto', 'Vicky', 'Wena', 'Yuan'];
+// What a helper says now and then, by trait (shown over their head in the shop).
+export const STAFF_CHATTER: Record<string, string[]> = {
+  'Hums while working': ['♪ hm-hmm-hmm ♪', '♪ la la la ♪'],
+  'Loves rainy days': ['Is that rain I hear?', 'Perfect weather for soup!'],
+  'Collects stickers': ['Got a new sticker today!', 'This one has glitter!'],
+  'An early bird': ['Up since five!', 'Morning is the best part'],
+  'Makes the best adobo': ['Adobo for lunch, anyone?', 'Secret is the bay leaf'],
+  'Plays the ukulele': ['♪ strum strum ♪', 'Learning a new song!'],
+  'Always has a snack': ['*munch munch*', 'Want a cracker?'],
+  'Knows every regular by name': ['Hi there, suki!', 'The usual today?'],
+  'Waters the plants': ['The plants look happy', 'Needs a little water…'],
+  'Tells terrible jokes': ['Why did the egg… never mind!', 'I know a pun about rice. It\'s grainy.'],
+  'Saving up for a bike': ['Almost enough for that bike!', 'Red or blue bike…?'],
+  'Counts change in her sleep': ['…eighty, ninety, one hundred', 'Exact change, every time'],
+};
 export const STAFF_TRAITS = ['Hums while working', 'Loves rainy days', 'Collects stickers', 'An early bird', 'Makes the best adobo',
   'Plays the ukulele', 'Always has a snack', 'Knows every regular by name', 'Waters the plants', 'Tells terrible jokes', 'Saving up for a bike'];
 export const RENT = k(8);

@@ -338,6 +338,8 @@ function handleEvent(ev) {
       buzz([15, 30, 15]);
       break;
     case 'like': if (ev.x != null) world.floatText(ev.x, ev.y, '💛', '#e8775a', 1.7); break;
+    case 'greet': world.floatText(ev.x, ev.y, `Hi, ${prefs.name || 'shopkeeper'}! 👋`, '#7a4a10', 1.9); break;
+    case 'catVisit': world.floatText(ev.x, ev.y, '😻', '#e86c6c', 1.2); break;
     case 'levelUp': levelUpQueue.push(ev); break;
     case 'squish': case 'perfectBag': if (view === 'till') toast(ev.text); break;
     case 'cash':
@@ -2007,6 +2009,17 @@ function updateCoach(s) {
 }
 
 // ---------------------------------------------------------------- main loop
+let chatterT = 12;
+function staffChatter(s, dt) {
+  if (s.phase === 'summary' || view !== 'world') return;
+  chatterT -= dt;
+  if (chatterT > 0) return;
+  chatterT = 14 + Math.random() * 10;
+  const crew = Object.values(s.staff || {}).filter(w => w && D.STAFF_CHATTER[w.trait] && w.role !== 'bagger');
+  if (!crew.length) return;
+  const w = crew[Math.floor(Math.random() * crew.length)], lines = D.STAFF_CHATTER[w.trait];
+  world.floatText(w.x, w.y, lines[Math.floor(Math.random() * lines.length)], '#5a4a8a', 2.0);
+}
 let nearAct = null;
 $('#action-hint').addEventListener('click', () => { if (nearAct) { SFX.click(); nearAct.act(); } });
 let last = performance.now();
@@ -2039,7 +2052,7 @@ function frame(now) {
     const evs = host.update(dt, paused);
     for (const ev of evs) handleEvent(ev);
     const st = S();
-    if (view === 'world') { updateHUD(); showLevelUps(); }
+    if (view === 'world') { updateHUD(); showLevelUps(); staffChatter(st, dt); }
     else if (view === 'till') updateHUD();
     else if (st.phase === 'summary') updateHUD();
     if (isOpen('whole')) renderWhole();

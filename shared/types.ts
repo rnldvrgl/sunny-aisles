@@ -32,7 +32,8 @@ export interface Customer extends Walker {
   list: { p: string; q: number }[]; idx: number; basket: { p: string; price: number }[];
   mood: number; state: CustomerState; timer: number; wait: number; till: number; thrift: number;
   emote: string | null; emoteT: number; rated?: boolean; hasBasket?: boolean;
-  _fix: number; _seen: number[]; _qpos?: number;
+  rain?: boolean;      // came in from the rain (wears a raincoat)
+  _fix: number; _seen: number[]; _qpos?: number; _cat?: boolean;
 }
 
 // 'bag' only appears in saves from before scanning bagged each item; it is moved on to paying.

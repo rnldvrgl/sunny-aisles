@@ -323,12 +323,24 @@ export function lookSpec(L, color) {
   o.key = JSON.stringify(o);
   return o;
 }
+// A small mood bar: five steps from cross (red) to delighted (green), with a face at the end.
+const MOOD_STEPS = [['#e8625a', '😠'], ['#f4a261', '😕'], ['#ffd166', '🙂'], ['#9fd36b', '😊'], ['#4fb38c', '😍']];
+function moodTex(mood) {
+  const i = Math.max(0, Math.min(4, Math.floor(mood / 20.0001)));
+  return canvasTex('mood:' + i, 160, 48, (g) => {
+    g.fillStyle = 'rgba(255,250,240,.95)'; g.beginPath(); g.roundRect(4, 8, 152, 32, 16); g.fill();
+    g.strokeStyle = 'rgba(74,53,41,.35)'; g.lineWidth = 3; g.stroke();
+    g.fillStyle = '#eadccb'; g.beginPath(); g.roundRect(14, 18, 96, 12, 6); g.fill();
+    g.fillStyle = MOOD_STEPS[i][0]; g.beginPath(); g.roundRect(14, 18, 96 * (i + 1) / 5, 12, 6); g.fill();
+    g.font = '28px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(MOOD_STEPS[i][1], 133, 25);
+  });
+}
 function customerLook(c) {
   const n = c.look, boy = Math.floor(n / 7) % 2 === 1;
   const o = { body: boy ? 'boy' : 'girl', skin: SKIN[n % SKIN.length], hair: boy ? [6, 7, 4, 2][n % 4] : [0, 1, 3, 5, 2][n % 5], hairColor: HAIR_COLORS[(n * 3) % HAIR_COLORS.length], eye: EYE_COLORS[n % EYE_COLORS.length],
     shirt: new THREE.Color().setHSL(n / 360, 0.55, 0.78).getStyle(), apron: null,
     acc: n % 5 === 0 ? 'glasses' : !boy && n % 3 === 0 ? 'bow' : !boy && n % 11 === 0 ? 'clip' : null, cap: n % 9 === 0 ? new THREE.Color().setHSL(((n + 120) % 360) / 360, 0.5, 0.6).getStyle() : null,
-    spr: CUSTOMER_SETS[n % CUSTOMER_SETS.length] };
+    spr: c.rain ? 'raincoat' : CUSTOMER_SETS[n % CUSTOMER_SETS.length] };
   o.key = JSON.stringify(o);
   return o;
 }
@@ -1499,6 +1511,11 @@ export class World {
         setSprite(ch.tag, label(`${c.reg} ${h ? '💛'.repeat(h) : '🤍'}`, '#7a4a10', '#fff1c8'), 0.2);
         ch.tag.position.y = ch.bubble.visible ? 2.32 : 1.55;
       } else ch.tag.visible = false;
+      // mood meter: a little bar over shoppers in the shop view (not while leaving)
+      if (!ch.mood) { ch.mood = sprite(null, 0.21); ch.root.add(ch.mood); }
+      const showMood = view === 'world' && c.state !== 'leave' && c.state !== 'gone' && c.state !== 'toBaskets';
+      if (showMood) { setSprite(ch.mood, moodTex(c.mood), 0.21); ch.mood.position.y = ch.tag.visible ? (ch.bubble.visible ? 2.12 : 1.36) : ch.bubble.visible ? 2.12 : 1.5; }
+      else ch.mood.visible = false;
     }
     for (const p of Object.values(s.players)) {
       const isMe = p.id === me;
