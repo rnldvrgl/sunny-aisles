@@ -213,7 +213,7 @@ for (const id of ['#cr-name', '#cr-shop']) $(id).addEventListener('keydown', (e)
 
 function ensureWorld() {
   if (world) return true;
-  try { world = new World($('#game')); return true; }
+  try { world = new World($('#game')); if (prefs.gfx && prefs.gfx !== 'auto') world.setQuality(prefs.gfx); return true; }
   catch (err) { console.error(err); titleError('Your browser could not start 3D graphics (WebGL).'); return false; }
 }
 function startSolo(saved) {
@@ -708,12 +708,32 @@ function renderMute() {
   $('#btn-mute').innerHTML = `<span class="ico sm">${icon('sound')}</span> Sound effects: <b>${prefs.muted ? 'off' : 'on'}</b>`;
   $('#btn-music').innerHTML = `<span class="ico sm">${icon('music')}</span> Music: <b>${prefs.musicOff ? 'off' : 'on'}</b>`;
   $('#btn-buzz').innerHTML = `<span class="ico sm">${icon('sparkle')}</span> Vibration: <b>${prefs.noBuzz ? 'off' : 'on'}</b>`;
+  const q = prefs.gfx || 'auto';
+  $('#btn-gfx').innerHTML = `<span class="ico sm">${icon('sparkle')}</span> Graphics: <b>${q === 'auto' ? `auto (${world ? world.quality : 'high'})` : q}</b>`;
   audio.setSfx(!prefs.muted); audio.setMusic(!prefs.musicOff);
 }
 renderMute();
 $('#btn-mute').onclick = () => { prefs.muted = !prefs.muted; savePrefs(); renderMute(); };
 $('#btn-music').onclick = () => { prefs.musicOff = !prefs.musicOff; savePrefs(); renderMute(); };
 $('#btn-buzz').onclick = () => { prefs.noBuzz = !prefs.noBuzz; savePrefs(); renderMute(); buzz(20); };
+// Graphics: auto starts sharp and steps down if frames stay slow; high/low are fixed.
+const GFX_ORDER = ['auto', 'high', 'low'];
+$('#btn-gfx').onclick = () => {
+  prefs.gfx = GFX_ORDER[(GFX_ORDER.indexOf(prefs.gfx || 'auto') + 1) % GFX_ORDER.length]; savePrefs();
+  gfx.slow = 0; if (world) world.setQuality(prefs.gfx === 'auto' ? 'high' : prefs.gfx);
+  renderMute();
+};
+const gfx = { slow: 0, warm: 0 };
+// Watch frame times in auto mode: after ~4 s of frames slower than 30 fps, step down one level.
+function autoQuality(interval) {
+  if (!world || (prefs.gfx && prefs.gfx !== 'auto') || interval > 250) return;   // 250+: tab was hidden
+  if ((gfx.warm += interval) < 5000) return;                                      // skip load and shader compiles
+  gfx.slow = interval > 33 ? gfx.slow + interval : Math.max(0, gfx.slow - interval * 0.5);
+  if (gfx.slow < 4000) return;
+  gfx.slow = 0; gfx.warm = 0;
+  const next = world.quality === 'high' ? 'medium' : world.quality === 'medium' ? 'low' : null;
+  if (next) { world.setQuality(next); renderMute(); }
+}
 $('#btn-howto').onclick = () => { openModal('notebook'); setTab('notebook', 'help'); };
 $('#btn-quit').onclick = () => { if (host && host.solo) host.save(); location.href = location.pathname; };
 
@@ -2168,6 +2188,7 @@ function frame(now) {
     world.update(demo, { me: null, selfPos: null, solo: true, view: titleView, viewArg: null }, dt);
   }
   if (debug) debug.frame(interval, performance.now() - t0, world, host?.state || demo);
+  autoQuality(interval);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

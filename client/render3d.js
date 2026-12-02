@@ -100,11 +100,16 @@ const bubbleTex = (e) => canvasTex('b:' + e, 128, 148, (g) => {
   g.beginPath(); g.moveTo(48, 108); g.lineTo(64, 140); g.lineTo(80, 108); g.fill();
   g.font = `64px ${EMOJI_FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, 64, 66);
 });
-document.fonts?.ready.then(() => { for (const k of [...texCache.keys()]) if (k.startsWith('L:')) texCache.delete(k); });
+// Labels hold changing text (sale amounts, box counts, hearts), so they live in a small LRU: an evicted
+// texture is disposed, and three.js re-uploads it if a sprite is still showing it.
+const labelCache = new Map();
+const LABEL_CAP = 160;
+document.fonts?.ready.then(() => { for (const t of labelCache.values()) t.dispose(); labelCache.clear(); });
 
 function label(text, fg = '#5a4636', bg = 'rgba(255,250,240,.96)') {
   const k = `L:${text}|${fg}|${bg}`;
-  if (texCache.has(k)) return texCache.get(k);
+  const hit = labelCache.get(k);
+  if (hit) { labelCache.delete(k); labelCache.set(k, hit); return hit; }
   const c = document.createElement('canvas');
   const g = c.getContext('2d');
   const font = `600 44px Fredoka, ${EMOJI_FONT}, sans-serif`;
@@ -123,9 +128,11 @@ function label(text, fg = '#5a4636', bg = 'rgba(255,250,240,.96)') {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.userData.aspect = w / h;
-  texCache.set(k, t);
+  labelCache.set(k, t);
+  if (labelCache.size > LABEL_CAP) { const [k0, t0] = labelCache.entries().next().value; t0.dispose(); labelCache.delete(k0); }
   return t;
 }
+export const labelCacheSize = () => labelCache.size;
 
 function sprite(tex, h, opts = {}) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, ...opts }));
@@ -649,14 +656,19 @@ function buildCat() {
 
 // ---------------------------------------------------------------- world
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+export const QUALITY = {
+  high: { dpr: 2, shadow: 2048, soft: true },
+  medium: { dpr: 1.5, shadow: 1024, soft: false },
+  low: { dpr: 1, shadow: 1024, soft: false },
+};
 
 export class World {
   constructor(canvas) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Multisampling only pays off on low-density screens; on phones (dpr ≥ 2) the pixels are small anyway.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: (window.devicePixelRatio || 1) < 2, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.quality = '';
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#bfe3f2');
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
@@ -670,7 +682,7 @@ export class World {
     this.sun.position.set(W / 2 - 5, 16, H / 2 + 8);
     this.sun.target.position.set(W / 2, 0, H / 2);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.setQuality('high');
     Object.assign(this.sun.shadow.camera, { left: -17, right: 17, top: 11, bottom: -11, near: 1, far: 50 });
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.02;
@@ -1306,6 +1318,19 @@ export class World {
     this.scene.remove(o);
     const i = this.pickables.indexOf(o);
     if (i >= 0) this.pickables.splice(i, 1);
+  }
+
+  // ---------------- graphics quality: high (sharp, soft 2048 shadows) · medium · low (1× pixels, small shadows)
+  setQuality(q) {
+    if (!QUALITY[q] || q === this.quality) return;
+    const Q = QUALITY[q];
+    this.quality = q;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.dpr));
+    if (this._w) this.renderer.setSize(this._w, this._h, false);
+    this.renderer.shadowMap.type = Q.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.sun.shadow.mapSize.set(Q.shadow, Q.shadow);
+    if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   // ---------------- camera

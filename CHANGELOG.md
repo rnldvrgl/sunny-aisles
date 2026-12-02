@@ -7,6 +7,11 @@
   - **Glow on tappable things.** On desktop, whatever is under your pointer gets a warm outline on the floor and swells a little; on phones, the thing you tap flashes.
   - **Rewards you can see.** Coins fly into your money for goals and the prep bonus; achievements and level-ups burst into confetti; when a regular becomes a closer friend, hearts and confetti pop over them, and a little 💛 floats up on every happy visit.
   - **Vibration** on phones for taps, perfect change and rewards (switch it off in the pause menu). Confetti is skipped for players who ask their system for reduced motion.
+- **Phone performance (#17).**
+  - **Graphics setting** in the pause menu: Auto, High or Low. High is 2× pixels with soft 2048 shadows; medium is 1.5× with 1024 shadows; Low is 1× pixels. Auto starts on High and steps down a level after about 4 seconds of frames slower than 30 fps. It ignores the first 5 seconds and returning from a hidden tab.
+  - Antialiasing is now off on high-density screens (dpr ≥ 2), where it costs a lot and shows little.
+  - **Fixed a slow GPU memory leak:** every distinct floating text, box count and heart tag kept a texture forever. Labels now live in a 160-entry cache that frees the oldest.
+  - Measured on an emulated Pixel 7 with 4× CPU slowdown and software WebGL: Low draws about 2.2× faster than High (13.6 vs 6.1 fps). Real phone GPUs are much faster than this test setup.
 - **Phone orders (#29).** From level 2, while the shop is open, a neighbour sometimes calls with a short list (2–3 items from your shelves). A green chip rings on screen with their name and the time left (about 3 in-game hours). Tap it to open the crate: **+ Pack** takes each item off the shelves, then **Send with courier**. You're paid 1.4× shelf price for what's packed, with +15% and a friendship point for a complete crate. A part-filled crate still pays for what's in it. An order nobody packs lapses with a gentle note and no penalty. Balance is in `PHONE` in shared/data.ts.
 - **Today note (#28).** Each morning a note opens (and a **Today** button sits by Goals and Mail):
   - **The rush hours**, with the crowd that comes and what they buy: commuters for coffee and bread, office workers for rice and soup at lunch, the school bus for snacks, sweets and drinks. Each item has a ✓ if it's on your shelves. Shoppers in a rush now favour those items.
