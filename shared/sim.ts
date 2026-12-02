@@ -2,7 +2,7 @@
 // State is plain JSON. Keys starting with "_" are internal and never sent over the network.
 import { BASKET_SPOT,
   W, H, DAY_LEN, START_MONEY, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
-  STAFF_SPEED, MAX_STAFF_LVL, PESO, PAY_NOTES, peso, EVE_JOBS, rowCap,
+  SKILL_SPEED, SKILL_MAX, SKILLS, skillCost, staffWage, STAFF_NAMES, STAFF_TRAITS, PESO, PAY_NOTES, peso, EVE_JOBS, rowCap,
   TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
   CATS, PRODUCTS, PRODUCT_BY_ID, FIXTURES, DECOR, SELL_BACK, UPGRADES, upVal, STAFF, RENT, FIXTURE_UPKEEP,
   NEIGHBORS, MESS, EMOTES, xpFor, starGoals, starBonus, unlocksAt,
@@ -13,8 +13,9 @@ import { STORY, ACHIEVEMENTS, makeDaily, dailyProgress, cozy, hearts } from './m
 import { rnd, rand, randInt, pick, chance, shuffle, newSeed } from './rng.ts';
 import type {
   GameState, SaveData, Command, Fixture, Decor, Player, Look, Customer, Till, BeltItem, Worker, WorkerTask, Walker, GameEvent,
-  Stats, Life, Accessory, Weather,
+  Stats, Life, Accessory, Weather, Crew,
 } from './types.ts';
+import type { Skill } from './data.ts';
 export type * from './types.ts';
 
 type S = GameState;
@@ -43,7 +44,7 @@ const newLife = (): Life => ({ served: 0, sold: 0, revenue: 0, days: 0, orders: 
 const emptyRows = (type: FixtureType) => Array.from({ length: FIXTURES[type].rows }, () => ({ p: null, n: 0 }));
 const newTill = (open: boolean): Till => ({ open, staff: false, op: null, line: [], cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0 });
 
-export const SAVE_V = 6;
+export const SAVE_V = 7;
 
 // A new game. Pass { seed } for a reproducible game (tests, replays); otherwise a random seed is picked.
 export function createGame(opts: { seed?: number } = {}): S {
@@ -57,7 +58,7 @@ export function createGame(opts: { seed?: number } = {}): S {
     up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])) as S['up'],
     fixtures: [], decor: [], stock: [], pallet: [], deliveries: [], mess: [],
     tills: TILLS.map((t, i) => newTill(i === 0)),
-    staff: {}, cashierLvl: 1,
+    staff: {}, cashier: { name: 'Nena', trait: 'Counts change in her sleep', skills: { speed: 1, focus: 1, charm: 1 } },
     customers: [], players: {}, missing: {}, friends: {},
     cat: { x: CAT_BED.x + 0.5, y: CAT_BED.y + 0.5, fx: -1, fy: 0, state: 'nap', t: 20, fed: false, petted: false },
     mail: [], combo: 0, streak: 0,
@@ -75,6 +76,19 @@ export function createGame(opts: { seed?: number } = {}): S {
 // Save migrations: MIGRATIONS[v] upgrades a save from version v to v + 1. Never edit an old step.
 const MIGRATIONS: Record<number, (d: SaveData) => void> = {
   5: (d) => { d.rng = newSeed(); },   // v6: seeded random numbers
+  // v7: staff have names and three skills; the old training level becomes their Speed.
+  6: (d) => {
+    const old = d as SaveData & { cashierLvl?: number };
+    let n = 0;
+    for (const w of Object.values(old.staff || {}) as (Worker & { lvl?: number })[]) {
+      if (!w) continue;
+      w.skills = { speed: Math.min(SKILL_MAX, w.lvl || 1), focus: 1, charm: 1 };
+      w.name = STAFF_NAMES[n % STAFF_NAMES.length]; w.trait = STAFF_TRAITS[n % STAFF_TRAITS.length]; n++;
+      delete w.lvl;
+    }
+    old.cashier = { name: 'Nena', trait: 'Counts change in her sleep', skills: { speed: Math.min(SKILL_MAX, old.cashierLvl || 1), focus: 1, charm: 1 } };
+    delete old.cashierLvl;
+  },
 };
 // Returns an upgraded copy of a saved game. Throws if the save is from a newer version.
 export function migrate(saved: SaveData): SaveData & { v: number } {
@@ -99,7 +113,7 @@ export function restoreGame(raw: SaveData): S {
   s.prices = Object.assign(createGame().prices, saved.prices);
   s.customers = []; s.players = {}; s.events = [];
   for (const t of s.tills) Object.assign(t, { op: null, line: [], cust: null, stage: 'idle', belt: [], bad: 0 });
-  if (saved.stocker && !s.staff.stocker) s.staff.stocker = newWorker('stocker');
+  if (saved.stocker && !s.staff.stocker) s.staff.stocker = newWorker(s, 'stocker');
   delete s.stocker;
   for (const w of workers(s)) { const h = STAFF[w.role].home; if (h) { w.x = h[0] + 0.5; w.y = h[1] + 0.5; } w.task = null; w.carry = null; }
   if (s.phase === 'open' || s.phase === 'closing') s.phase = 'after';
@@ -108,11 +122,14 @@ export function restoreGame(raw: SaveData): S {
 
 const workers = (s: S): Worker[] => Object.values(s.staff).filter((w): w is Worker => !!w);
 
-function newWorker(role: WorkerRole): Worker {
+function newWorker(s: S, role: WorkerRole): Worker {
   const h = STAFF[role].home || [6, 6];
-  return { role, lvl: 1, x: h[0] + 0.5, y: h[1] + 0.5, fx: 0, fy: 1, task: null, t: 0, carry: null, _path: [] };
+  const used = new Set([s.cashier.name, ...workers(s).map(w => w.name)]);
+  const free = STAFF_NAMES.filter(n => !used.has(n));
+  return { role, name: pick(s, free.length ? free : STAFF_NAMES), trait: pick(s, STAFF_TRAITS), skills: { speed: 1, focus: 1, charm: 1 },
+    x: h[0] + 0.5, y: h[1] + 0.5, fx: 0, fy: 1, task: null, t: 0, carry: null, _path: [] };
 }
-const workerSpeed = (lvl: number): number => STAFF_SPEED[Math.min(lvl, MAX_STAFF_LVL) - 1];
+const workerSpeed = (c: Crew): number => SKILL_SPEED[Math.min(c.skills.speed, SKILL_MAX) - 1];
 
 // Only accept known-safe appearance fields from clients.
 const ACCESSORIES: Accessory[] = ['none', 'clip', 'bow', 'cap', 'glasses'];
@@ -639,20 +656,21 @@ export function command(s: S, pid: string, raw: unknown): void {
       } else {
         if (s.staff[role]) return;
         if (!spend(s, pid, st.cost)) return;
-        s.staff[role] = newWorker(role);
+        s.staff[role] = newWorker(s, role);
       }
       emit(s, { type: 'hired', text: `${st.icon} ${st.name} hired! They start right away.` });
       break;
     }
-    case 'train': {
-      if (!isKey(STAFF, cmd.role)) return;
-      const st = STAFF[cmd.role], role = cmd.role;
-      const lvl = role === 'cashier' ? s.cashierLvl : s.staff[role]?.lvl;
-      if (!lvl || lvl >= MAX_STAFF_LVL) return;
-      if (role === 'cashier' && !s.tills.some(t => t.staff)) return;
-      if (!spend(s, pid, st.train[lvl - 1])) return;
-      if (role === 'cashier') s.cashierLvl++; else s.staff[role]!.lvl++;
-      emit(s, { type: 'hired', text: `🎓 ${st.name} trained to ${'★'.repeat(lvl + 1)}: they work faster now!` });
+    case 'skill': {             // train one of a helper's skills (raises their wage)
+      if (!isKey(STAFF, cmd.role) || !SKILLS.includes(cmd.k as Skill)) return;
+      const st = STAFF[cmd.role], role = cmd.role, k = cmd.k as Skill;
+      const crew: Crew | undefined = role === 'cashier' ? (s.tills.some(t => t.staff) ? s.cashier : undefined) : s.staff[role];
+      if (!crew) return;
+      const lvl = crew.skills[k];
+      if (lvl >= SKILL_MAX) return;
+      if (!spend(s, pid, skillCost(st, lvl))) return;
+      crew.skills[k] = lvl + 1;
+      emit(s, { type: 'hired', text: `🎓 ${crew.name} the ${st.name.toLowerCase()} trained: ${k} ${lvl + 1}. Wage now ${peso(staffWage(st, crew.skills))} a day.` });
       break;
     }
     case 'fire': {
@@ -954,7 +972,7 @@ function updateCustomer(s: S, c: Customer, dt: number): void {
 // ---------------------------------------------------------------- tills: scan → bag → pay
 
 function resetTill(t: Till): void {
-  Object.assign(t, { cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0 });
+  Object.assign(t, { cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0, _treat: false });
 }
 
 function scan(s: S, t: Till, it: BeltItem): void {
@@ -1022,6 +1040,9 @@ function finish(s: S, i: number, pid: string | null): void {
   }
   const items = t.belt.length;
   if (exact) { s.stats.exact++; s.life.exact++; if (c) c.mood += 8; }
+  // Charm: a hired cashier, or the till helper next to you, leaves customers a little happier
+  if (c && pid === null && t.staff) c.mood += 2 * s.cashier.skills.charm;
+  else if (c && t.op && s.staff.bagger) c.mood += 1.5 * s.staff.bagger.skills.charm;
   const happy = !!c && c.mood >= 70;
   // Happy customers in a row build a combo; the combo grows the tips.
   if (happy) s.combo++; else s.combo = 0;
@@ -1080,11 +1101,23 @@ function updateTill(s: S, i: number, dt: number): void {
   if (t.stage === 'bag') toPay(s, t);   // older saves
   // A hired till helper scans alongside you, heaviest things first.
   const helper = s.staff.bagger;
-  if (t.op && helper && t.stage === 'scan' && t.t > 0.9 / workerSpeed(helper.lvl)) { const it = heaviest(); if (it) scan(s, t, it); }
+  if (t.op && helper && t.stage === 'scan' && t.t > 0.9 / workerSpeed(helper)) {
+    // Focus: how often they pick the heaviest item first (otherwise the next one on the belt)
+    const it = chance(s, helper.skills.focus / SKILL_MAX) ? heaviest() : t.belt.find(b => !b.sc);
+    if (it) scan(s, t, it);
+  }
   if (t.op || !t.staff) return;
   // The hired cashier works on their own and always packs neatly.
-  const sp = workerSpeed(s.cashierLvl);
-  if (t.stage === 'scan' && t.t > 0.6 / sp) { const it = heaviest(); if (it) scan(s, t, it); }
+  const sp = workerSpeed(s.cashier);
+  if (t.stage === 'scan' && t.t > 0.6 / sp) {
+    // Focus: offers a treat from the counter before the last scan, now and then
+    if (!t._treat && t.belt.filter(b => !b.sc).length === 1) {
+      t._treat = true;
+      const treat = chance(s, 0.05 * s.cashier.skills.focus) ? PRODUCTS.filter(p => available(s, p)).sort((a, b) => a.price - b.price)[0] : null;
+      if (treat) t.belt.push({ p: treat.id, price: s.prices[treat.id], sc: 0, bg: 0 });
+    }
+    const it = heaviest(); if (it) scan(s, t, it);
+  }
   else if ((t.stage === 'pay' || t.stage === 'change') && t.t > 1.2 / sp) {
     if (t.method === 'cash') t.gave = round2(t.given - t.total);
     finish(s, i, null);
@@ -1125,7 +1158,7 @@ const WORKERS: Record<WorkerRole, (s: S, w: Worker, dt: number, sp: number) => v
     if (!moveAlong(w, dt, 2 * sp)) return;
     w.t += dt;
     if (w.t > 0.55 / sp) {
-      w.t = 0; m.hp--;
+      w.t = 0; m.hp -= 1 + Math.floor((w.skills.focus - 1) / 2);   // Focus: harder scrubs
       emit(s, { type: 'scrub', x: m.x + 0.5, y: m.y + 0.5, quiet: true });
       if (m.hp <= 0) {
         s.mess = s.mess.filter(o => o !== m);
@@ -1142,7 +1175,7 @@ const WORKERS: Record<WorkerRole, (s: S, w: Worker, dt: number, sp: number) => v
     }
     if (!moveAlong(w, dt, 2 * sp)) return;
     if (w.task.k === 'pick') {
-      w.carry = s.pallet.splice(0, 2 * w.lvl);
+      w.carry = s.pallet.splice(0, 1 + w.skills.focus);   // Focus: one more box per level
       if (!w.carry.length) { w.carry = null; w.task = null; return; }
       sendWorker(s, w, { k: 'drop' }, goalsNear(s, STOCKROOM_DOOR.x, STOCKROOM_DOOR.y));
     } else {
@@ -1152,7 +1185,7 @@ const WORKERS: Record<WorkerRole, (s: S, w: Worker, dt: number, sp: number) => v
   },
   stocker(s, w, dt, sp) {
     if (!w.task) {
-      let best: [Fixture, number] | null = null, br = 0.6;
+      let best: [Fixture, number] | null = null, br = 0.45 + 0.07 * w.skills.focus;   // Focus: tops up sooner
       for (const f of s.fixtures) {
         f.rows.forEach((row, r) => { const cap = rowCap(f.type, row.p); if (row.p && row.n / cap < br && stockCount(s, row.p) > 0) { br = row.n / cap; best = [f, r]; } });
       }
@@ -1183,9 +1216,18 @@ const WORKERS: Record<WorkerRole, (s: S, w: Worker, dt: number, sp: number) => v
     if (!w.task) {
       if (!s.lights) return sendWorker(s, w, { k: 'lights' }, goalsNear(s, LIGHT_SWITCH.x, LIGHT_SWITCH.y));
       if (!s.cat.fed && s.money >= CAT_FOOD_COST) return sendWorker(s, w, { k: 'feed' }, goalsNear(s, CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y));
+      // Focus: wipes up one mess per level above 1 each morning
+      if (w._tidyDay !== s.day) { w._tidyDay = s.day; w._tidied = 0; }
+      if ((w._tidied || 0) < w.skills.focus - 1 && s.mess.length) { const m = s.mess[0]; return sendWorker(s, w, { k: 'mess', id: m.id }, goalsNear(s, m.x, m.y)); }
       return goHome(s, w);
     }
     if (!moveAlong(w, dt, 2 * sp)) return;
+    const tk = w.task;
+    if (tk.k === 'mess') {
+      const m = s.mess.find(o => o.id === tk.id);
+      if (m) { s.mess = s.mess.filter(o => o !== m); s.stats.cleaned++; s.life.cleaned++; w._tidied = (w._tidied || 0) + 1; emit(s, { type: 'clean', x: m.x + 0.5, y: m.y + 0.5, text: '✨' }); }
+      w.task = null; return;
+    }
     if (w.task.k === 'lights' && !s.lights) { s.lights = true; s.life.lights++; emit(s, { type: 'lights', on: true }); }
     if (w.task.k === 'feed' && !s.cat.fed && s.money >= CAT_FOOD_COST) {
       s.money = round2(s.money - CAT_FOOD_COST); s.cat.fed = true; s.life.fed++;
@@ -1206,13 +1248,14 @@ const WORKERS: Record<WorkerRole, (s: S, w: Worker, dt: number, sp: number) => v
     for (const id of new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter((p): p is string => !!p))) {
       const prod = PRODUCT_BY_ID[id];
       if (!available(s, prod)) continue;
-      const target = shelfCapFor(s, id) + prod.pcs * w.lvl;
+      const target = shelfCapFor(s, id) + prod.pcs * w.skills.focus;   // Focus: more boxes in reserve
       const have = onShelf(s, id) + stockCount(s, id) + incoming(s, id);
       if (have > target * 0.6) continue;
       let q = Math.ceil((target - have) / prod.pcs);
       while (q > 0 && (boxesUsed(s) + boxes + q > storageCap(s) || s.money - cost - prod.box * q < reserve)) q--;
       if (q > 0) { items[id] = q; boxes += q; cost += prod.box * q; }
     }
+    cost = round2(cost * (1 - 0.03 * (w.skills.charm - 1)));   // Charm: haggles a discount
     if (!boxes) return;
     s.money = round2(s.money - cost); s.stats.spent = round2(s.stats.spent + cost);
     let k = 0;
@@ -1232,7 +1275,15 @@ function updateWorkers(s: S, dt: number): void {
   for (const w of workers(s)) {
     if (w._wait && w._wait > 0) { w._wait -= dt; continue; }
     const before = w.task;
-    WORKERS[w.role](s, w, dt, workerSpeed(w.lvl));
+    WORKERS[w.role](s, w, dt, workerSpeed(w));
+    // Charm (janitor, porter, stocker): a friendly word to shoppers nearby every couple of seconds
+    if (w.role === 'janitor' || w.role === 'porter' || w.role === 'stocker') {
+      w._chat = (w._chat || 0) + dt;
+      if (w._chat > 2) {
+        w._chat = 0;
+        for (const c of s.customers) if (Math.hypot(c.x - w.x, c.y - w.y) < 1.6) c.mood = Math.min(100, c.mood + 0.5 * (w.skills.charm - 1));
+      }
+    }
     if (w._home && w.task) w._home = false;
     if (w._home && !w.task && !before) { moveAlong(w, dt, 1.5); if (!w._path?.length) w._home = false; }
   }
@@ -1287,8 +1338,8 @@ function reward(s: S, money: number, xp: number): void {
   addXp(s, xp);
 }
 
-export const dailyWages = (s: S): number => s.tills.filter(t => t.staff).length * STAFF.cashier.wage
-  + workers(s).reduce((a, w) => a + STAFF[w.role].wage, 0);
+export const dailyWages = (s: S): number => round2(s.tills.filter(t => t.staff).length * staffWage(STAFF.cashier, s.cashier.skills)
+  + workers(s).reduce((a, w) => a + staffWage(STAFF[w.role], w.skills), 0));
 
 function endDay(s: S): void {
   const st = s.stats;

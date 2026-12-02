@@ -2,6 +2,18 @@
 
 ## M1 · Look and feel (in progress)
 
+### Added
+- **Staff skills.** Every helper now has a name, a little trait and three skills from 1 to 5: **Speed**, **Focus** and **Charm**. Tap **+** in the Staff panel to train a skill. Training costs 40% of the hire price × the current level, and each level above 1 adds 15% to that helper's daily wage. The panel shows what each skill does in each job:
+  - Speed: every job works faster.
+  - Janitor: Focus scrubs harder (fewer swipes per mess); Charm cheers up shoppers they pass.
+  - Porter: Focus carries one more box per trip per level; Charm cheers up shoppers.
+  - Till helper: Focus scans heavy things first more often (more perfect bags); Charm leaves shoppers at your till happier.
+  - Morning helper: Focus wipes up one mess each morning per level above 1; Charm makes the shop cozier (Mochi adores them).
+  - Stocker: Focus tops rows up before they run low; Charm cheers up shoppers.
+  - Buyer: Focus keeps more boxes in reserve; Charm haggles 3% off per level above 1.
+  - Cashiers: Focus sometimes sells one more item (a treat from the counter); Charm leaves customers happier, so they tip more. Hired cashiers share one name and one set of skills.
+- **Save v7:** a helper's old training level (★1–3) becomes their Speed; everyone gets a name. The story goal "Train a worker to ★3" is now "Train a helper skill to level 3".
+
 ### Changed
 - **No character creator.** Starting a shop asks only: girl or boy, your name, and the shop's name. The girl is the 3D-rendered shopkeeper; the boy uses the painted art until 3D renders of him exist. Skin, hair, outfit and the pause menu's painted/3D character switch are gone; older saved looks keep just girl or boy.
 - **The client is built with Vite.** `public/` is now `client/` (the painted sheets live in `client/public/art/`), and three.js is bundled from npm instead of the jsDelivr CDN. Use `npm start` to build and serve, or `npm run dev` for hot reload with co-op proxied. The Docker image builds the client in its first stage.

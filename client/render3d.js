@@ -1466,7 +1466,7 @@ export class World {
       setFace(ch, w.task ? 'normal' : 'happy', dt);
       ch.root.visible = role !== 'bagger' || (anyOp && view !== 'till');
       ch.carry = !!(w.carry && w.carry.length) && role === 'porter';
-      setSprite(ch.tag, label(`${st.icon} ${st.name} ${'★'.repeat(w.lvl)}`, '#ffffff', new THREE.Color(st.color).multiplyScalar(0.7).getStyle()), 0.19);
+      setSprite(ch.tag, label(`${st.icon} ${w.name || st.name}`, '#ffffff', new THREE.Color(st.color).multiplyScalar(0.7).getStyle()), 0.19);
       ch.tag.position.y = 1.55;
       const busy = role === 'janitor' && w.task ? '🧽' : role === 'stocker' && w.carry ? 'P:' + w.carry[0].p : null;
       if (busy) { setSprite(ch.bubble, busy.startsWith('P:') ? bubbleProd(busy.slice(2)) : bubbleTex(busy), 0.38); ch.bubble.position.y = 1.85; } else ch.bubble.visible = false;

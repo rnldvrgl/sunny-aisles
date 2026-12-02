@@ -1565,3 +1565,33 @@ img.spr-money { object-fit: contain; display: block; }
 .creator.names-only .cr-panel { border: 4px solid var(--line); border-radius: 22px; box-shadow: var(--shadow); overflow: visible; }
 .creator.names-only .cr-body { display: flex; gap: 8px; }
 .creator.names-only .cr-body .chip-opt { min-height: 44px; min-width: 88px; }
+
+/* staff cards: face, name and trait, three skills (dots, note, train), wage */
+.staff-card { display: grid; gap: 8px; align-content: start; }
+.sc-head { display: flex; gap: 10px; align-items: center; }
+.sc-face { width: 64px; height: 64px; flex: none; border-radius: 16px; overflow: hidden; display: grid; place-items: center; font-size: 34px;
+  background: color-mix(in srgb, var(--job) 22%, white); border: 2px solid color-mix(in srgb, var(--job) 45%, white); }
+.sc-face img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.sc-role { font-family: var(--display); font-size: var(--fs-lg); color: color-mix(in srgb, var(--job) 70%, #4a3529); }
+.sc-name { font-weight: 800; font-size: var(--fs-md); }
+.sc-trait { font-size: var(--fs-sm); color: var(--ink-soft); font-style: italic; }
+.sc-skills { display: grid; gap: 6px; background: color-mix(in srgb, var(--job) 7%, #fffaf0); border-radius: 14px; padding: 8px 10px; }
+.sk-row { display: grid; grid-template-columns: 24px 58px 1fr auto; align-items: center; column-gap: 8px; row-gap: 1px; }
+.sk-ico { width: 22px; height: 22px; }
+.sk-ico svg, .sk-ico img { width: 100%; height: 100%; }
+.sk-dots { display: flex; gap: 4px; }
+.sk-dots i { width: 13px; height: 13px; border-radius: 50%; background: #e6dccd; box-shadow: inset 0 -2px 0 rgba(0,0,0,.08); }
+.sk-dots i.on { background: #ffc94d; box-shadow: inset 0 -2px 0 #e0a52a; }
+.sk-note { grid-column: 2 / -1; font-size: 12.5px; color: var(--ink-soft); line-height: 1.25; }
+.sk-up { min-height: 32px; padding: 2px 10px; border-radius: 999px; border: 2px solid #fff; background: #86d9ad; color: #14513a;
+  font-family: var(--display); font-weight: 600; font-size: 13px; cursor: pointer; box-shadow: 0 2px 0 rgba(74,53,41,.18); }
+.sk-up:disabled { opacity: .5; cursor: default; }
+.sk-max { font-family: var(--display); font-weight: 600; font-size: 13px; color: #b07a10; }
+.sc-foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
+.sc-wage { font-size: var(--fs-sm); }
+@media (max-width: 760px) { .sk-up { min-height: 44px; } }
+.job.staff-card { display: flex; flex-direction: column; gap: 8px; grid-template-columns: none; }
+.job.staff-card > * { width: 100%; min-width: 0; }
+.jobs:has(.staff-card) { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
+.sc-foot .small-btn, .sc-foot .pill-btn { min-height: 44px; }
+.sk-up { white-space: nowrap; }

@@ -1,5 +1,5 @@
 // Story milestones ("Next goal"), daily goals and achievements.
-import { PRODUCT_BY_ID, CATS, FIXTURES, DECOR, EXPANSIONS, HEART_XP, MAX_HEARTS, CAT_NAME, STAFF, MAX_STAFF_LVL, PESO, peso } from './data.ts';
+import { PRODUCT_BY_ID, CATS, FIXTURES, DECOR, EXPANSIONS, HEART_XP, MAX_HEARTS, CAT_NAME, STAFF, PESO, peso } from './data.ts';
 import type { CatId, FixtureType, WorkerRole } from './data.ts';
 import { pick, randInt } from './rng.ts';
 import type { GameState, DailyGoal } from './types.ts';
@@ -13,7 +13,8 @@ export interface StoryGoal {
 export interface Achievement { id: string; icon: string; name: string; text: string; val: (s: S) => number; n: number }
 
 export const countFix = (s: S, type: FixtureType): number => s.fixtures.filter(f => f.type === type).length;
-export const cozy = (s: S): number => s.decor.reduce((a, d) => a + DECOR[d.type].cozy, 0) + (s.cat && s.cat.fed && s.cat.petted ? 3 : 0);
+export const cozy = (s: S): number => s.decor.reduce((a, d) => a + DECOR[d.type].cozy, 0) + (s.cat && s.cat.fed && s.cat.petted ? 3 : 0)
+  + (s.staff && s.staff.opener ? s.staff.opener.skills.charm - 1 : 0);   // the morning helper's Charm
 export const hearts = (s: S, name: string): number => Math.min(MAX_HEARTS, Math.floor((s.friends[name] || 0) / HEART_XP));
 const licensed = (s: S): number => (Object.keys(CATS) as CatId[]).filter(k => s.licenses[k]).length;
 const stockedRows = (s: S): number => s.fixtures.reduce((a, f) => a + f.rows.filter(r => r.n > 0).length, 0);
@@ -70,7 +71,8 @@ export const STORY: StoryGoal[] = [
   hire('stocker'),
   lic('produce'),
   fix('produce', 1, '🍎'),
-  { text: `Train a worker to ★${MAX_STAFF_LVL}`, icon: '🎓', n: MAX_STAFF_LVL, val: s => Math.max(1, ...Object.values(s.staff || {}).map(w => w?.lvl ?? 1)), money: 60, xp: 30, hint: '👥 Staff → Train', ui: '#btn-staff' },
+  { text: 'Train a helper skill to level 3', icon: '🎓', n: 3, val: s => Math.max(1, ...Object.values(s.staff || {}).flatMap(w => w ? Object.values(w.skills) : [1]),
+    ...(s.tills.some(t => t.staff) ? Object.values(s.cashier.skills) : [1])), money: 60, xp: 30, hint: '👥 Staff → tap + on a skill', ui: '#btn-staff' },
   hire('buyer'),
   { text: 'Reach a 4.7 rating', icon: '⭐', n: 47, val: s => Math.round(s.rep * 10), money: 60, xp: 30 },
   buyGoal('Hire a cashier', '🧑‍💼', 500, s => s.tills.some(t => t.staff), 60, 30, '👥 Staff → Hire', '#btn-staff'),

@@ -1,7 +1,7 @@
 // The game state and everything in it. State is plain JSON: it is saved as-is, sent to co-op clients
 // every tick, and restored by restoreGame(). Keys starting with "_" are internal (paths, caches) and are
 // never serialized.
-import type { CatId, DecorType, FixtureType, MessType, StaffRole, UpgradeId, WorkerRole, XY } from './data.ts';
+import type { CatId, DecorType, FixtureType, MessType, StaffRole, UpgradeId, WorkerRole, XY, Skills } from './data.ts';
 
 export type Phase = 'closed' | 'open' | 'closing' | 'after' | 'summary';
 export type Weather = 'sunny' | 'cloudy' | 'rain';
@@ -41,13 +41,16 @@ export interface BeltItem { p: string; price: number; sc: number; bg: number }  
 export interface Till {
   open: boolean; staff: boolean; op: string | null; line: number[]; cust: number | null;
   stage: TillStage; belt: BeltItem[]; total: number; method: 'card' | 'cash' | null; given: number; gave: number; bad: number; t: number;
+  _treat?: boolean;   // a hired cashier already offered this customer a treat
 }
 
 export type WorkerTask =
   | { k: 'mess'; id: number } | { k: 'clean'; id: number } | { k: 'pick' } | { k: 'drop' } | { k: 'stock'; f: number; r: number } | { k: 'lights' } | { k: 'feed' } | { k: 'cat' };
-export interface Worker extends Walker {
-  role: WorkerRole; lvl: number; task: WorkerTask | null; t: number; carry: Box[] | null;
-  _wait?: number; _home?: boolean;
+// A hired helper: who they are and how skilled they are.
+export interface Crew { name: string; trait: string; skills: Skills }
+export interface Worker extends Walker, Crew {
+  role: WorkerRole; task: WorkerTask | null; t: number; carry: Box[] | null;
+  _wait?: number; _home?: boolean; _chat?: number; _tidyDay?: number; _tidied?: number;
 }
 
 export interface Cat extends Walker { state: 'nap' | 'sit' | 'walk'; t: number; fed: boolean; petted: boolean }
@@ -78,7 +81,8 @@ export interface GameState {
   up: Record<UpgradeId, number>;
   fixtures: Fixture[]; decor: Decor[]; stock: Box[]; pallet: Box[]; deliveries: Delivery[]; mess: Mess[];
   tills: Till[];
-  staff: Partial<Record<WorkerRole, Worker>>; cashierLvl: number;
+  staff: Partial<Record<WorkerRole, Worker>>;
+  cashier: Crew;   // the hired cashiers share one name tag and one set of skills
   customers: Customer[]; players: Record<string, Player>; missing: Record<string, number>; friends: Record<string, number>;
   cat: Cat;
   mail: Mail[]; combo: number; streak: number;

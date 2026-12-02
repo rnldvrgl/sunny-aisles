@@ -203,25 +203,56 @@ export const UPGRADES: Record<UpgradeId, Upgrade> = UPGRADE_DEFS;
 for (const u of Object.values(UPGRADES)) u.costs = u.costs.map(k);
 export const upVal = (s: { up: Record<UpgradeId, number> }, key: UpgradeId): number => UPGRADES[key].levels[s.up[key]];
 
-// Jobs you can hire for. Every worker walks around the shop and does their job on their own.
-// train[i] = price to go from level i+1 to i+2; trained workers work faster (STAFF_SPEED).
-export interface StaffDef { name: string; icon: string; color: string; desc: string; cost: number; wage: number; lvl: number; train: number[]; home?: XY }
+// ---- Staff ----------------------------------------------------------------------------
+// Every helper has three skills, each from 1 to 5. Speed is how fast they work; Focus and Charm do
+// something different for each job (the notes below are shown in the Staff panel). Training a skill
+// costs money and raises the helper's daily wage, so a well-trained team costs more to keep.
+export type Skill = 'speed' | 'focus' | 'charm';
+export type Skills = Record<Skill, number>;
+export const SKILLS: Skill[] = ['speed', 'focus', 'charm'];
+export const SKILL_NAME: Record<Skill, string> = { speed: 'Speed', focus: 'Focus', charm: 'Charm' };
+export const SKILL_MAX = 5;
+export const SKILL_SPEED = [1, 1.3, 1.6, 1.9, 2.2];   // work speed at Speed 1–5
+export const SKILL_WAGE = 0.15;                        // each skill level above 1 adds 15% to the base wage
+export const SKILL_COST = 0.4;                         // training to the next level costs 40% of the hire price × current level
+
+export interface StaffDef {
+  name: string; icon: string; color: string; desc: string; cost: number; wage: number; lvl: number; home?: XY;
+  skills: Record<Skill, string>;   // what each skill does in this job
+}
+const CHAT = 'Chats with shoppers they pass: a small mood lift';
 const STAFF_DEFS = {
-  janitor: { name: 'Janitor', icon: '🧹', color: '#7ec4cf', desc: 'Mops up spills and litter all day', cost: 220, wage: 8, lvl: 3, train: [200, 450], home: [7, 9] },
-  porter:  { name: 'Porter', icon: '📦', color: '#f4a261', desc: 'Carries deliveries from the door into the stockroom', cost: 260, wage: 10, lvl: 4, train: [220, 500], home: [12, 3] },
-  bagger:  { name: 'Till helper', icon: '🛍️', color: '#ff8fab', desc: 'Scans items with you at the till, heaviest first', cost: 280, wage: 10, lvl: 4, train: [240, 520], home: [1, 3] },
-  opener:  { name: 'Morning helper', icon: '☀️', color: '#ffd166', desc: `Turns on the lights and feeds ${'Mochi'} every morning`, cost: 300, wage: 8, lvl: 5, train: [250, 550], home: [6, 2] },
-  stocker: { name: 'Stocker', icon: '🧺', color: '#95d5b2', desc: 'Refills shelves from the stockroom', cost: 450, wage: 15, lvl: 6, train: [350, 700], home: [6, 6] },
-  buyer:   { name: 'Buyer', icon: '📋', color: '#b39cd0', desc: 'Re-orders stock before it runs out (always keeps ₱3,000 in the till)', cost: 500, wage: 18, lvl: 7, train: [400, 800], home: [10, 7] },
-  cashier: { name: 'Cashier', icon: '🧑‍💼', color: '#5fb3e6', desc: 'Runs a till on their own (one per till)', cost: 500, wage: 20, lvl: 7, train: [400, 800] },
+  janitor: { name: 'Janitor', icon: '🧹', color: '#7ec4cf', desc: 'Mops up spills and litter all day', cost: 220, wage: 8, lvl: 3, home: [7, 9],
+    skills: { speed: 'Walks and mops faster', focus: 'Scrubs harder: messes need fewer swipes', charm: CHAT } },
+  porter:  { name: 'Porter', icon: '📦', color: '#f4a261', desc: 'Carries deliveries from the door into the stockroom', cost: 260, wage: 10, lvl: 4, home: [12, 3],
+    skills: { speed: 'Walks faster between the door and the stockroom', focus: 'Carries one more box each trip per level', charm: CHAT } },
+  bagger:  { name: 'Till helper', icon: '🛍️', color: '#ff8fab', desc: 'Scans items with you at the till', cost: 280, wage: 10, lvl: 4, home: [1, 3],
+    skills: { speed: 'Scans faster alongside you', focus: 'Scans heavy things first more often: more perfect bags', charm: 'Shoppers at your till leave happier' } },
+  opener:  { name: 'Morning helper', icon: '☀️', color: '#ffd166', desc: `Turns on the lights and feeds ${'Mochi'} every morning`, cost: 300, wage: 8, lvl: 5, home: [6, 2],
+    skills: { speed: 'Gets the morning jobs done sooner', focus: 'Also wipes up one mess each morning per level above 1', charm: `${'Mochi'} adores them: the shop feels cozier` } },
+  stocker: { name: 'Stocker', icon: '🧺', color: '#95d5b2', desc: 'Refills shelves from the stockroom', cost: 450, wage: 15, lvl: 6, home: [6, 6],
+    skills: { speed: 'Fills shelves faster', focus: 'Tops rows up before they run low', charm: CHAT } },
+  buyer:   { name: 'Buyer', icon: '📋', color: '#b39cd0', desc: 'Re-orders stock before it runs out (always keeps ₱3,000 in the till)', cost: 500, wage: 18, lvl: 7, home: [10, 7],
+    skills: { speed: 'Checks the stockroom more often', focus: 'Keeps more boxes in reserve', charm: 'Haggles with the wholesaler: 3% off per level above 1' } },
+  cashier: { name: 'Cashier', icon: '🧑‍💼', color: '#5fb3e6', desc: 'Runs a till on their own (one per till)', cost: 500, wage: 20, lvl: 7,
+    skills: { speed: 'Rings customers up faster', focus: 'Offers a treat at the till: sometimes sells one more item', charm: 'Customers leave happier, so they tip more' } },
 } satisfies Record<string, StaffDef>;
 export type StaffRole = keyof typeof STAFF_DEFS;
 // Roles that walk around the shop (the cashier lives at a till instead).
 export type WorkerRole = Exclude<StaffRole, 'cashier'>;
 export const STAFF: Record<StaffRole, StaffDef> = STAFF_DEFS;
-for (const st of Object.values(STAFF)) { st.cost = k(st.cost); st.wage = k(st.wage); st.train = st.train.map(k); }
-export const STAFF_SPEED = [1, 1.5, 2.2];
-export const MAX_STAFF_LVL = 3;
+for (const st of Object.values(STAFF)) { st.cost = k(st.cost); st.wage = k(st.wage); }
+const cents = (v: number): number => Math.round(v * 100) / 100;
+// Price to train a skill from `lvl` to `lvl + 1`.
+export const skillCost = (st: StaffDef, lvl: number): number => cents(st.cost * SKILL_COST * lvl);
+// Daily wage for a helper with these skills.
+export const staffWage = (st: StaffDef, sk: Skills): number => cents(st.wage * (1 + SKILL_WAGE * (sk.speed + sk.focus + sk.charm - 3)));
+export const skillTotal = (sk: Skills): number => sk.speed + sk.focus + sk.charm;
+// New hires get a name and a little trait (made up, picked with the game's seeded dice).
+export const STAFF_NAMES = ['Amihan', 'Bayani', 'Carmela', 'Dante', 'Elena', 'Ferdie', 'Gemma', 'Hiro', 'Isko', 'Jojo', 'Kaye', 'Lito',
+  'Maya', 'Nonoy', 'Odette', 'Paco', 'Rina', 'Sol', 'Toto', 'Vicky', 'Wena', 'Yuan'];
+export const STAFF_TRAITS = ['Hums while working', 'Loves rainy days', 'Collects stickers', 'An early bird', 'Makes the best adobo',
+  'Plays the ukulele', 'Always has a snack', 'Knows every regular by name', 'Waters the plants', 'Tells terrible jokes', 'Saving up for a bike'];
 export const RENT = k(8);
 export const FIXTURE_UPKEEP = k(2);
 

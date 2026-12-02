@@ -840,8 +840,8 @@ function renderMail() {
 $('#staff-body').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]');
   if (!b || b.disabled) return;
-  const c = { hire: 'hire', train: 'train', fire: 'fire' }[b.dataset.a];
-  if (c) host.send({ c, role: b.dataset.role, i: b.dataset.i != null ? +b.dataset.i : undefined });
+  const c = { hire: 'hire', skill: 'skill', fire: 'fire' }[b.dataset.a];
+  if (c) host.send({ c, role: b.dataset.role, k: b.dataset.k, i: b.dataset.i != null ? +b.dataset.i : undefined });
   SFX.click(); sigs.staff = '';
 });
 function workerStatus(s, role, w) {
@@ -854,35 +854,49 @@ function workerStatus(s, role, w) {
   if (role === 'bagger') return s.tills.some(t => t.op) ? '🛍️ Bagging at your till' : '☕ Waiting for you at the till';
   return '';
 }
+const SKILL_ICON = { speed: 'clock', focus: 'scroll', charm: 'heart' };
 function renderStaff() {
   const s = S();
-  const sig = JSON.stringify([s.staff, s.tills.map(t => [t.open, t.staff]), s.cashierLvl, s.money, s.level, s.mess.length, s.phase]);
+  const sig = JSON.stringify([s.staff, s.cashier, s.tills.map(t => [t.open, t.staff, !!t.op]), s.money, s.level, s.mess.length, s.phase]);
   if (sig === sigs.staff || pointerHeld) return;
   sigs.staff = sig;
-  const stars = (n) => `<span class="stars">${'★'.repeat(n)}<i>${'★'.repeat(D.MAX_STAFF_LVL - n)}</i></span>`;
-  const card = (role, st, hired, lvl, status, extraAttrs = '', label = st.name) => {
-    const locked = s.level < st.lvl;
-    const trainCost = hired && lvl < D.MAX_STAFF_LVL ? st.train[lvl - 1] : null;
-    return `<div class="job ${hired ? 'hired' : ''} ${locked ? 'locked' : ''}" style="--job:${st.color}">
-      <div class="job-ico">${st.icon}</div>
-      <div class="job-main"><b>${label}</b> ${hired ? stars(lvl) : ''}
-        <div class="meta">${st.desc}</div>
-        <div class="meta">${hired ? `<span class="status">${status}</span>` : ''} · ${money(st.wage)}/day wage</div></div>
-      <div class="job-acts">${locked ? `<span class="t want">Level ${st.lvl}</span>`
-        : hired ? `${trainCost != null ? `<button class="pill-btn blue small" data-a="train" data-role="${role}" ${s.money >= trainCost ? '' : 'disabled'}>🎓 Train ${money(trainCost)}</button>` : '<span class="t cheap">Fully trained</span>'}
-             <button class="small-btn" data-a="fire" data-role="${role}" ${extraAttrs}>Let go</button>`
-        : `<button class="pill-btn green small" data-a="hire" data-role="${role}" ${extraAttrs} ${s.money >= st.cost ? '' : 'disabled'}>Hire ${money(st.cost)}</button>`}</div></div>`;
+  const dots = (n) => `<span class="sk-dots">${Array.from({ length: D.SKILL_MAX }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
+  // one skill row: name, dots, what it does in this job, and a train button
+  const skillRow = (role, st, crew, k) => {
+    const lvl = crew ? crew.skills[k] : 1, cost = D.skillCost(st, lvl);
+    const btn = !crew ? '' : lvl >= D.SKILL_MAX ? '<span class="sk-max">Max</span>'
+      : `<button class="sk-up" data-a="skill" data-role="${role}" data-k="${k}" ${s.money >= cost ? '' : 'disabled'} title="Train ${D.SKILL_NAME[k]} to ${lvl + 1}">+ ${money(cost)}</button>`;
+    return `<div class="sk-row"><span class="sk-ico">${icon(SKILL_ICON[k])}</span><b>${D.SKILL_NAME[k]}</b>${dots(lvl)}${btn}
+      <span class="sk-note">${st.skills[k]}</span></div>`;
   };
-  let html = `<p class="note-line">Helpers walk around the shop and do their job on their own. Training makes them faster. Wages are paid at the end of each day (today: <b>${money(dailyWages(s))}</b>).</p><div class="jobs">`;
+  const card = (role, st, crew, opts = {}) => {
+    const locked = s.level < st.lvl, hired = !!crew && !opts.forHire;
+    const face = hasSpr('staff_' + role) ? `<img src="${sprURL('staff_' + role)}" alt="" draggable="false">` : `<span>${st.icon}</span>`;
+    const wage = D.staffWage(st, crew ? crew.skills : { speed: 1, focus: 1, charm: 1 });
+    return `<div class="job staff-card ${hired ? 'hired' : ''} ${locked ? 'locked' : ''}" style="--job:${st.color}">
+      <div class="sc-head"><div class="sc-face">${face}</div>
+        <div class="sc-who"><b class="sc-role">${opts.title || st.name}</b>
+          ${hired ? `<div class="sc-name">${escapeHtml(crew.name)}</div><div class="sc-trait">${escapeHtml(crew.trait)}</div>` : `<div class="sc-trait">${st.desc}</div>`}
+          ${hired && opts.status ? `<div class="status">${opts.status}</div>` : ''}</div></div>
+      <div class="sc-skills">${D.SKILLS.map(k => skillRow(role, st, hired ? crew : null, k)).join('')}</div>
+      <div class="sc-foot"><span class="sc-wage">Wage <b>${money(wage)}</b>/day${hired ? '' : ' to start'}</span>${opts.acts || ''}</div></div>`;
+  };
+  let html = `<p class="note-line">Helpers do their job on their own. Each has <b>Speed</b>, <b>Focus</b> and <b>Charm</b>: tap <b>+</b> to train a skill. Training makes them better at the job but raises their daily wage. Wages are paid at the end of each day (today: <b>${money(dailyWages(s))}</b>).</p><div class="jobs">`;
   for (const [role, st] of Object.entries(D.STAFF)) {
     if (role === 'cashier') continue;
-    const w = s.staff[role];
-    html += card(role, st, !!w, w ? w.lvl : 1, w ? workerStatus(s, role, w) : '');
+    const w = s.staff[role], locked = s.level < st.lvl;
+    const acts = locked ? `<span class="t want">Level ${st.lvl}</span>`
+      : w ? `<button class="small-btn" data-a="fire" data-role="${role}">Let go</button>`
+      : `<button class="pill-btn green small" data-a="hire" data-role="${role}" ${s.money >= st.cost ? '' : 'disabled'}>Hire ${money(st.cost)}</button>`;
+    html += card(role, st, w, { acts, status: w ? workerStatus(s, role, w) : '' });
   }
-  s.tills.forEach((t, i) => {
-    if (!t.open) return;
-    html += card('cashier', D.STAFF.cashier, t.staff, s.cashierLvl, t.op ? '🙋 You are on this till' : '🧾 Serving customers', `data-i="${i}"`, `Cashier · till ${i + 1}`);
-  });
+  // cashiers: one shared set of skills; hire or let go per till
+  const st = D.STAFF.cashier, any = s.tills.some(t => t.staff), lockedC = s.level < st.lvl;
+  const tillBtns = s.tills.map((t, i) => !t.open ? '' : t.staff
+    ? `<button class="small-btn" data-a="fire" data-role="cashier" data-i="${i}">Till ${i + 1}: let go</button>`
+    : `<button class="pill-btn green small" data-a="hire" data-role="cashier" data-i="${i}" ${s.money >= st.cost && !lockedC ? '' : 'disabled'}>Till ${i + 1}: hire ${money(st.cost)}</button>`).join('');
+  html += card('cashier', st, any ? s.cashier : null, { title: 'Cashiers', acts: lockedC ? `<span class="t want">Level ${st.lvl}</span>` : tillBtns,
+    status: any ? `Working ${s.tills.filter(t => t.staff).length} till${s.tills.filter(t => t.staff).length > 1 ? 's' : ''}` : '' });
   html += '</div>';
   $('#staff-body').innerHTML = iconize(html);
 }
