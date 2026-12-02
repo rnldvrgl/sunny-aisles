@@ -1629,3 +1629,18 @@ img.spr-money { object-fit: contain; display: block; }
 .td-item i { font-style: normal; font-weight: 800; font-size: 12px; }
 .td-item.ok i { color: #2f9e6a; } .td-item.no i { color: #d0603f; }
 .td-item.no { border-color: #f2c4b4; }
+
+/* phone order chip (rings) and the crate panel */
+.phone-chip { position: absolute; right: 16px; top: 160px; pointer-events: auto; z-index: 5; min-height: 44px;
+  padding: 6px 16px; border-radius: 999px; border: 3px solid #fff; background: #86d9ad; color: #14513a; font-family: var(--display); font-weight: 600;
+  font-size: var(--fs-md); box-shadow: var(--shadow); cursor: pointer; animation: phone-ring 1.6s ease-in-out infinite; }
+@keyframes phone-ring { 0%, 70%, 100% { transform: rotate(0); } 75% { transform: rotate(-4deg); } 85% { transform: rotate(4deg); } }
+@media (max-width: 760px), (max-height: 560px) { .phone-chip { top: auto; bottom: 190px; right: auto; left: 50%; translate: -50% 0; font-size: 14px; white-space: nowrap; } }
+.crate { display: grid; gap: 8px; margin: 8px 0; }
+.crate-row { display: grid; grid-template-columns: 44px 1fr auto auto; gap: 10px; align-items: center; background: #fffaf0; border: 2px solid var(--line); border-radius: 14px; padding: 6px 10px; }
+.crate-row.done { background: #effaf2; border-color: #bfe6cb; }
+.crate-row .i .pi { width: 40px; height: 40px; }
+.crate-n { font-family: var(--display); font-weight: 600; font-size: var(--fs-lg); }
+.crate-row .pill-btn { min-height: 44px; }
+.crate-foot { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
+.crate-foot .pill-btn { min-height: 44px; }

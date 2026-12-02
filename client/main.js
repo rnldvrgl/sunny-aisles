@@ -322,6 +322,8 @@ function handleEvent(ev) {
       break;
     case 'stored': world.floatText(ev.x, ev.y, ev.text, '#9a6a12', 1.6); break;
     case 'rush': if (ev.text) bigToast(ev.text); buzz(15); break;
+    case 'phone': if (ev.text) bigToast(ev.text); SFX.mail(); setTimeout(() => SFX.mail(), 450); buzz([30, 60, 30]); break;
+    case 'phoneSent': if (ev.text) bigToast(ev.text); if (view === 'world') coinBurst(topMid(), 6); break;
     case 'dayStart': if (ev.text) bigToast(ev.text); if (S().today && view === 'world') setTimeout(() => { if (!anyModal()) openModal('today'); }, 600); break;
     case 'unlock': case 'closing': case 'closed': case 'open': case 'delivery': case 'hired': case 'mail':
       if (ev.text) bigToast(ev.text); break;
@@ -636,7 +638,7 @@ canvas.addEventListener('pointerup', (e) => {
 });
 
 // ---------------------------------------------------------------- modals
-const MODALS = ['today', 'whole', 'missions', 'mail', 'notebook', 'stockroom', 'pause', 'levelup', 'staff'];
+const MODALS = ['phone', 'today', 'whole', 'missions', 'mail', 'notebook', 'stockroom', 'pause', 'levelup', 'staff'];
 const isOpen = (m) => !$('#' + m).classList.contains('hidden');
 const anyModal = () => MODALS.some(isOpen) || isOpen('summary');
 function openModal(m) {
@@ -660,6 +662,38 @@ $('#btn-missions').onclick = () => openModal('missions');
 $('#goal-card').onclick = () => openModal('missions');
 $('#btn-mail').onclick = () => openModal('mail');
 $('#btn-today').onclick = () => openModal('today');
+$('#phone-chip').onclick = () => openModal('phone');
+$('#phone-body').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (!b || b.disabled) return;
+  if (b.dataset.a === 'pack') host.send({ c: 'pack', id: +b.dataset.id, p: b.dataset.p });
+  if (b.dataset.a === 'send') { host.send({ c: 'sendOrder', id: +b.dataset.id }); closeModals(); }
+  SFX.click(); sigs.phone = '';
+});
+const openOrder = (s) => (s.phone || []).find(o => o.state === 'open');
+const timeLeft = (s, o) => { const mins = Math.max(0, Math.round((o.until * D.DAY_LEN - s.time) / D.DAY_LEN * 12 * 60)); return mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`; };
+// The crate: each item with how many are packed, how many are on the shelves, and a pack button.
+function renderPhone() {
+  const s = S(), o = openOrder(s);
+  if (!o) { closeModals(); return; }
+  const sig = JSON.stringify([o, s.fixtures.map(f => f.rows), Math.floor(s.time)]);
+  if (sig === sigs.phone) return;
+  sigs.phone = sig;
+  const value = o.items.reduce((a, i) => a + s.prices[i.p] * Math.min(i.q, o.packed[i.p] || 0), 0);
+  const full = o.items.every(i => (o.packed[i.p] || 0) >= i.q);
+  const pay = value * D.PHONE.markup * (full ? 1 + D.PHONE.fullBonus : 1);
+  const h = Math.min(D.MAX_HEARTS, Math.floor((s.friends[o.who] || 0) / D.HEART_XP));
+  let html = `<p class="note-line"><b>${escapeHtml(o.who)}</b> ${h ? '💛'.repeat(h) : ''} would like these sent over. Pack them from your shelves, then send the crate with the courier. A full crate pays a bonus. <b>${timeLeft(s, o)}</b> left.</p><div class="crate">`;
+  for (const i of o.items) {
+    const got = o.packed[i.p] || 0, onS = onShelf(s, i.p), done = got >= i.q;
+    html += `<div class="crate-row ${done ? 'done' : ''}"><span class="i">${pimg(i.p)}</span><div><b>${P(i.p).name}</b><div class="meta">${onS} on the shelves</div></div>
+      <span class="crate-n">${got}/${i.q}</span>
+      <button class="pill-btn green small" data-a="pack" data-id="${o.id}" data-p="${i.p}" ${done || !onS ? 'disabled' : ''}>${done ? '✓ Packed' : '+ Pack'}</button></div>`;
+  }
+  html += `</div><div class="crate-foot"><span>${full ? 'Complete crate' : 'Pays for what is packed'}: <b>${money(pay)}</b></span>
+    <button class="pill-btn yellow" data-a="send" data-id="${o.id}" ${value > 0 ? '' : 'disabled'}>🚚 Send with courier</button></div>`;
+  $('#phone-body').innerHTML = iconize(html);
+}
 $('#btn-whole').onclick = () => openModal('whole');
 $('#btn-notebook').onclick = () => openModal('notebook');
 $('#btn-staff').onclick = () => openModal('staff');
@@ -2101,6 +2135,10 @@ function frame(now) {
     if (isOpen('missions')) renderMissions();
     if (isOpen('mail')) renderMail();
     if (isOpen('today')) renderToday();
+    if (isOpen('phone')) renderPhone();
+    { const o = openOrder(st), chip = $('#phone-chip');
+      chip.classList.toggle('hidden', !o || view !== 'world');
+      if (o) setText('#phone-chip', `📞 ${o.who}'s order · ${timeLeft(st, o)} left`); }
     if (isOpen('notebook')) renderNotebook();
     if (isOpen('stockroom')) renderStockroom();
     if (isOpen('staff')) renderStaff();
