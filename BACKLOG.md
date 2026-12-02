@@ -6,7 +6,8 @@ Mirrors the open GitHub issues (P1 next, P2 soon, P3 later). Ideas from referenc
 
 - **M0 foundations:** seeded sim, tests, CI (PR #25).
 - **M1 visuals:** soft 3D chibis and pastel sets (#7), React + shadcn UI (#19, draft PR #26).
-- **Gameplay polish:** PR #27 (truck + delivery person, tap-to-stock, scan into a 3D bag, card terminal and register drawer, change counter, jobs, product sizes, growing shop). PR #26 and PR #27 overlap; one direction needs to be chosen before merging.
+- **Gameplay polish:** merged to main on 2026-12-02 (PR #27): truck + delivery person, tap-to-stock, scan into a 3D bag, card terminal and register drawer, drag-the-money till count, jobs, product sizes, growing shop, turnable shelves, editable shelf names, basket pick-up and return, mop cleaning, 3D spills/footprints/trash, stockroom racks, painted product and character art (3D-rendered girl and staff). Draft PR #26 (React) now needs to be rebased onto main; PR #25 (M0) is still open.
+- **Art still to come (#8):** 3D-rendered boy (8 views + walk), 3D customers (grandma and mum without cart/basket), girl walk frames, staff holding their props.
 - **M2:** shop depth (#21), shop identity (#22), visitors (#23), Today panel (#28), phone orders (#29), regulars (#30), product album (#31), staff traits (#32), vending (#34), weighing scale (#36).
 - **Saving online (next):** email sign-in + cloud save (#37, #3), then Google sign-in (#2).
 - **M3:** home upstairs (#24); co-op accounts and Android (#4 to #6).
@@ -18,7 +19,7 @@ Mirrors the open GitHub issues (P1 next, P2 soon, P3 later). Ideas from referenc
 | [#37](https://github.com/rnldvrgl/sunny-aisles/issues/37) | Email sign-in + cloud save so the game is kept online |
 | [#3](https://github.com/rnldvrgl/sunny-aisles/issues/3) | Cloud save in Firestore (local-first sync) |
 | [#7](https://github.com/rnldvrgl/sunny-aisles/issues/7) | Soft matte 3D characters and pastel sets in the game |
-| [#8](https://github.com/rnldvrgl/sunny-aisles/issues/8) | Character animations and customer outfits (3D chibis) |
+| [#8](https://github.com/rnldvrgl/sunny-aisles/issues/8) | Character animations and customer outfits (3D chibis); girl and staff done, boy and customers still 2D |
 | [#16](https://github.com/rnldvrgl/sunny-aisles/issues/16) | Automated tests in the repo + GitHub Actions |
 | [#17](https://github.com/rnldvrgl/sunny-aisles/issues/17) | Performance pass on phones |
 | [#19](https://github.com/rnldvrgl/sunny-aisles/issues/19) | Move the rest of the UI to React + shadcn |
@@ -37,7 +38,7 @@ Mirrors the open GitHub issues (P1 next, P2 soon, P3 later). Ideas from referenc
 | [#18](https://github.com/rnldvrgl/sunny-aisles/issues/18) | Balancing pass with real players |
 | [#20](https://github.com/rnldvrgl/sunny-aisles/issues/20) | Till follow-ups: customer hands over card/cash in 3D |
 | [#21](https://github.com/rnldvrgl/sunny-aisles/issues/21) | M2 shop depth: cellar stockroom, Buyer reorder settings, Personal Care, freezers |
-| [#22](https://github.com/rnldvrgl/sunny-aisles/issues/22) | M2 shop identity: shelf and till names, sign logo, floor-plan view |
+| [#22](https://github.com/rnldvrgl/sunny-aisles/issues/22) | M2 shop identity: till names, sign logo, floor-plan view (shelf names done) |
 | [#30](https://github.com/rnldvrgl/sunny-aisles/issues/30) | Regulars' profiles & letters |
 | [#31](https://github.com/rnldvrgl/sunny-aisles/issues/31) | Product album & medals |
 | [#32](https://github.com/rnldvrgl/sunny-aisles/issues/32) | Staff traits & wardrobe |
