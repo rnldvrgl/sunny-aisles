@@ -1,7 +1,7 @@
 // Game simulation. Pure TypeScript, no DOM: runs in the browser (solo) and on the server (co-op).
 // State is plain JSON. Keys starting with "_" are internal and never sent over the network.
 import { BASKET_SPOT,
-  W, H, DAY_LEN, START_MONEY, CALM_BUSY, rushAt, isMarketDay, MARKET, WEATHER_WANTS, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
+  W, H, DAY_LEN, START_MONEY, CALM_BUSY, rushAt, isMarketDay, MARKET, WEATHER_WANTS, PLANNED_VISITS, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
   SKILL_SPEED, SKILL_MAX, SKILLS, skillCost, staffWage, STAFF_NAMES, STAFF_TRAITS, PESO, PAY_NOTES, peso, EVE_JOBS, rowCap,
   TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
   CATS, PRODUCTS, PRODUCT_BY_ID, FIXTURES, DECOR, SELL_BACK, UPGRADES, upVal, STAFF, RENT, FIXTURE_UPKEEP,
@@ -114,6 +114,7 @@ export function restoreGame(raw: SaveData): S {
   s.customers = []; s.players = {}; s.events = [];
   for (const t of s.tills) Object.assign(t, { op: null, line: [], cust: null, stage: 'idle', belt: [], bad: 0 });
   if (saved.stocker && !s.staff.stocker) s.staff.stocker = newWorker(s, 'stocker');
+  if (!saved.today) planToday(s);   // saves from before the Today note
   delete s.stocker;
   for (const w of workers(s)) { const h = STAFF[w.role].home; if (h) { w.x = h[0] + 0.5; w.y = h[1] + 0.5; } w.task = null; w.carry = null; }
   if (s.phase === 'open' || s.phase === 'closing') s.phase = 'after';
@@ -772,27 +773,46 @@ function moveAlong(c: Walker, dt: number, speed = CUSTOMER_SPEED): boolean {
 
 // ---------------------------------------------------------------- customers
 
-function spawnCustomer(s: S): void {
+// Plan today's visits: a few regulars pick a time and a short list from what the shop is licensed to sell.
+export function planToday(s: S): void {
+  const avail = PRODUCTS.filter(p => available(s, p));
+  const n = PLANNED_VISITS + (isMarketDay(s.day) ? 1 : 0);
+  const who = shuffle(s, NEIGHBORS.slice()).slice(0, n);
+  const visits: NonNullable<S['today']>['visits'] = who.map((reg) => {
+    const favs = avail.filter(p => p.cat === reg.fav), pool = favs.length ? favs : avail;
+    const wants: { p: string; q: number }[] = [];
+    for (let k = 0; k < 2 && pool.length; k++) { const p = pick(s, pool).id; if (!wants.some(w => w.p === p)) wants.push({ p, q: 1 + randInt(s, 2) }); }
+    return { who: reg.name, at: Math.round(rand(s, 0.1, 0.85) * 100) / 100, wants };
+  }).filter(v => v.wants.length).sort((a, b) => a.at - b.at);
+  s.today = { visits };
+}
+
+function spawnCustomer(s: S, planned?: NonNullable<S['today']>['visits'][number]): void {
   const shown = [...new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter((p): p is string => !!p))];
   if (!shown.length) return;
   const extra = PRODUCTS.filter(p => available(s, p) && !shown.includes(p.id)).map(p => p.id);
   // Sometimes a regular neighbour drops by; they love one aisle in particular.
-  let reg = null;
-  if (chance(s, isMarketDay(s.day) ? MARKET.regulars : 0.3)) {
+  let reg = planned ? NEIGHBORS.find(n => n.name === planned.who) || null : null;
+  const plannedToday = new Set((s.today?.visits || []).filter(v => !v.done).map(v => v.who));
+  if (!planned && chance(s, isMarketDay(s.day) ? MARKET.regulars : 0.3)) {
     const here = new Set(s.customers.map(c => c.reg));
-    const free = NEIGHBORS.filter(n => !here.has(n.name));
+    const free = NEIGHBORS.filter(n => !here.has(n.name) && !plannedToday.has(n.name));   // planned regulars keep their time
     if (free.length) reg = pick(s, free);
   }
   const count = 1 + randInt(s, 3) + (s.level >= 5 ? 1 : 0) + (isMarketDay(s.day) && chance(s, MARKET.extraItem) ? 1 : 0);
   // the weather puts some things on people's minds (only what the shop actually shows)
   const want = WEATHER_WANTS[s.weather], weatherPicks = want ? shown.filter(id => want.items.includes(id)) : [];
   const list: Customer['list'] = [];
-  if (reg) {
+  // the rush crowd has its favourites too
+  const rush = rushAt(s.time / DAY_LEN), rushPicks = rush ? shown.filter(id => rush.items.includes(id)) : [];
+  if (planned) list.push(...planned.wants.map(w => ({ ...w })));   // exactly what they said they'd want
+  else if (reg) {
     const favs = shown.filter(id => PRODUCT_BY_ID[id].cat === reg.fav);
     if (favs.length) list.push({ p: pick(s, favs), q: 2 });
   }
-  for (let i = list.length; i < count; i++) {
-    const from = weatherPicks.length && chance(s, want.chance) ? weatherPicks : (chance(s, 0.12) && extra.length) ? extra : shown;
+  for (let i = list.length; i < (planned ? 0 : count); i++) {
+    const from = rushPicks.length && chance(s, rush!.wants) ? rushPicks
+      : weatherPicks.length && chance(s, want.chance) ? weatherPicks : (chance(s, 0.12) && extra.length) ? extra : shown;
     const p = pick(s, from);
     if (!list.some(l => l.p === p)) list.push({ p, q: chance(s, 0.7) ? 1 : 2 });
   }
@@ -1396,6 +1416,7 @@ function nextDay(s: S): void {
   s.stats = newStats(); s.missing = {}; s.combo = 0;
   s.lights = false;
   s.weather = rollWeather(s);
+  planToday(s);
   s.cat.fed = false; s.cat.petted = false;
   s.daily = makeDaily(s);
   // A busy day leaves a bit of a mess behind.
@@ -1454,6 +1475,7 @@ export function step(s: S, dt: number): void {
   if (s.phase === 'open') {
     s.time += dt;
     const t = s.time / DAY_LEN;
+    for (const v of s.today?.visits || []) if (!v.done && t >= v.at) { v.done = true; spawnCustomer(s, v); }
     const rush = rushAt(t);
     const busy = (rush ? rush.busy : CALM_BUSY) * (isMarketDay(s.day) ? MARKET.busy : 1);
     if ((rush ? rush.name : '') !== (s.rush || '')) {

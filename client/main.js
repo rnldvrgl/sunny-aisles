@@ -322,7 +322,8 @@ function handleEvent(ev) {
       break;
     case 'stored': world.floatText(ev.x, ev.y, ev.text, '#9a6a12', 1.6); break;
     case 'rush': if (ev.text) bigToast(ev.text); buzz(15); break;
-    case 'unlock': case 'closing': case 'closed': case 'open': case 'dayStart': case 'delivery': case 'hired': case 'mail':
+    case 'dayStart': if (ev.text) bigToast(ev.text); if (S().today && view === 'world') setTimeout(() => { if (!anyModal()) openModal('today'); }, 600); break;
+    case 'unlock': case 'closing': case 'closed': case 'open': case 'delivery': case 'hired': case 'mail':
       if (ev.text) bigToast(ev.text); break;
     // rewards: coins fly into your money; the big ones get confetti too
     case 'mission': case 'prep':
@@ -635,7 +636,7 @@ canvas.addEventListener('pointerup', (e) => {
 });
 
 // ---------------------------------------------------------------- modals
-const MODALS = ['whole', 'missions', 'mail', 'notebook', 'stockroom', 'pause', 'levelup', 'staff'];
+const MODALS = ['today', 'whole', 'missions', 'mail', 'notebook', 'stockroom', 'pause', 'levelup', 'staff'];
 const isOpen = (m) => !$('#' + m).classList.contains('hidden');
 const anyModal = () => MODALS.some(isOpen) || isOpen('summary');
 function openModal(m) {
@@ -658,6 +659,7 @@ $('#btn-pause').onclick = () => openModal('pause');
 $('#btn-missions').onclick = () => openModal('missions');
 $('#goal-card').onclick = () => openModal('missions');
 $('#btn-mail').onclick = () => openModal('mail');
+$('#btn-today').onclick = () => openModal('today');
 $('#btn-whole').onclick = () => openModal('whole');
 $('#btn-notebook').onclick = () => openModal('notebook');
 $('#btn-staff').onclick = () => openModal('staff');
@@ -853,6 +855,33 @@ $('#mail-body').addEventListener('click', (e) => {
   if (b.dataset.a === 'order') { cart[b.dataset.p] = Math.max(cart[b.dataset.p] || 0, 1); openModal('whole'); }
   sigs.mail = '';
 });
+// The Today note: the rush hours and their crowds, and the regulars who said they'd drop by.
+function renderToday() {
+  const s = S();
+  const sig = JSON.stringify([s.day, s.today, s.fixtures.map(f => f.rows), s.stock.length, s.phase]);
+  if (sig === sigs.today) return;
+  sigs.today = sig;
+  const at = (frac) => clockText({ time: frac * D.DAY_LEN });
+  const have = (p) => onShelf(s, p);
+  const item = (p, q) => {
+    const n = have(p), ok = n >= (q || 1);
+    return `<span class="td-item ${ok ? 'ok' : 'no'}" title="${P(p).name}: ${n} on the shelves">${pimg(p)}${q ? `<b>×${q}</b>` : ''}<i>${ok ? '✓' : '✗'}</i></span>`;
+  };
+  let html = `<p class="note-line">${D.isMarketDay(s.day) ? '🎪 <b>Market day!</b> A busy day with lots of regulars. ' : ''}Here’s who’s coming today. A ✓ means it's on your shelves right now.</p>`;
+  html += '<h4 class="td-h">Rush hours</h4><div class="td-list">' + D.RUSHES.map(r => {
+    const items = r.items.filter(p => available(s, P(p)));
+    return `<div class="td-row"><span class="td-time">${at(r.from)}</span><div><b>${r.icon} ${r.name}</b><div class="meta">${r.who}</div>
+      <div class="td-items">${items.length ? items.map(p => item(p)).join('') : '<span class="meta">Nothing they like is licensed yet</span>'}</div></div></div>`;
+  }).join('') + '</div>';
+  const visits = (s.today && s.today.visits) || [];
+  html += '<h4 class="td-h">Regulars dropping by</h4>';
+  html += visits.length ? '<div class="td-list">' + visits.map(v => {
+    const h = Math.min(D.MAX_HEARTS, Math.floor((s.friends[v.who] || 0) / D.HEART_XP));
+    return `<div class="td-row ${v.done ? 'done' : ''}"><span class="td-time">~${at(v.at)}</span><div><b>${v.who}</b> <span class="meta">${h ? '💛'.repeat(h) : '🤍'}</span>
+      <div class="td-items">${v.wants.map(w => item(w.p, w.q)).join('')}</div>${v.done ? '<div class="meta">Already came by</div>' : ''}</div></div>`;
+  }).join('') + '</div>' : '<p class="meta">No regulars have said they’re coming today.</p>';
+  $('#today-body').innerHTML = iconize(html);
+}
 function renderMail() {
   const s = S();
   const sig = JSON.stringify([s.mail, s.stock]);
@@ -2071,6 +2100,7 @@ function frame(now) {
     if (isOpen('whole')) renderWhole();
     if (isOpen('missions')) renderMissions();
     if (isOpen('mail')) renderMail();
+    if (isOpen('today')) renderToday();
     if (isOpen('notebook')) renderNotebook();
     if (isOpen('stockroom')) renderStockroom();
     if (isOpen('staff')) renderStaff();

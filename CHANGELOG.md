@@ -7,6 +7,9 @@
   - **Glow on tappable things.** On desktop, whatever is under your pointer gets a warm outline on the floor and swells a little; on phones, the thing you tap flashes.
   - **Rewards you can see.** Coins fly into your money for goals and the prep bonus; achievements and level-ups burst into confetti; when a regular becomes a closer friend, hearts and confetti pop over them, and a little 💛 floats up on every happy visit.
   - **Vibration** on phones for taps, perfect change and rewards (switch it off in the pause menu). Confetti is skipped for players who ask their system for reduced motion.
+- **Today note (#28).** Each morning a note opens (and a **Today** button sits by Goals and Mail):
+  - **The rush hours**, with the crowd that comes and what they buy: commuters for coffee and bread, office workers for rice and soup at lunch, the school bus for snacks, sweets and drinks. Each item has a ✓ if it's on your shelves. Shoppers in a rush now favour those items.
+  - **Regulars dropping by:** two (three on market day), each with a time and a short list. They really come at that time wanting exactly that, so stocking up for them pays off. Saves from before this get a plan when loaded.
 - **Shop layout, step 4: plan view.** In Build mode, **Plan view** turns the camera straight down over the whole shop, and a warm overlay shows where shoppers walked today (it starts fresh each morning). Busy paths and the corners nobody visits are easy to spot when you rearrange. The reason a spot is blocked was already shown on the item you're placing.
 - **The shape of a day, step 3:**
   - **Rush hours:** a morning rush (about 8:45), a lunch rush (12:00) and an after-school rush (about 3:30), each announced when it starts. Between them the shop is calm. Over a whole day it's about as busy as before; the crowds just come in waves now. The clock pill shows the rush by name, and a timeline under it marks the rushes and where the day is.

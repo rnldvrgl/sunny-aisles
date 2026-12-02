@@ -107,6 +107,7 @@
 
     <nav id="side">
       <button class="dock-btn blue" id="btn-missions"><span class="ico" data-icon="missions"></span><span>Goals</span></button>
+      <button class="dock-btn yellow" id="btn-today"><span class="ico" data-icon="calendar"></span><span>Today</span></button>
       <button class="dock-btn purple" id="btn-mail"><span class="ico" data-icon="mail"></span><span>Mail</span><em class="badge hidden" id="mail-badge"></em></button>
     </nav>
 
@@ -214,6 +215,13 @@
   </section>
 
   <!-- Mail -->
+  <section id="today" class="modal hidden">
+    <div class="card sheet narrow">
+      <div class="ribbon yellow"><span class="ribbon-ico" data-icon="calendar"></span><h2>Today</h2><button class="x-btn" data-close>✕</button></div>
+      <div id="today-body" class="sheet-body"></div>
+    </div>
+  </section>
+
   <section id="mail" class="modal hidden">
     <div class="card sheet narrow">
       <div class="ribbon purple"><span class="ribbon-ico" data-icon="mail"></span><h2>Mail</h2><button class="x-btn" data-close>✕</button></div>

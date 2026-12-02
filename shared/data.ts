@@ -12,12 +12,16 @@ export const DAY_LEN = 300;        // seconds the shop is open per in-game day (
 // ---- The shape of a day ------------------------------------------------------------
 // Rush hours: from/to are fractions of the open day (0 = 8 am, 1 = 8 pm); busy multiplies how often
 // shoppers come in. Between rushes the shop is calm.
-export interface Rush { name: string; icon: string; from: number; to: number; busy: number }
+// who: the crowd that comes; items: what they tend to buy (shown on the Today note); wants: how often
+// a rush-time shopper picks from those items when the shop has them.
+export interface Rush { name: string; icon: string; from: number; to: number; busy: number; who: string; items: string[]; wants: number }
 export const RUSHES: Rush[] = [
-  { name: 'Morning rush', icon: '☕', from: 0.06, to: 0.17, busy: 1.7 },    // ~8:45 – 10:00
-  { name: 'Lunch rush', icon: '🍱', from: 0.33, to: 0.45, busy: 2.0 },      // 12:00 – 1:25
-  { name: 'After-school rush', icon: '🎒', from: 0.62, to: 0.72, busy: 1.6 }, // ~3:30 – 4:40
+  { name: 'Morning rush', icon: '☕', from: 0.06, to: 0.17, busy: 1.7, who: 'Commuters on the way to work', items: ['coffee', 'bread', 'milk', 'croissant', 'juice'], wants: 0.35 },
+  { name: 'Lunch rush', icon: '🍱', from: 0.33, to: 0.45, busy: 2.0, who: 'Office workers on their lunch break', items: ['rice', 'soup', 'dumpling', 'pasta', 'soda'], wants: 0.35 },
+  { name: 'After-school rush', icon: '🎒', from: 0.62, to: 0.72, busy: 1.6, who: 'The school bus stops outside', items: ['pretzel', 'popcorn', 'choc', 'candy', 'lolly', 'juice', 'soda'], wants: 0.4 },
 ];
+// Regulars who plan a visit each day (shown on the Today note); one more on market day.
+export const PLANNED_VISITS = 2;
 export const CALM_BUSY = 0.75;          // how busy the quiet stretches are
 export const rushAt = (frac: number): Rush | null => RUSHES.find(r => frac >= r.from && frac < r.to) || null;
 // Market day: every MARKET_EVERY days the town comes out. More shoppers, more regulars, bigger baskets.

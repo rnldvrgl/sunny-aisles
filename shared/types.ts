@@ -55,6 +55,8 @@ export interface Worker extends Walker, Crew {
 }
 
 export interface Cat extends Walker { state: 'nap' | 'sit' | 'walk'; t: number; fed: boolean; petted: boolean }
+// A regular's planned visit: at `at` (fraction of the open day) they come in wanting `wants`.
+export interface PlannedVisit { who: string; at: number; wants: { p: string; q: number }[]; done?: boolean }
 export interface Mail { id: number; who: string; p: string; n: number; reward: number; state: 'new' | 'ready' | 'done' | 'expired'; until: number }
 
 export interface Stats {
@@ -80,6 +82,7 @@ export interface GameState {
   prices: Record<string, number>; licenses: Record<CatId, boolean>; zone: number; lights: boolean;
   weather: Weather; eve: Record<string, 'done' | 'skip'>; basketsOut?: number;
   rush?: string;   // the rush hour going on right now ('' when calm)
+  today?: { visits: PlannedVisit[] };   // the regulars who said they'd drop by today
   up: Record<UpgradeId, number>;
   fixtures: Fixture[]; decor: Decor[]; stock: Box[]; pallet: Box[]; deliveries: Delivery[]; mess: Mess[];
   tills: Till[];
