@@ -4,7 +4,8 @@
 
 ### Changed
 - **The client is built with Vite.** `public/` is now `client/` (the painted sheets live in `client/public/art/`), and three.js is bundled from npm instead of the jsDelivr CDN. Use `npm start` to build and serve, or `npm run dev` for hot reload with co-op proxied. The Docker image builds the client in its first stage.
-- **Node 22.18+ is required.** It runs TypeScript directly, which the TypeScript move relies on. CI tests on Node 22 and 24.
+- **Node 22.18+ is required.** It runs TypeScript directly, so the server and tests need no build step. CI tests on Node 22 and 24.
+- **TypeScript:** `shared/` (rules, data, missions, rng), the server, the tests and the configs are now `.ts`, type-checked with `npm run typecheck` (strict mode; CI runs it too). The game state, saves and commands have one set of types in `shared/types.ts`, including the weather, closing-time jobs, baskets and turnable shelves from #27. Data tables give their keys as types (`CatId`, `FixtureType`, …), and ids that arrive from players are checked with `isKey()` before use. The client is converted as it moves to React.
 
 ### Fixed
 - **Lola's guide:** while she highlights something, taps outside the spotlight and keyboard shortcuts are blocked, so players can't wander off mid-step. Skip guide always works. The change-giving step highlights the drawer without blocking, since it spans the till panel and the drawer.

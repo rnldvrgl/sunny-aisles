@@ -5,11 +5,12 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "node scripts/dev.js",
+    "dev": "node scripts/dev.ts",
     "build": "vite build",
-    "start": "npm run build && node server.js",
-    "serve": "node server.js",
-    "test": "node --test test/*.test.js",
+    "start": "npm run build && node server.ts",
+    "serve": "node server.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p .",
     "test:e2e": "playwright test"
   },
   "engines": {
@@ -17,6 +18,8 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3",
     "vite": "^8.4.0"
   },
   "dependencies": {

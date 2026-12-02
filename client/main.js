@@ -1,9 +1,9 @@
-import * as D from '../shared/data.js';
+import * as D from '../shared/data.ts';
 import {
   createGame, restoreGame, addPlayer, removePlayer, command, step, movePlayer, serialize, round2, playerSpeed,
   grid, bfs, walkable, canPlace, fixtureCenter, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages, WEATHER,
-} from '../shared/sim.js';
-import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from '../shared/missions.js';
+} from '../shared/sim.ts';
+import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from '../shared/missions.ts';
 import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS, setCharStyle } from './render3d.js';
 import { sheetReady, hasSpr, sprURL } from './sheet.js';
 await sheetReady;                 // the painted sprite sheet (falls back to drawn art if it fails to load)

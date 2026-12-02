@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newShop, cmd, readyShop, run, cashier } from './helpers.js';
-import { serialize } from '../shared/sim.js';
+import { newShop, cmd, readyShop, run, cashier } from './helpers.ts';
+import { serialize } from '../shared/sim.ts';
 
-function play(seed) {
+function play(seed: number): string {
   const s = newShop(seed);
   readyShop(s);
   cmd(s, 'me', { c: 'open' });

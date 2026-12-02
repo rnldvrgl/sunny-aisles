@@ -1,4 +1,4 @@
-// Vite builds the browser game from client/ into dist/, which server.js serves. Files in client/public
+// Vite builds the browser game from client/ into dist/, which server.ts serves. Files in client/public
 // (the painted art sheets) are copied as-is and served from the site root.
 // `npm run dev` runs this dev server (hot reload) next to the co-op server, and proxies /ws to it.
 import { defineConfig } from 'vite';

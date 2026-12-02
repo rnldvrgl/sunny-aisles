@@ -1,26 +1,36 @@
 // Story milestones ("Next goal"), daily goals and achievements.
-import { PRODUCT_BY_ID, CATS, FIXTURES, DECOR, EXPANSIONS, HEART_XP, MAX_HEARTS, CAT_NAME, STAFF, MAX_STAFF_LVL, PESO, peso } from './data.js';
-import { pick, randInt } from './rng.js';
+import { PRODUCT_BY_ID, CATS, FIXTURES, DECOR, EXPANSIONS, HEART_XP, MAX_HEARTS, CAT_NAME, STAFF, MAX_STAFF_LVL, PESO, peso } from './data.ts';
+import type { CatId, FixtureType, WorkerRole } from './data.ts';
+import { pick, randInt } from './rng.ts';
+import type { GameState, DailyGoal } from './types.ts';
 
-export const countFix = (s, type) => s.fixtures.filter(f => f.type === type).length;
-export const cozy = (s) => s.decor.reduce((a, d) => a + DECOR[d.type].cozy, 0) + (s.cat && s.cat.fed && s.cat.petted ? 3 : 0);
-export const hearts = (s, name) => Math.min(MAX_HEARTS, Math.floor((s.friends[name] || 0) / HEART_XP));
-const licensed = (s) => Object.keys(CATS).filter(k => s.licenses[k]).length;
-const stockedRows = (s) => s.fixtures.reduce((a, f) => a + f.rows.filter(r => r.n > 0).length, 0);
+type S = GameState;
+// A story step. Progress is val(s) out of n; done(s), when given, decides completion instead.
+export interface StoryGoal {
+  text: string; icon: string; n: number; fmt?: 'money'; val: (s: S) => number; done?: (s: S) => boolean;
+  money: number; xp: number; hint?: string; ui?: string;
+}
+export interface Achievement { id: string; icon: string; name: string; text: string; val: (s: S) => number; n: number }
+
+export const countFix = (s: S, type: FixtureType): number => s.fixtures.filter(f => f.type === type).length;
+export const cozy = (s: S): number => s.decor.reduce((a, d) => a + DECOR[d.type].cozy, 0) + (s.cat && s.cat.fed && s.cat.petted ? 3 : 0);
+export const hearts = (s: S, name: string): number => Math.min(MAX_HEARTS, Math.floor((s.friends[name] || 0) / HEART_XP));
+const licensed = (s: S): number => (Object.keys(CATS) as CatId[]).filter(k => s.licenses[k]).length;
+const stockedRows = (s: S): number => s.fixtures.reduce((a, f) => a + f.rows.filter(r => r.n > 0).length, 0);
 
 // A "buy X" goal tracks your money towards the price, like a savings bar.
-const buyGoal = (text, icon, cost, has, money, xp, hint, ui) =>
+const buyGoal = (text: string, icon: string, cost: number, has: (s: S) => boolean, money: number, xp: number, hint: string, ui: string): StoryGoal =>
   ({ text, icon, n: cost, fmt: 'money', val: (s) => has(s) ? cost : Math.min(s.money, cost), done: has, money, xp, hint, ui });
-const lic = (k) => buyGoal(`Get the ${CATS[k].name} license`, CATS[k].icon, CATS[k].license.cost, s => s.licenses[k], 40, 30,
+const lic = (k: CatId) => buyGoal(`Get the ${CATS[k].name} license`, CATS[k].icon, CATS[k].license?.cost ?? 0, s => s.licenses[k], 40, 30,
   'Wholesaler → Licenses', '#btn-whole');
-const fix = (type, total, icon) => buyGoal(`Buy a ${FIXTURES[type].name}`, icon, FIXTURES[type].cost, s => countFix(s, type) >= total, 30, 20,
+const fix = (type: FixtureType, total: number, icon: string) => buyGoal(`Buy a ${FIXTURES[type].name}`, icon, FIXTURES[type].cost, s => countFix(s, type) >= total, 30, 20,
   'While closed: Build, then drag it onto the floor', '#btn-edit');
-export const teamSize = (s) => Object.keys(s.staff || {}).length + s.tills.filter(t => t.staff).length;
-const hire = (role) => buyGoal(`Hire a ${STAFF[role].name.toLowerCase()}`, STAFF[role].icon, STAFF[role].cost, s => !!(s.staff || {})[role], 30, 25, '👥 Staff → Hire', '#btn-staff');
-const lvl = (n) => ({ text: `Reach level ${n}`, icon: '⭐', n, val: s => s.level, money: 20 + n * 5, xp: 0, hint: 'Sell, serve happy customers and finish goals for XP' });
+export const teamSize = (s: S): number => Object.keys(s.staff || {}).length + s.tills.filter(t => t.staff).length;
+const hire = (role: WorkerRole) => buyGoal(`Hire a ${STAFF[role].name.toLowerCase()}`, STAFF[role].icon, STAFF[role].cost, s => !!(s.staff || {})[role], 30, 25, '👥 Staff → Hire', '#btn-staff');
+const lvl = (n: number): StoryGoal => ({ text: `Reach level ${n}`, icon: '⭐', n, val: s => s.level, money: 20 + n * 5, xp: 0, hint: 'Sell, serve happy customers and finish goals for XP' });
 
 // Each goal can point at a button (`ui`) that pulses until it's done, plus a short how-to `hint`.
-export const STORY = [
+export const STORY: StoryGoal[] = [
   fix('wood', 1, '🗄️'),
   { text: 'Order stock from the wholesaler', icon: '🚚', n: 1, val: s => s.life.orders, money: 10, xp: 5, hint: 'Pick Pasta or Rice and press Order', ui: '#btn-whole' },
   { text: 'Bring the delivery inside', icon: '📦', n: 1, val: s => s.life.unloaded, money: 10, xp: 5, hint: 'Tap the boxes on the pallet by the door', ui: '#door-chip' },
@@ -60,7 +70,7 @@ export const STORY = [
   hire('stocker'),
   lic('produce'),
   fix('produce', 1, '🍎'),
-  { text: `Train a worker to ★${MAX_STAFF_LVL}`, icon: '🎓', n: MAX_STAFF_LVL, val: s => Math.max(1, ...Object.values(s.staff || {}).map(w => w.lvl)), money: 60, xp: 30, hint: '👥 Staff → Train', ui: '#btn-staff' },
+  { text: `Train a worker to ★${MAX_STAFF_LVL}`, icon: '🎓', n: MAX_STAFF_LVL, val: s => Math.max(1, ...Object.values(s.staff || {}).map(w => w?.lvl ?? 1)), money: 60, xp: 30, hint: '👥 Staff → Train', ui: '#btn-staff' },
   hire('buyer'),
   { text: 'Reach a 4.7 rating', icon: '⭐', n: 47, val: s => Math.round(s.rep * 10), money: 60, xp: 30 },
   buyGoal('Hire a cashier', '🧑‍💼', 500, s => s.tills.some(t => t.staff), 60, 30, '👥 Staff → Hire', '#btn-staff'),
@@ -77,10 +87,11 @@ export const STORY = [
 for (const m of STORY) m.money = Math.round(m.money * PESO);
 
 // ---- Daily goals ---------------------------------------------------------------
-const TEMPLATES = [
+type Template = (s: S) => Omit<DailyGoal, 'money' | 'xp' | 'done'> | null;
+const TEMPLATES: Template[] = [
   (s) => { const n = 4 + s.level * 2; return { kind: 'serve', n, text: `Serve ${n} customers` }; },
   (s) => {
-    const shown = [...new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter(Boolean))];
+    const shown = [...new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter((p): p is string => !!p))];
     if (!shown.length) return null;
     const p = pick(s, shown), n = 3 + s.level;
     return { kind: 'sell', p, n, text: `Sell ${n} ${PRODUCT_BY_ID[p].icon} ${PRODUCT_BY_ID[p].name}` };
@@ -93,10 +104,10 @@ const TEMPLATES = [
   (s) => { const n = 3 + Math.floor(s.level / 2); return { kind: 'combo', n, text: `Reach a ×${n} happy combo` }; },
   (s) => { const n = round(1 + s.level * 0.8) * PESO; return { kind: 'tips', n, text: `Earn ${peso(n, false)} in tips` }; },
 ];
-const round = (v) => Math.max(1, Math.round(v));
+const round = (v: number): number => Math.max(1, Math.round(v));
 
-export function makeDaily(s) {
-  const pool = TEMPLATES.slice(), out = [];
+export function makeDaily(s: S): DailyGoal[] {
+  const pool = TEMPLATES.slice(), out: DailyGoal[] = [];
   while (out.length < 3 && pool.length) {
     const g = pool.splice(randInt(s, pool.length), 1)[0](s);
     if (g) out.push({ ...g, money: (12 + s.level * 5) * PESO, xp: 8 + s.level * 2, done: false });
@@ -104,11 +115,11 @@ export function makeDaily(s) {
   return out;
 }
 
-export function dailyProgress(s, g) {
+export function dailyProgress(s: S, g: DailyGoal): number {
   const st = s.stats;
   switch (g.kind) {
     case 'serve': return st.served;
-    case 'sell': return st.byProd[g.p] || 0;
+    case 'sell': return (g.p && st.byProd[g.p]) || 0;
     case 'revenue': return Math.floor(st.revenue);
     case 'exact': return st.exact;
     case 'bags': return st.perfectBags;
@@ -121,7 +132,7 @@ export function dailyProgress(s, g) {
 }
 
 // ---- Achievements ---------------------------------------------------------------
-export const ACHIEVEMENTS = [
+export const ACHIEVEMENTS: Achievement[] = [
   { id: 'serve50', icon: '🛒', name: 'Regulars', text: 'Serve 50 customers', val: s => s.life.served, n: 50 },
   { id: 'serve500', icon: '🏪', name: 'Town favourite', text: 'Serve 500 customers', val: s => s.life.served, n: 500 },
   { id: 'exact25', icon: '🪙', name: 'Counting coins', text: 'Give perfect change 25 times', val: s => s.life.exact, n: 25 },

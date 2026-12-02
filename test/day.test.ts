@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newShop, cmd, readyShop, run, runUntil, cashier, DAY_LEN } from './helpers.js';
+import { newShop, cmd, readyShop, run, runUntil, cashier, DAY_LEN } from './helpers.ts';
+import type { Stats } from '../shared/types.ts';
 
 test('a full day: prep, open, serve, close, summary, next morning', () => {
   const s = newShop(7);
@@ -21,7 +22,8 @@ test('a full day: prep, open, serve, close, summary, next morning', () => {
   cmd(s, 'me', { c: 'endDay' });
   assert.equal(s.phase, 'summary');
   const st = s.stats;
-  const d = (k) => st[k] - st0[k];
+  type Num = { [K in keyof Stats]-?: Stats[K] extends number ? K : never }[keyof Stats];
+  const d = (k: Num) => st[k] - st0[k];
   const expected = d('revenue') + d('tips') + d('gifts') + d('rewards') + d('bonus') + d('mailPay') - st.expenses - d('lost') - d('spent');
   assert.ok(Math.abs((s.money - money0) - expected) < 0.05, `money moved by ${s.money - money0}, ledger says ${expected}`);
   assert.ok(st.expenses > 0, 'rent and upkeep are charged');

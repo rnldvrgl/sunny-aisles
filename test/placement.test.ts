@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newShop, cmd } from './helpers.js';
-import { canPlace, grid, bfs, accessTiles, createGame, queueSpot, walkable } from '../shared/sim.js';
-import { DOOR, TILLS, PALLET, STOCKROOM_DOOR, CAT_BOWL_SPOT, FIXTURES, DECOR, W, H, EXPANSIONS } from '../shared/data.js';
-import { randInt, pick } from '../shared/rng.js';
+import { newShop, cmd } from './helpers.ts';
+import { canPlace, grid, bfs, accessTiles, createGame, queueSpot, walkable } from '../shared/sim.ts';
+import { DOOR, TILLS, PALLET, STOCKROOM_DOOR, CAT_BOWL_SPOT, FIXTURES, DECOR, W, H, EXPANSIONS } from '../shared/data.ts';
+import { randInt, pick } from '../shared/rng.ts';
+import type { XY } from '../shared/data.ts';
+import type { GameState } from '../shared/types.ts';
 
-const set = (tiles) => new Set(tiles.map(([x, y]) => x + ',' + y));
-const reachable = (s, tiles) => bfs(grid(s), DOOR[0][0], DOOR[0][1], set(tiles)) !== null;
+const set = (tiles: XY[]) => new Set(tiles.map(([x, y]) => x + ',' + y));
+const reachable = (s: GameState, tiles: XY[]) => bfs(grid(s), DOOR[0][0], DOOR[0][1], set(tiles)) !== null;
 
 test('placement rules: bounds, reserved tiles, expansions, overlap', () => {
   const s = newShop(1);
@@ -14,7 +16,7 @@ test('placement rules: bounds, reserved tiles, expansions, overlap', () => {
   assert.equal(canPlace(s, 'fixture', 'wood', 5, H - 2).why, 'Out of bounds');
   assert.equal(canPlace(s, 'fixture', 'wood', DOOR[0][0], 1).why, 'Keep this spot clear');
   assert.equal(canPlace(s, 'fixture', 'wood', 2, TILLS[0].y).why, 'Keep this spot clear');
-  assert.match(canPlace(s, 'fixture', 'wood', EXPANSIONS[0].x0, 4).why, /Expand/);
+  assert.match(canPlace(s, 'fixture', 'wood', EXPANSIONS[0].x0, 4).why ?? '', /Expand/);
   assert.ok(canPlace(s, 'fixture', 'wood', 5, 4).ok);
   cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'wood', x: 5, y: 4 });
   assert.equal(s.fixtures.length, 1);
@@ -61,19 +63,19 @@ test('placing is only allowed while the shop is closed, and costs money', () => 
 });
 
 test('random builds always keep the door, tills, pallet, stockroom, cat bowl and every shelf reachable', () => {
-  const must = [[PALLET.x, PALLET.y + 1], [STOCKROOM_DOOR.x, STOCKROOM_DOOR.y], [CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y], ...TILLS.flatMap(t => t.queue)];
-  const why = {};
+  const must: XY[] = [[PALLET.x, PALLET.y + 1], [STOCKROOM_DOOR.x, STOCKROOM_DOOR.y], [CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y], ...TILLS.flatMap(t => t.queue)];
+  const why: Record<string, number> = {};
   for (let seed = 1; seed <= 25; seed++) {
     const s = newShop(seed);
     Object.assign(s, { level: 20, money: 1e9, zone: EXPANSIONS.length });
-    for (const k in s.licenses) s.licenses[k] = true;
+    for (const k of Object.keys(s.licenses) as (keyof typeof s.licenses)[]) s.licenses[k] = true;
     const r = createGame({ seed: seed * 977 });   // a separate stream for choosing spots
     for (let i = 0; i < 80; i++) {
       const decor = randInt(r, 4) === 0;
       const type = pick(r, Object.keys(decor ? DECOR : FIXTURES));
       const x = 1 + randInt(r, W - 2), y = 1 + randInt(r, H - 3);
       const res = canPlace(s, decor ? 'decor' : 'fixture', type, x, y);
-      if (!res.ok) { why[res.why] = (why[res.why] || 0) + 1; continue; }
+      if (!res.ok) { const w = res.why ?? '?'; why[w] = (why[w] || 0) + 1; continue; }
       cmd(s, 'me', { c: 'place', kind: decor ? 'decor' : 'fixture', type, x, y });
       for (const [mx, my] of must) assert.ok(reachable(s, [[mx, my]]), `seed ${seed}: ${mx},${my} cut off`);
       for (const f of s.fixtures) assert.ok(reachable(s, accessTiles(f)), `seed ${seed}: fixture ${f.id} unreachable`);

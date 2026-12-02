@@ -5,15 +5,17 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createGame, addPlayer, removePlayer, command, step, serialize } from './shared/sim.js';
-import { MAX_PLAYERS, PLAYER_COLORS, W, H } from './shared/data.js';
+import type { Socket } from 'node:net';
+import { createGame, addPlayer, removePlayer, command, step, serialize } from './shared/sim.ts';
+import type { GameState } from './shared/types.ts';
+import { MAX_PLAYERS, PLAYER_COLORS, W, H } from './shared/data.ts';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(ROOT, 'dist');   // the built client (`npm run build`)
 const DEV = !!process.env.SA_DEV;       // `npm run dev`: Vite serves the pages, this process only runs co-op
 const PORT = Number(process.env.PORT) || 3000;
 const TICK = 1 / 20;
-const MIME = {
+const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
   '.json': 'application/json', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webp': 'image/webp',
@@ -26,13 +28,14 @@ if (!DEV && !fs.existsSync(path.join(DIST, 'index.html'))) {
 // ---------------------------------------------------------------- static files
 const server = http.createServer((req, res) => {
   // Health check for Docker / reverse proxies.
-  if (req.url === '/healthz') {
+  const url = req.url ?? '/';
+  if (url === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ ok: true, rooms: rooms.size, uptime: Math.round(process.uptime()) }));
   }
   if (DEV) { res.writeHead(404); return res.end('Dev mode: open the Vite server (http://localhost:5173)'); }
   let urlPath;
-  try { urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
+  try { urlPath = decodeURIComponent(new URL(url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
   if (urlPath === '/') urlPath = '/index.html';
   const file = path.normalize(path.join(DIST, urlPath));
   if (!file.startsWith(DIST + path.sep)) { res.writeHead(403); return res.end(); }
@@ -47,19 +50,20 @@ const server = http.createServer((req, res) => {
 
 // ---------------------------------------------------------------- tiny WebSocket
 class Conn {
-  constructor(socket) {
+  socket: Socket;
+  buf: Buffer = Buffer.alloc(0);
+  frags: Buffer[] = [];
+  onmessage: (msg: string) => void = () => {};
+  onclose: () => void = () => {};
+  closed = false;
+  constructor(socket: Socket) {
     this.socket = socket;
-    this.buf = Buffer.alloc(0);
-    this.frags = [];
-    this.onmessage = () => {};
-    this.onclose = () => {};
-    this.closed = false;
-    socket.on('data', (d) => this._data(d));
+    socket.on('data', (d: Buffer) => this._data(d));
     socket.on('close', () => this._close());
     socket.on('error', () => this._close());
   }
   _close() { if (!this.closed) { this.closed = true; this.onclose(); } }
-  _data(chunk) {
+  _data(chunk: Buffer): void {
     this.buf = Buffer.concat([this.buf, chunk]);
     while (this.buf.length >= 2) {
       const b0 = this.buf[0], b1 = this.buf[1];
@@ -67,7 +71,7 @@ class Conn {
       let len = b1 & 0x7f, off = 2;
       if (len === 126) { if (this.buf.length < 4) return; len = this.buf.readUInt16BE(2); off = 4; }
       else if (len === 127) { if (this.buf.length < 10) return; len = Number(this.buf.readBigUInt64BE(2)); off = 10; }
-      if (len > 1 << 16 || !masked) return this.socket.destroy(); // clients must mask; cap message size
+      if (len > 1 << 16 || !masked) { this.socket.destroy(); return; } // clients must mask; cap message size
       if (this.buf.length < off + 4 + len) return;
       const mask = this.buf.subarray(off, off + 4);
       const payload = Buffer.from(this.buf.subarray(off + 4, off + 4 + len));
@@ -86,7 +90,7 @@ class Conn {
       }
     }
   }
-  _frame(op, payload) {
+  _frame(op: number, payload: Buffer): void {
     if (this.closed || this.socket.destroyed) return;
     const len = payload.length;
     let head;
@@ -95,10 +99,11 @@ class Conn {
     else { head = Buffer.alloc(10); head[0] = 0x80 | op; head[1] = 127; head.writeBigUInt64BE(BigInt(len), 2); }
     this.socket.write(Buffer.concat([head, payload]));
   }
-  send(str) { this._frame(0x1, Buffer.from(str, 'utf8')); }
+  send(str: string): void { this._frame(0x1, Buffer.from(str, 'utf8')); }
 }
 
-server.on('upgrade', (req, socket) => {
+server.on('upgrade', (req: http.IncomingMessage, duplex) => {
+  const socket = duplex as Socket;   // node:http upgrades always hand over a net.Socket
   const key = req.headers['sec-websocket-key'];
   if (!key || (req.headers.upgrade || '').toLowerCase() !== 'websocket') return socket.destroy();
   const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
@@ -109,7 +114,8 @@ server.on('upgrade', (req, socket) => {
 });
 
 // ---------------------------------------------------------------- rooms
-const rooms = new Map(); // code -> { code, state, clients: Map(id -> conn), emptySince }
+interface Room { code: string; state: GameState; clients: Map<string, Conn>; emptySince: number }
+const rooms = new Map<string, Room>();
 let nextPlayer = 1;
 
 function makeCode() {
@@ -122,16 +128,19 @@ function makeCode() {
 const MAX_ROOMS = 200;
 const MSG_PER_SEC = 120;   // generous: position updates are 20/s, commands are a few per second
 
-function handleClient(conn) {
-  let room = null, pid = null;
+// A message from a client. Unchecked: every field is validated before use.
+type ClientMsg = { t?: unknown; room?: unknown; name?: unknown; color?: unknown; look?: unknown; shop?: unknown; x?: unknown; y?: unknown; fx?: unknown; fy?: unknown; ax?: unknown; ay?: unknown; [k: string]: unknown };
+
+function handleClient(conn: Conn) {
+  let room: Room | null = null, pid = '';
   let budget = MSG_PER_SEC, strikes = 0;
   const refill = setInterval(() => { budget = MSG_PER_SEC; }, 1000);
   conn.socket.on('close', () => clearInterval(refill));
 
-  conn.onmessage = (raw) => {
+  conn.onmessage = (raw: string) => {
     // Drop floods; disconnect clients that keep flooding.
     if (--budget < 0) { if (budget === -1 && ++strikes > 5) conn.socket.destroy(); return; }
-    let msg;
+    let msg: ClientMsg;
     try { msg = JSON.parse(raw); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
 
@@ -150,8 +159,8 @@ function handleClient(conn) {
       } else return;
       pid = 'p' + nextPlayer++;
       const used = Object.values(room.state.players).map(p => p.color);
-      const color = PLAYER_COLORS.includes(msg.color) && !used.includes(msg.color)
-        ? msg.color : PLAYER_COLORS.find(c => !used.includes(c));
+      const asked = PLAYER_COLORS.find(c => c === msg.color && !used.includes(c));
+      const color = asked ?? PLAYER_COLORS.find(c => !used.includes(c)) ?? PLAYER_COLORS[0];
       const p = addPlayer(room.state, pid, msg.name, color, msg.look);
       if (msg.t === 'create' && typeof msg.shop === 'string' && msg.shop.trim()) room.state.shopName = msg.shop.trim().slice(0, 18);
       room.clients.set(pid, conn);
@@ -169,7 +178,8 @@ function handleClient(conn) {
       if (Number.isFinite(x) && Number.isFinite(y)) {
         p.x = Math.min(W - 1, Math.max(1, x)); p.y = Math.min(H - 0.5, Math.max(1, y));
       }
-      if ([-1, 0, 1].includes(msg.fx) && [-1, 0, 1].includes(msg.fy)) { p.fx = msg.fx; p.fy = msg.fy; }
+      const unit = (v: unknown): v is -1 | 0 | 1 => v === -1 || v === 0 || v === 1;
+      if (unit(msg.fx) && unit(msg.fy)) { p.fx = msg.fx; p.fy = msg.fy; }
       const ax = Number(msg.ax), ay = Number(msg.ay);
       if (Number.isFinite(ax) && Number.isFinite(ay) && Math.abs(ax) <= 1 && Math.abs(ay) <= 1) { p.ax = ax; p.ay = ay; }
     } else if (msg.t === 'cmd') {

@@ -1,16 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newShop, cmd, readyShop, runUntil, restock } from './helpers.js';
-import { PAY_NOTES, PRODUCT_BY_ID, peso } from '../shared/data.js';
-import { round2 } from '../shared/sim.js';
+import { newShop, cmd, readyShop, runUntil, restock } from './helpers.ts';
+import { PAY_NOTES, PRODUCT_BY_ID, peso } from '../shared/data.ts';
+import { round2 } from '../shared/sim.ts';
+import type { GameState as S, Till, BeltItem } from '../shared/types.ts';
 
 // Open a ready shop with the player on till 0, and wait for a customer to reach the scanner.
-function nextCustomerAtScan(s) {
+function nextCustomerAtScan(s: S): Till {
   const r = runUntil(s, (s) => s.tills[0].stage === 'scan', 120, restock);
   assert.ok(r.ok, 'a customer reached the till');
   return s.tills[0];
 }
-function openShop(seed, rows) {
+function openShop(seed: number, rows?: string[]): S {
   const s = newShop(seed);
   if (rows) { s.level = 2; s.licenses.snacks = true; }   // test setup: skip earning the Snacks license
   readyShop(s, 'me', rows);
@@ -19,7 +20,7 @@ function openShop(seed, rows) {
   return s;
 }
 // Scanning drops each item straight into the bag, so scanning heaviest first packs a perfect bag.
-const scanHeavyFirst = (s, t) => t.belt.map((it, k) => [it, k])
+const scanHeavyFirst = (s: S, t: Till) => t.belt.map((it, k): [BeltItem, number] => [it, k])
   .sort(([a], [b]) => PRODUCT_BY_ID[b.p].wt - PRODUCT_BY_ID[a.p].wt)
   .forEach(([, k]) => cmd(s, 'me', { c: 'scan', i: 0, k }));
 
@@ -64,7 +65,7 @@ test('scanning totals the belt; card and cash both settle correctly', () => {
     assert.equal(t.stage, 'idle', 'the till is free for the next customer');
     const evts = s.events.splice(0), cash = evts.find(e => e.type === 'cash');
     assert.ok(cash, 'a cash event is emitted');
-    assert.equal(round2(s.money - money0), round2(total + cash.tip + s.stats.gifts - gifts0), 'the shop gets the total plus the tip');
+    assert.equal(round2(s.money - money0), round2(total + Number(cash.tip) + s.stats.gifts - gifts0), 'the shop gets the total plus the tip');
     assert.equal(s.stats.lost, 0, 'exact change loses nothing');
   }
   assert.deepEqual([...seen].sort(), ['card', 'cash'], 'saw both payment methods');
@@ -79,12 +80,12 @@ test('giving too much change loses the difference', () => {
       const due = round2(t.given - t.total), money0 = s.money, gifts0 = s.stats.gifts, total = t.total;
       cmd(s, 'me', { c: 'cash', i: 0 });
       cmd(s, 'me', { c: 'change', i: 0, v: due + 20 });
-      const tip = s.events.find(e => e.type === 'cash').tip;
+      const tip = Number(s.events.find(e => e.type === 'cash')?.tip);
       assert.equal(s.stats.lost, 20);
       assert.equal(round2(s.money - money0), round2(total - 20 + tip + s.stats.gifts - gifts0));
       return;
     }
-    cmd(s, 'me', { c: t.method, i: 0 });
+    cmd(s, 'me', { c: t.method ?? 'card', i: 0 });
     if (t.stage === 'change') cmd(s, 'me', { c: 'change', i: 0, v: round2(t.given - t.total) });
   }
   assert.fail('no cash customer with change in 15 tries');
@@ -104,7 +105,7 @@ test('scanning something heavy after a fragile item squishes it', () => {
       return;
     }
     scanHeavyFirst(s, t);
-    cmd(s, 'me', { c: t.method, i: 0 });
+    cmd(s, 'me', { c: t.method ?? 'card', i: 0 });
     if (t.stage === 'change') cmd(s, 'me', { c: 'change', i: 0, v: round2(t.given - t.total) });
   }
   assert.fail('no basket with a fragile and a heavier item in 15 tries');

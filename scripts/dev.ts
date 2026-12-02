@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 
 const procs = [
-  spawn(process.execPath, ['--watch-path=server.js', '--watch-path=shared', 'server.js'], { stdio: 'inherit', env: { ...process.env, SA_DEV: '1' } }),
+  spawn(process.execPath, ['--watch-path=server.ts', '--watch-path=shared', 'server.ts'], { stdio: 'inherit', env: { ...process.env, SA_DEV: '1' } }),
   spawn(process.execPath, ['node_modules/vite/bin/vite.js'], { stdio: 'inherit' }),
 ];
 const stop = () => { for (const p of procs) p.kill(); process.exit(0); };
