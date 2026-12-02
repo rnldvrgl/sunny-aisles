@@ -243,7 +243,8 @@ export function movePlayer(s: S, p: Player, dx: number, dy: number, dt: number, 
   if (len < 0.05) return false;
   dx /= Math.max(1, len); dy /= Math.max(1, len);
   const g = grid(s);
-  const blocked = (x: number, y: number) => !walkable(g, Math.floor(x), Math.floor(y));
+  // the shop front's glass runs along y = 1: the door tiles beyond it are for customers coming and going
+  const blocked = (x: number, y: number) => y < 1 || !walkable(g, Math.floor(x), Math.floor(y));
   const r = PLAYER_R;
   const box = (x: number, y: number) => blocked(x - r, y - r) || blocked(x + r, y - r) || blocked(x - r, y + r) || blocked(x + r, y + r);
   // If something was built on top of you, you can always walk out.

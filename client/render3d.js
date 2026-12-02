@@ -133,6 +133,18 @@ function label(text, fg = '#5a4636', bg = 'rgba(255,250,240,.96)') {
 }
 export const labelCacheSize = () => labelCache.size;
 
+// Upright billboards for things standing on the floor (characters, props, decor, the cat). A plain
+// THREE.Sprite turns fully to the camera, so seen from above it tips backwards and its top pokes into
+// whatever stands behind it (a shelf, another shopper) and draws in the wrong order. These turn only
+// around the vertical: the sprite's up is the world's up. Dividing by its on-screen part keeps the
+// sprite exactly as tall on screen as before. Everything else about sprites (center, rotation, scale)
+// works the same.
+const UPRIGHT_VERT = 'vec3 upV = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz; upV /= max( upV.y, 0.35 ); mvPosition.xyz += vec3( rotatedPosition.x, 0.0, 0.0 ) + upV * rotatedPosition.y;';
+function upright(mat) {
+  mat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('mvPosition.xy += rotatedPosition;', UPRIGHT_VERT); };
+  mat.customProgramCacheKey = () => 'upright-billboard';
+  return mat;
+}
 function sprite(tex, h, opts = {}) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, ...opts }));
   s.scale.set(h * (tex?.userData.aspect || 1), h, 1);
@@ -222,7 +234,7 @@ export function buildFixtureModel(type) {
 // A drawn prop standing on the floor, with a soft shadow.
 function propSprite(name, h, w = h * 0.75) {
   const g = new THREE.Group();
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: propTex(name), transparent: true, alphaTest: 0.2 }));
+  const sp = new THREE.Sprite(upright(new THREE.SpriteMaterial({ map: propTex(name), transparent: true, alphaTest: 0.2 })));
   sp.center.set(0.5, 0.02); sp.scale.set(w, h, 1);
   g.add(sp, blobShadow(w * 1.1));
   return g;
@@ -294,7 +306,7 @@ const propTex = (name) => lruTex('prop|' + name, 96, 128, (g) => PROPS[name](g))
 const artTex = (name) => canvasTex('art:' + name, ART[name][0] * 2, ART[name][1] * 2, (g) => { g.scale(2, 2); ART[name][2](g); });
 function artSprite(name, h, cy = 0.02) {
   const [w0, h0] = ART[name];
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: artTex(name), transparent: true, alphaTest: 0.1 }));
+  const sp = new THREE.Sprite(upright(new THREE.SpriteMaterial({ map: artTex(name), transparent: true, alphaTest: 0.1 })));
   sp.center.set(0.5, cy); sp.scale.set(h * w0 / h0, h, 1); sp.userData.h = h;
   return sp;
 }
@@ -422,7 +434,7 @@ function sprTex(name, mirror) {
   return t;
 }
 function sprBoard(name, mirror = false) {
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: sprTex(name, mirror), alphaTest: 0.45 }));
+  const sp = new THREE.Sprite(upright(new THREE.SpriteMaterial({ map: sprTex(name, mirror), alphaTest: 0.45 })));
   sp.center.set(0.5, 0.01); sizeBoard(sp, name);
   return sp;
 }
@@ -569,8 +581,10 @@ function makeChar(L) {
   const shadow = blobShadow();
   root.add(model.root, shadow);
   if (model.setShadow) model.setShadow(shadow);
-  const bubble = sprite(null, 0.5); bubble.position.y = 1.86; bubble.visible = false; root.add(bubble);
-  const tag = sprite(null, 0.24); tag.position.y = 1.62; tag.visible = false; root.add(tag);
+  // labels over a character (speech bubble, name tag, mood bar) always draw on top, like UI
+  const overlay = (s) => { s.material.depthTest = false; s.renderOrder = 8; return s; };
+  const bubble = overlay(sprite(null, 0.5)); bubble.position.y = 1.86; bubble.visible = false; root.add(bubble);
+  const tag = overlay(sprite(null, 0.24)); tag.position.y = 1.62; tag.visible = false; root.add(tag);
   return { root, model, L, bubble, tag, angle: 0, view: 'front', frame: 0, face: 'normal', blink: Math.random() * 4, walk: 0, carry: false, basket: false };
 }
 function setFace(ch, kind, dt) {
@@ -637,7 +651,7 @@ export class CharPreview {
 // The shop cat as a sprite: sits, naps or trots.
 function buildCat() {
   const root = new THREE.Group();
-  const body = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.2 }));
+  const body = new THREE.Sprite(upright(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.2 })));
   body.center.set(0.5, 0.06); body.scale.set(0.62, 0.62, 1);
   root.add(body, blobShadow(0.8));
   return { root, body, angle: 0 };
@@ -790,7 +804,7 @@ export class World {
       const p = new THREE.Group();
       p.add(box(1.6, 0.42, 0.42, '#c58f5a', 0, 0.21, 0));
       p.add(box(1.5, 0.06, 0.34, '#7a5a3a', 0, 0.42, 0));
-      const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: propTex('planterFlowers'), transparent: true, alphaTest: 0.2 }));
+      const fl = new THREE.Sprite(upright(new THREE.SpriteMaterial({ map: propTex('planterFlowers'), transparent: true, alphaTest: 0.2 })));
       fl.center.set(0.5, 0.18); fl.scale.set(1.6, 2.1, 1); fl.position.y = 0.4; p.add(fl);
       p.position.set(x, 0, 0.35); S.add(p);
     };
@@ -1508,7 +1522,9 @@ export class World {
     this.updateFlyers(dt);
     if (this.anims) for (let k = this.anims.length - 1; k >= 0; k--) { const a = this.anims[k]; a.t += dt; const u = Math.min(1, a.t / a.dur); a.step(u); if (u >= 1) { this.anims.splice(k, 1); a.end && a.end(); } }
     this.doorHold = Math.max(0, this.doorHold - dt);
-    const near = this.doorHold > 0 || s.customers.some(c => c.y < 2.3 && Math.abs(c.x - 9) < 1.6);
+    // automatic doors: they slide open for anyone walking up to them (customers, you, helpers)
+    const atDoor = (o) => o && o.y < 2.3 && Math.abs(o.x - 9) < 1.6;
+    const near = this.doorHold > 0 || s.customers.some(atDoor) || Object.values(s.players).some(atDoor) || atDoor(ctx.selfPos) || Object.values(s.staff || {}).some(atDoor);
     for (const d of this.doors) d.position.x += ((d.userData.home + (near ? d.userData.sx * 0.8 : 0)) - d.position.x) * Math.min(1, dt * 6);
 
     // Pallet & stockroom
@@ -1542,7 +1558,7 @@ export class World {
         ch.tag.position.y = ch.bubble.visible ? 2.32 : 1.55;
       } else ch.tag.visible = false;
       // mood meter: a little bar over shoppers in the shop view (not while leaving)
-      if (!ch.mood) { ch.mood = sprite(null, 0.21); ch.root.add(ch.mood); }
+      if (!ch.mood) { ch.mood = sprite(null, 0.21); ch.mood.material.depthTest = false; ch.mood.renderOrder = 8; ch.root.add(ch.mood); }
       const showMood = view === 'world' && c.state !== 'leave' && c.state !== 'gone' && c.state !== 'toBaskets';
       if (showMood) { setSprite(ch.mood, moodTex(c.mood), 0.21); ch.mood.position.y = ch.tag.visible ? (ch.bubble.visible ? 2.12 : 1.36) : ch.bubble.visible ? 2.12 : 1.5; }
       else ch.mood.visible = false;

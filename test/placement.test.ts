@@ -85,3 +85,14 @@ test('random builds always keep the door, tills, pallet, stockroom, cat bowl and
   // The path checks must actually have fired, or this test proves nothing.
   assert.ok((why['That would block the way'] || 0) + (why['Customers could not reach a shelf'] || 0) > 0, JSON.stringify(why));
 });
+
+test('players stop at the shop-front glass; the door tiles beyond are only for customers', async () => {
+  const { newShop } = await import('./helpers.ts');
+  const { movePlayer } = await import('../shared/sim.ts');
+  const { DOOR } = await import('../shared/data.ts');
+  const s = newShop(4);
+  const p = s.players.me;
+  p.x = DOOR[0][0] + 0.5; p.y = 2.5;
+  for (let i = 0; i < 200; i++) movePlayer(s, p, 0, -1, 1 / 30);   // walk straight at the door
+  assert.ok(p.y >= 1, `stopped inside (y = ${p.y.toFixed(2)})`);
+});
