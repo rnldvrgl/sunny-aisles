@@ -131,3 +131,19 @@ test('phone order: pack the crate and send it (React panel)', async ({ page }) =
   expect(after.money).toBeGreaterThan(money0);
   expect(errors).toEqual([]);
 });
+
+// Staff panel (React): hire a helper, then train one of their skills.
+test('staff: hire a janitor and train their speed (React panel)', async ({ page }) => {
+  const errors = await boot(page, '/?solo');
+  await page.waitForFunction(() => window.__game?.host?.state?.players?.me, null, { polling: 250 });
+  await page.evaluate(() => { const s = window.__game.host!.state; s.money = 1e6; s.level = 8; });
+  await page.locator('#btn-staff').click();
+  const panel = page.locator('#staff-body');
+  await panel.locator('[data-a=hire][data-role=janitor]').click();
+  const train = panel.locator('[data-a=skill][data-role=janitor][data-k=speed]');
+  await expect(train).toBeVisible();
+  await train.click();
+  await expect.poll(() => page.evaluate(() => window.__game.host!.state.staff.janitor?.skills.speed)).toBe(2);
+  await expect(panel.locator('[data-role=janitor]').first()).toContainText('Let go');
+  expect(errors).toEqual([]);
+});

@@ -651,7 +651,8 @@ function openModal(m) {
   if (m === 'whole') { whLic = false; whTab = Object.keys(missingItems(S())).length ? 'missing' : 'all'; }
 }
 function closeModals() { MODALS.forEach(m => $('#' + m).classList.add('hidden')); curModal = ''; }
-bindActions({ send: (cmd) => host && host.send(cmd), openModal, closeModals, sound: (k) => SFX[k] && SFX[k]() });
+bindActions({ send: (cmd) => host && host.send(cmd), openModal, closeModals, sound: (k) => SFX[k] && SFX[k](),
+  orderItem: (p) => { cart[p] = Math.max(cart[p] || 0, 1); openModal('whole'); } });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModals));
 document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'summary') closeModals(); }));
 const sigs = {};
@@ -877,98 +878,8 @@ function renderMissions() {
 const fmtGoal = (m, v) => m.fmt === 'money' ? `${money(v)} / ${money(m.n)}` : `${v}/${m.n}`;
 
 // ---------------------------------------------------------------- mail
-$('#mail-body').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-a]');
-  if (!b || b.disabled) return;
-  if (b.dataset.a === 'aside') host.send({ c: 'setAside', id: +b.dataset.id });
-  if (b.dataset.a === 'order') { cart[b.dataset.p] = Math.max(cart[b.dataset.p] || 0, 1); openModal('whole'); }
-  sigs.mail = '';
-});
-function renderMail() {
-  const s = S();
-  const sig = JSON.stringify([s.mail, s.stock]);
-  if (sig === sigs.mail || pointerHeld) return;
-  sigs.mail = sig;
-  const list = s.mail.filter(m => m.state === 'new' || m.state === 'ready');
-  let html = list.length ? '' : '<p class="hint">No letters right now. Neighbours write in the morning, so check back tomorrow! 💌</p>';
-  for (const m of list) {
-    const p = P(m.p), have = stockCount(s, m.p);
-    html += `<div class="letter"><div class="who">✉️ ${m.who}</div>
-      <p>Could you set aside <b>${m.n} × ${p.name}</b> ${pimg(p.id, 'pi sm')} for me? I'll pick them up this evening.</p>
-      <div class="acts"><span class="meta">Reward <b class="pos">${money(m.reward)}</b> · ${m.until > s.day ? 'due tomorrow' : 'due tonight'}</span>
-      ${m.state === 'ready' ? '<b class="pos">✅ Set aside · pick-up tonight</b>'
-        : `<span><button class="small-btn" data-a="order" data-p="${m.p}">Order</button>
-           <button class="pill-btn green small" data-a="aside" data-id="${m.id}" ${have >= m.n ? '' : 'disabled'}>Set aside (${have}/${m.n})</button></span>`}</div></div>`;
-  }
-  html += '<p class="hint">Set-aside items come from the stockroom. Requests are paid when you end the day.</p>';
-  $('#mail-body').innerHTML = iconize(html);
-}
 
 // ---------------------------------------------------------------- staff
-$('#staff-body').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-a]');
-  if (!b || b.disabled) return;
-  const c = { hire: 'hire', skill: 'skill', fire: 'fire' }[b.dataset.a];
-  if (c) host.send({ c, role: b.dataset.role, k: b.dataset.k, i: b.dataset.i != null ? +b.dataset.i : undefined });
-  SFX.click(); sigs.staff = '';
-});
-function workerStatus(s, role, w) {
-  const t = w.task;
-  if (role === 'janitor') return t ? '🧽 Mopping up' : s.mess.length ? '🚶 On the way' : '☕ All clean';
-  if (role === 'porter') return w.carry ? `📦 Carrying ${w.carry.length} box${w.carry.length > 1 ? 'es' : ''}` : t ? '🚶 Fetching boxes' : '☕ Waiting for deliveries';
-  if (role === 'stocker') return t && w.carry ? `🧺 Stocking ${P(w.carry[0].p).name}` : '☕ Shelves look good';
-  if (role === 'opener') return s.phase === 'closed' ? (t ? '☀️ Morning rounds' : '✅ Morning done') : '😴 Back tomorrow morning';
-  if (role === 'buyer') return '📋 Keeping an eye on stock';
-  if (role === 'bagger') return s.tills.some(t => t.op) ? '🛍️ Bagging at your till' : '☕ Waiting for you at the till';
-  return '';
-}
-const SKILL_ICON = { speed: 'clock', focus: 'scroll', charm: 'heart' };
-function renderStaff() {
-  const s = S();
-  const sig = JSON.stringify([s.staff, s.cashier, s.tills.map(t => [t.open, t.staff, !!t.op]), s.money, s.level, s.mess.length, s.phase]);
-  if (sig === sigs.staff || pointerHeld) return;
-  sigs.staff = sig;
-  const dots = (n) => `<span class="sk-dots">${Array.from({ length: D.SKILL_MAX }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
-  // one skill row: name, dots, what it does in this job, and a train button
-  const skillRow = (role, st, crew, k) => {
-    const lvl = crew ? crew.skills[k] : 1, cost = D.skillCost(st, lvl);
-    const btn = !crew ? '' : lvl >= D.SKILL_MAX ? '<span class="sk-max">Max</span>'
-      : `<button class="sk-up" data-a="skill" data-role="${role}" data-k="${k}" ${s.money >= cost ? '' : 'disabled'} title="Train ${D.SKILL_NAME[k]} to ${lvl + 1}">+ ${money(cost)}</button>`;
-    return `<div class="sk-row"><span class="sk-ico">${icon(SKILL_ICON[k])}</span><b>${D.SKILL_NAME[k]}</b>${dots(lvl)}${btn}
-      <span class="sk-note">${st.skills[k]}</span></div>`;
-  };
-  const card = (role, st, crew, opts = {}) => {
-    const locked = s.level < st.lvl, hired = !!crew && !opts.forHire;
-    const face = hasSpr('staff_' + role) ? `<img src="${sprURL('staff_' + role)}" alt="" draggable="false">` : `<span>${st.icon}</span>`;
-    const wage = D.staffWage(st, crew ? crew.skills : { speed: 1, focus: 1, charm: 1 });
-    return `<div class="job staff-card ${hired ? 'hired' : ''} ${locked ? 'locked' : ''}" style="--job:${st.color}">
-      <div class="sc-head"><div class="sc-face">${face}</div>
-        <div class="sc-who"><b class="sc-role">${opts.title || st.name}</b>
-          ${hired ? `<div class="sc-name">${escapeHtml(crew.name)}</div><div class="sc-trait">${escapeHtml(crew.trait)}</div>` : `<div class="sc-trait">${st.desc}</div>`}
-          ${hired && opts.status ? `<div class="status">${opts.status}</div>` : ''}</div></div>
-      <div class="sc-skills">${D.SKILLS.map(k => skillRow(role, st, hired ? crew : null, k)).join('')}</div>
-      <div class="sc-foot"><span class="sc-wage">Wage <b>${money(wage)}</b>/day${hired ? '' : ' to start'}</span>${opts.acts || ''}</div></div>`;
-  };
-  let html = `<p class="note-line">Helpers do their job on their own. Each has <b>Speed</b>, <b>Focus</b> and <b>Charm</b>: tap <b>+</b> to train a skill. Training makes them better at the job but raises their daily wage. Wages are paid at the end of each day (today: <b>${money(dailyWages(s))}</b>).</p><div class="jobs">`;
-  for (const [role, st] of Object.entries(D.STAFF)) {
-    if (role === 'cashier') continue;
-    const w = s.staff[role], locked = s.level < st.lvl;
-    const acts = locked ? `<span class="t want">Level ${st.lvl}</span>`
-      : w ? `<button class="small-btn" data-a="fire" data-role="${role}">Let go</button>`
-      : `<button class="pill-btn green small" data-a="hire" data-role="${role}" ${s.money >= st.cost ? '' : 'disabled'}>Hire ${money(st.cost)}</button>`;
-    html += card(role, st, w, { acts, status: w ? workerStatus(s, role, w) : '' });
-  }
-  // cashiers: one shared set of skills; hire or let go per till
-  const st = D.STAFF.cashier, any = s.tills.some(t => t.staff), lockedC = s.level < st.lvl;
-  const tillBtns = s.tills.map((t, i) => !t.open ? '' : t.staff
-    ? `<button class="small-btn" data-a="fire" data-role="cashier" data-i="${i}">Till ${i + 1}: let go</button>`
-    : `<button class="pill-btn green small" data-a="hire" data-role="cashier" data-i="${i}" ${s.money >= st.cost && !lockedC ? '' : 'disabled'}>Till ${i + 1}: hire ${money(st.cost)}</button>`).join('');
-  html += card('cashier', st, any ? s.cashier : null, { title: 'Cashiers', acts: lockedC ? `<span class="t want">Level ${st.lvl}</span>` : tillBtns,
-    status: any ? `Working ${s.tills.filter(t => t.staff).length} till${s.tills.filter(t => t.staff).length > 1 ? 's' : ''}` : '' });
-  html += '</div>';
-  $('#staff-body').innerHTML = iconize(html);
-}
-
 // ---------------------------------------------------------------- notebook
 $('#notebook-body').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]');
@@ -2102,13 +2013,11 @@ function frame(now) {
     else if (st.phase === 'summary') updateHUD();
     if (isOpen('whole')) renderWhole();
     if (isOpen('missions')) renderMissions();
-    if (isOpen('mail')) renderMail();
     { const o = openOrder(st), chip = $('#phone-chip');
       chip.classList.toggle('hidden', !o || view !== 'world');
       if (o) setText('#phone-chip', `📞 ${o.who}'s order · ${timeLeft(o.until, st.time)} left`); }
     if (isOpen('notebook')) renderNotebook();
     if (isOpen('stockroom')) renderStockroom();
-    if (isOpen('staff')) renderStaff();
     if (view === 'till') renderTill();
     if (view === 'edit') renderEdit();
     renderGhostTag();

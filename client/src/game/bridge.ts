@@ -15,6 +15,7 @@ export interface GameActions {
   openModal(name: string): void;
   closeModals(): void;
   sound(name: 'click' | 'coin' | 'cash'): void;
+  orderItem(p: string): void;   // put one in the wholesaler cart and open it
 }
 
 let snap: GameSnapshot = { state: null, view: 'title', modal: '' };
@@ -27,7 +28,7 @@ export function publishGame(next: Partial<GameSnapshot>): void {
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
 const noop = () => {};
-export const actions: GameActions = { send: noop, openModal: noop, closeModals: noop, sound: noop };
+export const actions: GameActions = { send: noop, openModal: noop, closeModals: noop, sound: noop, orderItem: noop };
 export function bindActions(a: Partial<GameActions>): void { Object.assign(actions, a); }
 
 // Selected values are plain data (numbers, strings, small arrays/objects), so comparing their JSON is

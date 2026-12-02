@@ -7,6 +7,8 @@ import './index.css';
 import { useGame } from '@/game/bridge';
 import { TodayPanel } from '@/panels/TodayPanel';
 import { PhonePanel } from '@/panels/PhonePanel';
+import { MailPanel } from '@/panels/MailPanel';
+import { StaffPanel } from '@/panels/StaffPanel';
 
 function Into({ el, children }: { el: string; children: ReactNode }) {
   const target = document.querySelector(el);
@@ -16,6 +18,8 @@ function Into({ el, children }: { el: string; children: ReactNode }) {
 const PANELS: Record<string, { el: string; C: () => ReactNode }> = {
   today: { el: '#today-body', C: TodayPanel },
   phone: { el: '#phone-body', C: PhonePanel },
+  mail: { el: '#mail-body', C: MailPanel },
+  staff: { el: '#staff-body', C: StaffPanel },
 };
 
 function App() {

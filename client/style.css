@@ -358,10 +358,6 @@ h2 { margin: 0; }
 .bdg .meta { font-size: 12px; color: var(--ink-soft); }
 .bdg .bar { height: 7px; background: var(--line); border-radius: 99px; overflow: hidden; }
 .bdg .bar div { height: 100%; background: var(--mint); }
-.letter { background: #fffaf0; border: 3px dashed #e7cfa8; border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
-.letter .who { font-weight: 700; color: #8b6ad8; }
-.letter p { margin: 6px 0; }
-.letter .acts { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .help-list { line-height: 1.55; padding-left: 20px; }
 .help-list li { margin-bottom: 6px; }
 
@@ -438,7 +434,7 @@ h2, h3, h4, b, .ribbon h2 { color: inherit; }
 .ribbon { border-radius: 20px 20px 0 0; margin-top: 0; box-shadow: inset 0 -4px 0 rgba(0,0,0,.08); }
 .ribbon h2 { color: #fff; letter-spacing: .5px; }
 .tab { font-weight: 600; }
-.row, .pcard, .bdg, .letter { box-shadow: 0 2px 0 rgba(120,84,56,.08); }
+.row, .pcard, .bdg { box-shadow: 0 2px 0 rgba(120,84,56,.08); }
 
 /* HUD pieces as paper */
 #goal-card { border-radius: 16px 16px 16px 4px; transform: rotate(-0.6deg); }
@@ -493,17 +489,6 @@ h2, h3, h4, b, .ribbon h2 { color: inherit; }
 
 /* Staff & jobs */
 .note-line { margin: 0 0 10px; color: var(--ink-soft); }
-.jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px; }
-.job {
-  display: grid; grid-template-columns: 56px 1fr; gap: 6px 12px; align-items: center; position: relative;
-  background: #fff; border: 3px solid var(--line); border-radius: 18px; padding: 10px 12px; border-left: 8px solid var(--job);
-}
-.job-ico { font-size: 32px; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--job) 25%, white); }
-.job-main b { font-size: 17px; }
-.job-acts { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
-.job.hired { background: color-mix(in srgb, var(--job) 8%, white); }
-.job.locked { opacity: .6; }
-.job .status { color: #2f9e6a; font-weight: 700; }
 .stars { color: #ffb400; letter-spacing: 1px; } .stars i { color: #e3d6c4; font-style: normal; }
 
 /* ---- End of day: receipt + notes ---- */
@@ -613,7 +598,6 @@ h2, h3, h4, b, .ribbon h2 { color: inherit; }
   .cat-item .i { font-size: 28px; }
   .ribbon h2 { font-size: 22px; }
   .cards { grid-template-columns: 1fr; }
-  .jobs { grid-template-columns: 1fr; }
   #dock-left, #dock-right { padding: 4px 5px; border-radius: 20px; gap: 4px; }
   .dock-btn.big { width: 58px; height: 60px; font-size: 10px; border-radius: 16px; }
   .dock-btn.big .ico { font-size: 25px; }
@@ -675,7 +659,7 @@ h1, h2, h3, h4, .ribbon h2, .btn, .pill-btn, .dock-btn, .day-btn, .back-btn, .ta
 .tab { font-size: var(--fs-sm); }
 .section-title { font-size: var(--fs-xs); }
 .row b, .pcard b, .job-main b, .bdg b { font-size: var(--fs-md); }
-.row .meta, .pcard .m, .job .meta, .bdg .meta, .letter p { font-size: var(--fs-sm); }
+.row .meta, .pcard .m, .bdg .meta { font-size: var(--fs-sm); }
 .price { font-size: var(--fs-md); }
 .sheet-foot .total b { font-size: var(--fs-xl); }
 .qty span { font-size: var(--fs-xl); }
@@ -1376,7 +1360,7 @@ body[data-view=till] #hud-tr > *:not(.money-pill) { display: none !important; }
 .sheet-body .hint, .sheet-body .section-title { color: #8a6a52; }
 .section-title { font-family: var(--display); letter-spacing: .5px; margin: 6px 4px 10px; }
 .rows { gap: 12px; }
-.row, .pcard, .job, .bdg, .letter {
+.row, .pcard, .bdg {
   background: #fffdf8; border: 0; border-left: 9px solid #7ec4e8; border-radius: 24px;
   box-shadow: 0 5px 0 rgba(120,84,56,.16), 0 10px 18px rgba(120,84,56,.08); padding: 12px 16px 12px 12px;
 }
@@ -1386,8 +1370,8 @@ body[data-view=till] #hud-tr > *:not(.money-pill) { display: none !important; }
 .row.done b { color: #6a8a6a; }
 .row.locked { border-left-color: #cbbba8; background: #f7f1e8; }
 .pcard { border-left-color: #f08a7a; gap: 6px 14px; }
-.row b, .pcard b, .job b, .letter b { font-family: var(--display); font-weight: 700; font-size: var(--fs-lg); color: #4a3b42; }
-.row .meta, .pcard .m, .job .meta, .letter p { font-family: var(--display); font-weight: 600; color: #8a7466; }
+.row b, .pcard b { font-family: var(--display); font-weight: 700; font-size: var(--fs-lg); color: #4a3b42; }
+.row .meta, .pcard .m { font-family: var(--display); font-weight: 600; color: #8a7466; }
 .pcard .m .cost, .row .cost { color: #e8625a; }
 .row .icon, .pcard .i {
   flex: 0 0 auto; width: 84px; height: 84px; border-radius: 24px; border: 0; background: #f6ecdd;
@@ -1398,7 +1382,7 @@ body[data-view=till] #hud-tr > *:not(.money-pill) { display: none !important; }
 .row .icon:has(> .ic-inline + .ic-inline) .ic-inline { width: 30px; height: 30px; margin: -2px; }
 .row .bar { height: 12px; border-radius: 99px; margin-top: 8px; background: #efe4d4; }
 .row .bar div { background: linear-gradient(90deg, #7fd39f, #4caf7d); border-radius: 99px; }
-.row .pill-btn, .job .pill-btn { padding: 10px 22px; font-size: var(--fs-md); }
+.row .pill-btn { padding: 10px 22px; font-size: var(--fs-md); }
 /* folder tabs */
 .tabs { gap: 6px; padding: 0 6px; }
 .tab { background: #e2c9a6; color: #8a6a52; border: 0; border-radius: 18px 18px 0 0; padding: 10px 20px 8px; font-size: var(--fs-md); font-weight: 600; box-shadow: inset 0 -4px 0 rgba(0,0,0,.06); }
@@ -1567,34 +1551,6 @@ img.spr-money { object-fit: contain; display: block; }
 .creator.names-only .cr-body .chip-opt { min-height: 44px; min-width: 88px; }
 
 /* staff cards: face, name and trait, three skills (dots, note, train), wage */
-.staff-card { display: grid; gap: 8px; align-content: start; }
-.sc-head { display: flex; gap: 10px; align-items: center; }
-.sc-face { width: 64px; height: 64px; flex: none; border-radius: 16px; overflow: hidden; display: grid; place-items: center; font-size: 34px;
-  background: color-mix(in srgb, var(--job) 22%, white); border: 2px solid color-mix(in srgb, var(--job) 45%, white); }
-.sc-face img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
-.sc-role { font-family: var(--display); font-size: var(--fs-lg); color: color-mix(in srgb, var(--job) 70%, #4a3529); }
-.sc-name { font-weight: 800; font-size: var(--fs-md); }
-.sc-trait { font-size: var(--fs-sm); color: var(--ink-soft); font-style: italic; }
-.sc-skills { display: grid; gap: 6px; background: color-mix(in srgb, var(--job) 7%, #fffaf0); border-radius: 14px; padding: 8px 10px; }
-.sk-row { display: grid; grid-template-columns: 24px 58px 1fr auto; align-items: center; column-gap: 8px; row-gap: 1px; }
-.sk-ico { width: 22px; height: 22px; }
-.sk-ico svg, .sk-ico img { width: 100%; height: 100%; }
-.sk-dots { display: flex; gap: 4px; }
-.sk-dots i { width: 13px; height: 13px; border-radius: 50%; background: #e6dccd; box-shadow: inset 0 -2px 0 rgba(0,0,0,.08); }
-.sk-dots i.on { background: #ffc94d; box-shadow: inset 0 -2px 0 #e0a52a; }
-.sk-note { grid-column: 2 / -1; font-size: 12.5px; color: var(--ink-soft); line-height: 1.25; }
-.sk-up { min-height: 32px; padding: 2px 10px; border-radius: 999px; border: 2px solid #fff; background: #86d9ad; color: #14513a;
-  font-family: var(--display); font-weight: 600; font-size: 13px; cursor: pointer; box-shadow: 0 2px 0 rgba(74,53,41,.18); }
-.sk-up:disabled { opacity: .5; cursor: default; }
-.sk-max { font-family: var(--display); font-weight: 600; font-size: 13px; color: #b07a10; }
-.sc-foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
-.sc-wage { font-size: var(--fs-sm); }
-@media (max-width: 760px) { .sk-up { min-height: 44px; } }
-.job.staff-card { display: flex; flex-direction: column; gap: 8px; grid-template-columns: none; }
-.job.staff-card > * { width: 100%; min-width: 0; }
-.jobs:has(.staff-card) { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
-.sc-foot .small-btn, .sc-foot .pill-btn { min-height: 44px; }
-.sk-up { white-space: nowrap; }
 
 /* confetti: a burst of paper bits that flutter down */
 .confetti { position: fixed; z-index: 70; width: 9px; height: 14px; border-radius: 2px; pointer-events: none;
