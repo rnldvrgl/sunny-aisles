@@ -415,8 +415,8 @@ const SPR_PX = 1.5 / 178;                  // world units per sheet pixel (the b
 // base = which way the ¾ and action drawings face (sideBase for the side view, if different); the other
 // way is the same drawing mirrored, so four views give all eight directions.
 const SPR_SETS = {
-  boy: { front: 'boy_front', q34: 'boy_3q', side: 'boy_side', back: 'boy_back', walk: ['boy_walk1', 'boy_walk2'], carry: ['boy_carry1'], mop: 'boy_mop', base: 'right' },
-  girl: { front: 'girl_front', q34: 'girl_3q', side: 'girl_side', sideBase: 'left', back: 'girl_back', walk: ['girl_walk1', 'girl_walk2'], carry: ['girl_carry1'], mop: 'girl_mop', base: 'right' },
+  boy: { front: 'boy_front', q34: 'boy_3q', side: 'boy_side', back: 'boy_back', walk: ['boy_walk1', 'boy_walk2'], carry: ['boy_carry1'], mop: ['boy_mop'], base: 'right' },
+  girl: { front: 'girl_front', q34: 'girl_3q', side: 'girl_side', sideBase: 'left', back: 'girl_back', walk: ['girl_walk1', 'girl_walk2'], carry: ['girl_carry1'], mop: ['girl_mop', 'girl_mop2'], base: 'right' },
   cashier: { front: 'staff_cashier', base: 'right' },
   janitor: { front: 'staff_janitor', base: 'left' }, porter: { front: 'staff_porter', base: 'left' }, stocker: { front: 'staff_stocker', base: 'right' },
   buyer: { front: 'staff_buyer', base: 'right' }, opener: { front: 'staff_opener', base: 'left' }, bagger: { front: 'staff_bagger', base: 'right' }, courier: { front: 'staff_courier', base: 'left' },
@@ -451,63 +451,91 @@ function buildSpriteChar(L) {
   const brm = !set.mop && hasSpr('x_broom') ? sprBoard('x_broom') : null;
   if (brm) { brm.scale.multiplyScalar(0.75); brm.center.set(0.5, 0.05); brm.position.set(0.2, 0, 0.03); brm.visible = false; brm.renderOrder = 2; root.add(brm); }
   if (bsk) { bsk.scale.multiplyScalar(0.62); bsk.center.set(0.5, 0.5); bsk.position.set(0.22, 0.48, 0.02); bsk.visible = false; bsk.renderOrder = 2; root.add(bsk); }
-  // Animation state: walk blends in and out, steps follow the walking pace, turning is a paper flip.
-  let t = Math.random() * 6, amt = 0, stride = 0, shown = '', lastMirror = null, flip = 1;
+  // Soap suds for mopping: a few bubbles that rise and fade by the mop head.
+  const suds = [];
+  if (set.mop) for (let k = 0; k < 5; k++) { const b = sprite(sudsTex(), 0.09); b.visible = false; b.renderOrder = 3; b.userData.t = k / 5; root.add(b); suds.push(b); }
+  // Animation state. Walking eases in and out and steps follow the pace. A change of drawing (turning,
+  // starting to walk) settles for a moment before it shows, so a character never flickers between
+  // views, and turning is a small pop rather than a paper flip.
+  let t = Math.random() * 6, amt = 0, stride = 0, shown = '', want = '', pend = 0, pop = 0, kindShown = '';
   return {
     root, sprite: true,
     setShadow(m) { shadow = m; },
     update(dt, o = {}) {
       const view = o.view || 'front', walking = !!o.walk;
       t += dt;
-      amt += ((walking ? 1 : 0) - amt) * Math.min(1, dt * 9);          // ease into and out of walking
-      if (walking) stride += dt * 3.6;                                   // ~3.6 steps a second
-      else stride = Math.round(stride);                                  // settle on a planted foot
+      amt += ((walking ? 1 : 0) - amt) * Math.min(1, dt * 9);
+      if (walking) stride += dt * 3.4;                                   // ~3.4 steps a second
+      else stride += (Math.round(stride) - stride) * Math.min(1, dt * 10);   // settle on a planted foot
       const step = Math.floor(stride) % 2;
       const v8 = o.view8 || view;
       // which way they're heading across the screen: +1 right, -1 left, 0 straight towards / away
       const horiz = ['fr', 'right', 'br'].includes(v8) ? 1 : ['fl', 'left', 'bl'].includes(v8) ? -1 : view === 'right' ? 1 : view === 'left' ? -1 : 0;
       const away = ['back', 'br', 'bl'].includes(v8) || view === 'back';
-      let name = set.front, base = set.base;
-      const mopping = o.action === 'mop' && !!set.mop, sweeping = o.action === 'mop' && !set.mop && !!brm;
-      if (mopping) name = set.mop;
-      else if (o.carry && set.carry) name = set.carry[0];
-      else if (away && set.back) { name = set.back; base = ''; }                 // the back view is symmetric
-      else if (walking && set.walk) name = set.walk[step];
-      else if (horiz && ['fr', 'fl'].includes(v8) && set.q34) name = set.q34;   // ¾: reads as 2.5D from above
+      const mops = set.mop ? [].concat(set.mop) : null;
+      const mopping = o.action === 'mop' && !!mops, sweeping = o.action === 'mop' && !mops && !!brm;
+      let name = set.front, base = set.base, kind = 'idle';
+      if (mopping) { name = mops[Math.floor(t * 2.6) % mops.length]; kind = 'mop'; }       // push, pull
+      else if (o.carry && set.carry) { name = set.carry[0]; kind = 'carry'; }
+      else if (away && set.back) { name = set.back; base = ''; }                           // the back view is symmetric
+      else if (walking && set.walk && horiz) { name = set.walk[step]; kind = 'walk'; }      // walk frames are drawn ¾ on
+      else if (horiz && ['fr', 'fl'].includes(v8) && set.q34) name = set.q34;               // ¾ reads as 2.5D from above
       else if (horiz && set.side) { name = set.side; base = set.sideBase || base; }
       else if (horiz && set.q34) name = set.q34;
-      // flip so the drawing faces where the character is heading
       const mirror = horiz > 0 ? base === 'left' : horiz < 0 ? base === 'right' : false;
-      if (lastMirror !== null && mirror !== lastMirror) flip = 0;        // turning around: squish through the middle
-      lastMirror = mirror;
-      flip = Math.min(1, flip + dt / 0.14);
       const key = name + (mirror ? '|m' : '');
-      if (key !== shown) { shown = key; body.material.map = sprTex(name, mirror); body.material.needsUpdate = true; }
+      // settle: a new facing shows after ~0.1 s; starting / stopping an action or a step shows at once
+      if (key !== want) { want = key; pend = 0; }
+      pend += dt;
+      const now = key !== shown && (kind !== kindShown || kind === 'walk' || kind === 'mop' || pend > 0.1);
+      if (now) {
+        if (kind === kindShown && kind !== 'walk' && kind !== 'mop') pop = 1;            // a turn: a small pop
+        shown = key; kindShown = kind; body.material.map = sprTex(name, mirror); body.material.needsUpdate = true;
+      }
+      const showName = shown.split('|')[0], showMirror = shown.endsWith('|m');
+      pop = Math.max(0, pop - dt / 0.16);
       const facesRight = horiz ? horiz > 0 : (base === 'right') !== mirror;
-      const dir = horiz;
-      // one hop per step: low on the planted foot, up between steps
+      // one soft hop per step: low on the planted foot, up between steps
       const hop = Math.abs(Math.sin(stride * Math.PI)) * amt;
-      const stretch = (hop - 0.5) * amt;                                  // squash on landing, stretch in the air
+      const stretch = (hop - 0.5) * amt;
       const breath = Math.sin(t * 2.4) * (1 - amt);
-      const sy = 1 + stretch * 0.07 + breath * 0.012, sx = (1 - stretch * 0.05 - breath * 0.008) * (0.15 + 0.85 * easeOut(flip));
-      body.position.y = hop * 0.055;
-      body.position.x = mopping ? Math.sin(t * 13) * 0.035 : 0;              // scrub, scrub
-      // lean into the walk, waddle from foot to foot (more for drawings without walk frames), sway a little when idle
-      const waddle = set.walk && walking ? 0.025 : 0.075;
-      body.material.rotation = -dir * 0.07 * amt + Math.sin(stride * Math.PI) * waddle * amt * (step ? 1 : -1) * 0.5
-        + Math.sin(t * 1.3) * 0.012 * (1 - amt) + (mopping ? Math.sin(t * 13) * 0.07 : 0);
-      const c = sprCanvas(name), k = SPR_PX * sprScale(name);
+      const popS = 1 - Math.sin(pop * Math.PI) * 0.06;
+      const sy = (1 + stretch * 0.05 + breath * 0.012) * (2 - popS), sx = (1 - stretch * 0.035 - breath * 0.008) * popS;
+      body.position.y = hop * 0.045;
+      body.position.x = mopping ? Math.sin(t * 2.6 * Math.PI) * 0.03 : 0;                 // the push and pull of the mop
+      // a gentle lean into the walk and a small sway from foot to foot (more when there are no walk frames)
+      const sway = kind === 'walk' ? 0.02 : 0.045;
+      body.material.rotation = -horiz * 0.035 * amt + Math.sin(stride * Math.PI) * sway * amt * (step ? 1 : -1) * 0.5
+        + Math.sin(t * 1.3) * 0.01 * (1 - amt) + (mopping ? Math.sin(t * 2.6 * Math.PI) * 0.025 : 0);
+      const c = sprCanvas(showName), k = SPR_PX * sprScale(showName);
       body.scale.set(c.width * k * sx, c.height * k * sy, 1);
-      if (shadow) shadow.scale.setScalar(1 - hop * 0.18);
+      if (shadow) shadow.scale.setScalar(1 - hop * 0.15);
+      // suds rise by the mop head while mopping
+      const mopX = (showMirror ? 1 : -1) * 0.32;
+      for (const b of suds) {
+        b.visible = mopping;
+        if (!mopping) continue;
+        b.userData.t = (b.userData.t + dt * 0.9) % 1;
+        const u = b.userData.t, j = suds.indexOf(b);
+        b.position.set(mopX + Math.sin(j * 2.1 + u * 4) * 0.12, 0.05 + u * 0.35, 0.08);
+        b.material.opacity = Math.sin(u * Math.PI) * 0.9;
+        const r = 0.05 + 0.05 * Math.sin(u * Math.PI); b.scale.set(r, r, 1);
+      }
       if (box) { box.visible = !!o.carry && !set.carry; box.position.y = 0.62 + body.position.y; }
       if (brm) {
         brm.visible = sweeping;
-        if (sweeping) { brm.material.rotation = Math.sin(t * 13) * 0.35 + (facesRight ? -0.25 : 0.25); brm.position.x = (facesRight ? 0.22 : -0.22) + Math.sin(t * 13) * 0.05; }
+        if (sweeping) { brm.material.rotation = Math.sin(t * 2.6 * Math.PI) * 0.3 + (facesRight ? -0.25 : 0.25); brm.position.x = (facesRight ? 0.22 : -0.22) + Math.sin(t * 2.6 * Math.PI) * 0.05; }
       }
       if (bsk) { bsk.visible = !!o.basket && !set.hasBasket; bsk.position.y = 0.48 + body.position.y; bsk.position.x = facesRight ? 0.22 : -0.22; }
     },
   };
 }
+// A soap bubble: pale blue with a white shine.
+const sudsTex = () => canvasTex('suds', 64, 64, (g) => {
+  g.fillStyle = 'rgba(214,238,255,.85)'; g.beginPath(); g.arc(32, 32, 26, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(120,170,210,.9)'; g.lineWidth = 4; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.arc(23, 22, 7, 0, 7); g.fill();
+});
 const easeOut = (u) => 1 - (1 - u) * (1 - u);
 // Without the art (the sheets failed to load), a plain capsule in the character's colour stands in.
 function buildPlaceholder(L) {
