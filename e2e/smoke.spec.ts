@@ -16,14 +16,15 @@ async function boot(page: Page, path: string, prefs: Partial<typeof PREFS> = {})
   }, { ...PREFS, ...prefs });
   // Don't wait for 'load': web fonts from the CDN can be slow. Wait for the game module instead.
   await page.goto(path, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.__game);
+  // poll on a timer: the default per-animation-frame polling can starve while software WebGL is busy
+  await page.waitForFunction(() => window.__game, null, { polling: 250 });
   return errors;
 }
 
 test('solo: the shop loads and the till opens', async ({ page }) => {
   const errors = await boot(page, '/?solo');
   await expect(page.locator('#game')).toBeVisible();
-  await page.waitForFunction(() => window.__game?.host?.state?.players?.me);
+  await page.waitForFunction(() => window.__game?.host?.state?.players?.me, null, { polling: 250 });
   const s = await page.evaluate(() => { const s = window.__game.host!.state; return { v: s.v, day: s.day, phase: s.phase, rng: typeof s.rng }; });
   expect(s).toEqual({ v: SAVE_V, day: 1, phase: 'closed', rng: 'number' });
 
@@ -45,7 +46,7 @@ async function centre(locator: Locator): Promise<{ x: number; y: number }> {
 
 test('guide: while Lola points at something, taps elsewhere are blocked', async ({ page }) => {
   const errors = await boot(page, '/?solo', { coachOff: false });
-  await page.waitForFunction(() => window.__game?.host?.state?.players?.me);
+  await page.waitForFunction(() => window.__game?.host?.state?.players?.me, null, { polling: 250 });
   await expect.poll(() => blocking(page)).toBe(true);   // step one points at Build
 
   // Tapping the Till button behind the guide does nothing...
