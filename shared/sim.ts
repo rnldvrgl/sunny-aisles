@@ -118,7 +118,28 @@ export function restoreGame(raw: SaveData): S {
   delete s.stocker;
   for (const w of workers(s)) { const h = STAFF[w.role].home; if (h) { w.x = h[0] + 0.5; w.y = h[1] + 0.5; } w.task = null; w.carry = null; }
   if (s.phase === 'open' || s.phase === 'closing') s.phase = 'after';
+  pruneUnknown(s);
   return s;
+}
+
+// Content changes between versions: a product, fixture or decor type can be renamed or retired. A save
+// that still mentions one would crash wherever the game looks it up, so drop what's no longer in the data:
+// shelves keep their space (the row is emptied), boxes, letters and orders for it go away.
+function pruneUnknown(s: S): void {
+  const isProd = (p: unknown): p is string => typeof p === 'string' && !!PRODUCT_BY_ID[p];
+  s.fixtures = s.fixtures.filter(f => isKey(FIXTURES, f.type));
+  for (const f of s.fixtures) {
+    const n = FIXTURES[f.type].rows;
+    f.rows = Array.from({ length: n }, (_, i) => { const r = f.rows[i]; return r && isProd(r.p) ? r : { p: null, n: 0 }; });
+  }
+  s.decor = s.decor.filter(d => isKey(DECOR, d.type));
+  s.stock = s.stock.filter(b => isProd(b.p));
+  s.pallet = s.pallet.filter(b => isProd(b.p));
+  s.deliveries = s.deliveries.filter(b => isProd(b.p));
+  s.mail = s.mail.filter(m => isProd(m.p));
+  if (s.phone) s.phone = s.phone.filter(o => o.items.every(i => isProd(i.p)));
+  if (s.today) for (const v of s.today.visits) v.wants = v.wants.filter(w => isProd(w.p));
+  for (const id of Object.keys(s.prices)) if (!isProd(id)) delete s.prices[id];
 }
 
 const workers = (s: S): Worker[] => Object.values(s.staff).filter((w): w is Worker => !!w);

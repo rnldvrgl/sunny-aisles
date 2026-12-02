@@ -288,7 +288,8 @@ export function productCanvas(id) {
     const s = sprCanvas(sn), k = Math.min(116 / s.width, 112 / s.height);
     g.imageSmoothingQuality = 'high';
     g.drawImage(s, 64 - s.width * k / 2, 121 - s.height * k, s.width * k, s.height * k);
-  } else (PRODUCTS_ART[id] || PRODUCTS_ART.flour)(g);
+  } else if (PRODUCTS_ART[id]) PRODUCTS_ART[id](g);
+  else genericPack(g, PROD_ICON[id] || '🛒');   // a product with no art yet: a plain packet with its emoji
   prodCache.set(id, c);
   return c;
 }
@@ -419,8 +420,17 @@ const EMOJI_ICON = {
   '🎵': 'music', '🌟': 'star', '📒': 'notebook', '💸': 'cash', '🧤': 'sponge', '🧻': 'box', '👣': 'walk', '😺': 'cat', '😻': 'cat', '🤖': 'person',
 };
 // product emoji → the product's own drawing
-let PROD_EMOJI = null;
-export function setProductEmoji(list) { PROD_EMOJI = Object.fromEntries(list.map(p => [p.icon, p.id])); }
+let PROD_EMOJI = null, PROD_ICON = {};
+export function setProductEmoji(list) { PROD_EMOJI = Object.fromEntries(list.map(p => [p.icon, p.id])); PROD_ICON = Object.fromEntries(list.map(p => [p.id, p.icon])); }
+// Stand-in art for a new product until it has a painted sprite (PROD_SPR) or a drawing (PRODUCTS_ART):
+// a cream packet with a coloured band and the product's emoji, so it's clearly that item, not another.
+function genericPack(g, emoji) {
+  const p = () => { g.beginPath(); g.roundRect(28, 18, 72, 98, 12); };
+  p(); ink(g, '#fff5e1');
+  g.save(); p(); g.clip(); g.fillStyle = '#9fd3bd'; g.fillRect(28, 18, 72, 20); g.restore(); p(); g.stroke();
+  g.font = '44px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(emoji, 64, 78);
+}
 const EMOJI_RE = /\p{Extended_Pictographic}\uFE0F?/gu;
 export const iconize = (html) => String(html).replace(EMOJI_RE, (e) => {
   const k = EMOJI_ICON[e] || EMOJI_ICON[e.replace('\uFE0F', '')] || EMOJI_ICON[e + '\uFE0F'];
