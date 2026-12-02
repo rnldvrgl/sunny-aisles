@@ -10,7 +10,7 @@
     "start": "npm run build && node server.ts",
     "serve": "node server.ts",
     "test": "node --test test/*.test.ts",
-    "typecheck": "tsc -p .",
+    "typecheck": "tsc -p . && node scripts/check-names.ts",
     "test:e2e": "playwright test"
   },
   "engines": {

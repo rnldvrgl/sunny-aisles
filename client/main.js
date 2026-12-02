@@ -826,45 +826,7 @@ function renderWhole() {
 }
 
 // ---------------------------------------------------------------- missions
-function renderMissions() {
-  const s = S(), tab = tabs.missions;
-  const sig = JSON.stringify([tab, s.story, s.daily, s.stats, s.ach, s.life, s.level, s.money]);
-  if (sig === sigs.missions || pointerHeld) return;
-  sigs.missions = sig;
-  let html = '';
-  if (tab === 'story') {
-    html += '<div class="rows">';
-    STORY.forEach((m, i) => {
-      if (i < s.story - 3 || i > s.story + 2) return;
-      const st = i < s.story ? 'done' : i === s.story ? 'active' : 'future';
-      const v = Math.min(m.n, m.val(s));
-      html += `<div class="row ${st}"><div class="icon">${i < s.story ? '✅' : m.icon}</div><div class="grow"><b>${st === 'future' ? '???' : m.text}</b>
-        <div class="meta">Reward ${money(m.money)}${m.xp ? ` · ${m.xp} XP` : ''}${st === 'active' ? ` · ${fmtGoal(m, v)}` : ''}</div>
-        ${st === 'active' ? `<div class="bar"><div style="width:${Math.round(v / m.n * 100)}%"></div></div>` : ''}</div></div>`;
-    });
-    html += `</div><p class="hint">${Math.min(s.story, STORY.length)}/${STORY.length} goals complete${s.story >= STORY.length ? ' · 🎉 Your shop is the pride of the town!' : ''}</p>`;
-  } else if (tab === 'daily') {
-    const goals = D.starGoals(s.level);
-    html += `<div class="section-title">Today's stars · serve customers</div><div class="rows">${goals.map((g, i) => `<div class="row ${s.stats.served >= g ? 'done' : ''}"><div class="icon">${'⭐'.repeat(i + 1)}</div><div class="grow"><b>Serve ${g} customers</b><div class="meta">${Math.min(g, s.stats.served)}/${g} · +${money(D.starBonus(s.level))} at the end of the day</div></div></div>`).join('')}</div>`;
-    html += '<div class="section-title">Daily goals</div><div class="rows">';
-    for (const g of s.daily) {
-      const v = Math.min(g.n, dailyProgress(s, g));
-      html += `<div class="row ${g.done ? 'done' : ''}"><div class="icon">${g.done ? '✅' : '📌'}</div><div class="grow"><b>${g.text}</b>
-        <div class="meta">${g.done ? 'Done!' : `${v}/${g.n}`} · +${money(g.money)}</div><div class="bar"><div style="width:${Math.round(v / g.n * 100)}%"></div></div></div></div>`;
-    }
-    html += '</div><p class="hint">New daily goals every morning.</p>';
-  } else {
-    html += '<div class="badges">';
-    for (const a of ACHIEVEMENTS) {
-      const got = !!s.ach[a.id], v = Math.min(a.n, a.val(s));
-      html += `<div class="bdg ${got ? 'got' : ''}"><div class="icon">${a.icon}</div><b>${a.name}</b><div class="meta">${a.text}</div>
-        ${got ? '<div class="meta pos">Unlocked</div>' : `<div class="bar"><div style="width:${Math.round(v / a.n * 100)}%"></div></div>`}</div>`;
-    }
-    html += `</div><p class="hint">${Object.keys(s.ach).length}/${ACHIEVEMENTS.length} · each pays ${D.peso(25 * D.PESO, false)}</p>`;
-  }
-  $('#missions-body').innerHTML = iconize(html);
-}
-const fmtGoal = (m, v) => m.fmt === 'money' ? `${money(v)} / ${money(m.n)}` : `${v}/${m.n}`;
+const fmtGoal = (m, v) => m.fmt === 'money' ? `${money(v)} / ${money(m.n)}` : `${v}/${m.n}`;   // goal card progress
 
 // ---------------------------------------------------------------- mail
 
@@ -1937,7 +1899,6 @@ function frame(now) {
     else if (view === 'till') updateHUD();
     else if (st.phase === 'summary') updateHUD();
     if (isOpen('whole')) renderWhole();
-    if (isOpen('missions')) renderMissions();
     { const o = openOrder(st), chip = $('#phone-chip');
       chip.classList.toggle('hidden', !o || view !== 'world');
       if (o) setText('#phone-chip', `📞 ${o.who}'s order · ${timeLeft(o.until, st.time)} left`); }

@@ -10,6 +10,7 @@ import { PhonePanel } from '@/panels/PhonePanel';
 import { MailPanel } from '@/panels/MailPanel';
 import { StaffPanel } from '@/panels/StaffPanel';
 import { NotebookPanel } from '@/panels/NotebookPanel';
+import { MissionsPanel } from '@/panels/MissionsPanel';
 
 function Into({ el, children }: { el: string; children: ReactNode }) {
   const target = document.querySelector(el);
@@ -22,6 +23,7 @@ const PANELS: Record<string, { el: string; C: () => ReactNode }> = {
   mail: { el: '#mail-body', C: MailPanel },
   staff: { el: '#staff-body', C: StaffPanel },
   notebook: { el: '#notebook-body', C: NotebookPanel },
+  missions: { el: '#missions-body', C: MissionsPanel },
 };
 
 function App() {
