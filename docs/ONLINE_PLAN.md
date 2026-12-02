@@ -28,7 +28,7 @@ users/{uid}
   settings    { muted, coachOff }
 
 saves/{uid}
-  v           save format version (currently 6; old saves are upgraded by migrate() in shared/sim.js)
+  v           save format version (currently 6; old saves are upgraded by migrate() in shared/sim.ts)
   updatedAt   server timestamp
   device      short device label ("Chrome on Windows")
   summary     { day, level, money, shopName }      shown in the "which save?" prompt

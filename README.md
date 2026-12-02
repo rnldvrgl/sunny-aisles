@@ -110,7 +110,7 @@ A new game starts with the **character creator**: pick your shopkeeper (skin, ha
   - 💌 mail requests from neighbours: set items aside, get paid at day end.
   - 22 achievements.
 - **The shop cat:** you can pet it.
-- **Look and money:** chibi anime characters with cel shading, and Philippine pesos throughout. Customers pay with ₱20–₱1,000 notes, and you count change from ₱1,000 notes down to 25-sentimo coins. The balance numbers in `shared/data.js` are in units scaled by `PESO` (×50).
+- **Look and money:** chibi anime characters with cel shading, and Philippine pesos throughout. Customers pay with ₱20–₱1,000 notes, and you count change from ₱1,000 notes down to 25-sentimo coins. The balance numbers in `shared/data.ts` are in units scaled by `PESO` (×50).
 
 ## Controls
 
