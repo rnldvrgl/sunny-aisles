@@ -37,7 +37,6 @@ export const SPR = {
   f_shelf: [76, 1109, 160, 221, 0, 0.4977],
   f_fridge: [635, 1109, 132, 216, 0, 0.4954],
   f_dairy: [794, 1109, 134, 216, 0, 0.4954],
-  coin_10: [1637, 1212, 56, 49, 0, 0.5102],
   coin_stack: [1774, 1209, 57, 51, 0, 0.5098],
   o_lamp: [2316, 1092, 39, 160, 0, 0.4875],
   o_sunrain: [2612, 1087, 105, 164, 0, 0.4939],
@@ -171,14 +170,43 @@ export const sheetReady = Promise.all(SRCS.map((src, i) => new Promise((res) => 
   im.onerror = () => res(false);          // the game falls back to its drawn art
   im.src = src;
 })));
+// Sprites drawn in code, in the painted style, for things the sheets don't have (or got wrong).
+// name → [width, height, scale, draw(g, w, h)]; they behave like sheet sprites everywhere.
+const INK = '#4a2c22';
+// A slightly tilted coin like the painted ones: an edge underneath, a ring, a centre, a shine and the value.
+function drawCoin(g, W, H, ring, ringEdge, centre, text, textCol) {
+  const cx = W / 2, cy = H * 0.46, rx = W * 0.46, ry = H * 0.42, depth = H * 0.07, lw = W * 0.022;
+  g.lineJoin = 'round'; g.strokeStyle = INK; g.lineWidth = lw;
+  const ell = (y, sx, sy) => { g.beginPath(); g.ellipse(cx, y, rx * sx, ry * sy, 0, 0, Math.PI * 2); };
+  g.fillStyle = ringEdge; ell(cy + depth, 1, 1); g.fill(); g.stroke();
+  g.fillRect(cx - rx, cy, rx * 2, depth);
+  g.beginPath(); g.moveTo(cx - rx, cy); g.lineTo(cx - rx, cy + depth); g.moveTo(cx + rx, cy); g.lineTo(cx + rx, cy + depth); g.stroke();
+  g.fillStyle = ring; ell(cy, 1, 1); g.fill(); g.stroke();
+  g.lineWidth = lw * 0.6; ell(cy, 0.9, 0.9); g.stroke();
+  g.fillStyle = centre; ell(cy, 0.62, 0.62); g.fill(); g.lineWidth = lw * 0.8; g.stroke();
+  g.save(); ell(cy, 1, 1); g.clip();                       // a soft diagonal shine
+  g.fillStyle = 'rgba(255,255,255,.28)'; g.beginPath(); g.moveTo(cx - rx * 0.2, cy - ry); g.lineTo(cx + rx * 0.25, cy - ry); g.lineTo(cx - rx * 0.35, cy + ry); g.lineTo(cx - rx * 0.8, cy + ry); g.fill();
+  g.restore();
+  g.font = `700 ${Math.round(H * 0.3)}px Fredoka, Nunito, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = lw * 0.9; g.strokeStyle = INK; g.strokeText(text, cx, cy + H * 0.02); g.fillStyle = textCol; g.fillText(text, cx, cy + H * 0.02);
+}
+const DRAWN = {
+  // ₱10: silver ring, gold centre (the ₱20 on the sheet is the other way round, so they're easy to tell apart)
+  coin_10: [316, 300, 0.5, (g, w, h) => drawCoin(g, w, h, '#d9dde3', '#a9afb8', '#f2cf6c', '₱10', '#a8740f')],
+};
 // how much a sprite is scaled to match the main sheet's size
-export const sprScale = (name) => (SPR[name] && SPR[name][5]) || 1;
-export const hasSpr = (name) => !!(SPR[name] && imgs[SPR[name][4] || 0]);
+export const sprScale = (name) => (DRAWN[name] ? DRAWN[name][2] : SPR[name] && SPR[name][5]) || 1;
+export const hasSpr = (name) => !!(DRAWN[name] || (SPR[name] && imgs[SPR[name][4] || 0]));
 const cache = new Map();
 // A canvas holding one sprite (optionally mirrored), with a little padding.
 export function sprCanvas(name, mirror = false) {
   const k = name + (mirror ? '|m' : '');
   if (cache.has(k)) return cache.get(k);
+  if (DRAWN[name]) {
+    const [w, h, , draw] = DRAWN[name], c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); if (mirror) { g.translate(w, 0); g.scale(-1, 1); }
+    draw(g, w, h); cache.set(k, c); return c;
+  }
   const b = SPR[name]; const im = b && imgs[b[4] || 0]; if (!im) return null;
   const [x, y, w, h] = b, P = 2, c = document.createElement('canvas');
   c.width = w + P * 2; c.height = h + P * 2;

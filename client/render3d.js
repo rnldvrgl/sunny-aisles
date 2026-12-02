@@ -312,6 +312,30 @@ const moneyTex = (v) => canvasTex('money:' + v, 240, 132, (g) => {
   g.font = '700 30px Fredoka, sans-serif'; g.fillText('₱', -52, 3);
   g.restore();
 });
+// A bank card (credit-card shape, 1.586:1): pastel face, chip, contactless waves and a row of dots.
+const cardTex = () => canvasTex('card', 254, 160, (g) => {
+  g.lineJoin = 'round';
+  const grd = g.createLinearGradient(0, 0, 254, 160); grd.addColorStop(0, '#9fd3f0'); grd.addColorStop(1, '#7eb6e8');
+  g.fillStyle = grd; g.beginPath(); g.roundRect(6, 6, 242, 148, 18); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.22)'; g.beginPath(); g.moveTo(130, 6); g.lineTo(248, 6); g.lineTo(248, 70); g.fill();
+  g.lineWidth = 6; g.strokeStyle = '#4a2c22'; g.beginPath(); g.roundRect(6, 6, 242, 148, 18); g.stroke();
+  g.fillStyle = '#ffd36b'; g.lineWidth = 4; g.beginPath(); g.roundRect(26, 50, 44, 34, 7); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(26, 67); g.lineTo(70, 67); g.moveTo(48, 50); g.lineTo(48, 84); g.lineWidth = 2.5; g.stroke();
+  g.lineWidth = 4; for (const r of [10, 17, 24]) { g.beginPath(); g.arc(88, 67, r, -0.6, 0.6); g.stroke(); }
+  g.fillStyle = '#4a2c22'; for (let k = 0; k < 4; k++) for (let d = 0; d < 4; d++) { g.beginPath(); g.arc(30 + k * 46 + d * 9, 118, 3, 0, 7); g.fill(); }
+  g.fillStyle = '#ff8fab'; g.beginPath(); g.arc(206, 38, 15, 0, 7); g.fill(); g.fillStyle = '#ffd36b'; g.beginPath(); g.arc(224, 38, 15, 0, 7); g.fill();
+});
+// The money a customer hands over: every note fanned out, coins in front (same split as the change).
+function splitCash(amt) { const out = []; let r = Math.round(amt * 100) / 100; for (const v of D.DENOMS) while (r >= v - 1e-6 && out.length < 7) { out.push(v); r = Math.round((r - v) * 100) / 100; } return out; }
+const cashFanTex = (amt) => canvasTex('cashfan:' + amt, 360, 230, (g) => {
+  const parts = splitCash(amt), notes = parts.filter(v => v >= 50), coins = parts.filter(v => v < 50);
+  const piece = (v) => { const sn = v === 0.25 ? 'coin_025' : (v >= 50 ? 'note_' : 'coin_') + v; return hasSpr(sn) ? sprCanvas(sn) : moneyTex(v).image; };
+  notes.forEach((v, i) => {
+    const c = piece(v), w = 210, h = w * c.height / c.width, a = notes.length > 1 ? -0.28 + 0.56 * i / (notes.length - 1) : -0.08;
+    g.save(); g.translate(160, 150); g.rotate(a); g.drawImage(c, -w / 2, -h - 6, w, h); g.restore();
+  });
+  coins.forEach((v, i) => { const c = piece(v), d = 78; g.drawImage(c, 190 + i * 36 - (coins.length - 1) * 8, 140 - (i % 2) * 10, d, d * c.height / c.width); });
+});
 const bez3 = (out, a, b, c, d, u) => {
   const v = 1 - u;
   return out.set(
@@ -1740,12 +1764,13 @@ export class World {
     T.open += (want - T.open) * Math.min(1, dt * 7);
     T.drawer.position.x = 2.27 - T.open * 0.42;
     T.readerLight.material.emissiveIntensity = 0.4 + (T.glow || 0) * 2; T.glow = Math.max(0, (T.glow || 0) - dt * 1.5);
-    { const card = st.stage === 'pay' && st.method === 'card', tsig = card + '|' + st.total + '|' + (T.glow > 0) + '|' + (this.paying ? 1 : 0);
+    { const card = st.stage === 'pay' && st.method === 'card', tsig = card + '|' + st.total + '|' + (T.cardPhase || '') + '|' + (T.dots || 0) + '|' + (T.glow > 0.6);
       if (tsig !== T.tsig) {
         T.tsig = tsig; const g2 = T.tcan.getContext('2d');
-        g2.fillStyle = T.glow > 0 ? '#c9f2d6' : '#e3f6ef'; g2.fillRect(0, 0, 256, 176);
+        g2.fillStyle = T.cardPhase === 'ok' || T.glow > 0.6 ? '#c9f2d6' : T.cardPhase === 'wait' ? '#fff4d6' : '#e3f6ef'; g2.fillRect(0, 0, 256, 176);
         g2.fillStyle = '#2f4858'; g2.textAlign = 'center';
-        if (T.glow > 0) { g2.font = '700 40px Fredoka, sans-serif'; g2.fillText('Approved ✓', 128, 104); }
+        if (T.cardPhase === 'ok' || T.glow > 0.6) { g2.font = '700 40px Fredoka, sans-serif'; g2.fillText('Approved ✓', 128, 104); }
+        else if (T.cardPhase === 'wait') { g2.font = '700 34px Fredoka, sans-serif'; g2.fillText('Processing' + '.'.repeat(T.dots || 1), 128, 100); }
         else if (card) { g2.font = '600 24px Fredoka, sans-serif'; g2.fillText('AMOUNT', 128, 46); g2.font = '700 46px Fredoka, sans-serif'; g2.fillText(D.peso(st.total), 128, 104); g2.font = 'italic 600 24px Fredoka, sans-serif'; g2.fillText(this.paying ? 'Reading…' : 'Swipe card', 128, 150); }
         else { g2.font = '600 30px Fredoka, sans-serif'; g2.fillText('Card ready', 128, 100); }
         T.ttex.needsUpdate = true;
@@ -1813,8 +1838,9 @@ export class World {
     const cust = st.cust != null && this.chars.get('c' + st.cust);
     if (this.paying && T.hand.visible) { /* animating */ }
     else if (cust && st.stage === 'pay') {
-      const bills = st.method === 'card' ? 'card' : [1000, 500, 200, 100, 50, 20].find(v => v <= st.given) || 20;
-      setSprite(T.hand, moneyTex(bills), focused ? 0.3 : 0.24);
+      // a palm-sized card, or the actual notes and coins they're paying with
+      const card = st.method === 'card';
+      setSprite(T.hand, card ? cardTex() : cashFanTex(st.given), card ? (focused ? 0.12 : 0.1) : (focused ? 0.19 : 0.16));
       T.hand.position.set(cust.root.position.x - 0.45, 0.8 + Math.sin(this.t * 5) * 0.025, cust.root.position.z + 0.15);
       T.hand.material.rotation = Math.sin(this.t * 3) * 0.08;
     } else T.hand.visible = false;
@@ -1939,17 +1965,42 @@ export class World {
     const p = this.project(h.position.x, h.position.y, h.position.z);
     return Math.hypot(p.x - cx, p.y - cy) < 110;
   }
-  // card: it moves onto the reader, swipes twice, the light turns green, then done()
+  // card: a little scene in four beats. The card arcs from the customer's hand to the reader, lying
+  // along the slot; one quick swipe (dipping into the slot, with a motion trail); the screen reads
+  // "Processing" with counting dots while the light breathes; "Approved ✓" and a green flash (done() fires
+  // here: beep, sale done); then the card hops back to the customer and is put away.
   payCard(i, done) {
-    const T = this.tills[i], h = T.hand, from = h.position.clone(), r = v3(2.33, 0.97 - 0.2 + 0.09, T.ty + 0.5);
-    this.paying = true;
-    const w0 = h.scale.x, h0 = h.scale.y;
-    this.anim(1.1, (u) => {
-      const f = 1 - 0.55 * Math.min(1, u / 0.35); h.scale.set(w0 * f, h0 * f, 1);
-      if (u < 0.35) { const k = u / 0.35; h.position.lerpVectors(from, r, 1 - (1 - k) ** 3); h.position.y += Math.sin(k * Math.PI) * 0.15; }
-      else { const k = (u - 0.35) / 0.65; h.position.set(r.x, r.y, r.z + (k < 0.5 ? k * 2 : 2 - k * 2) * 0.26); }   // swipe along the slot and back
-      h.material.rotation = -0.2;
-    }, () => { T.glow = 1; this.paying = false; done(); });
+    const T = this.tills[i], h = T.hand, from = h.position.clone();
+    const slot = v3(2.33, 0.97, T.ty + 0.46), slotEnd = v3(2.33, 0.97, T.ty + 0.8);   // the swipe slot runs across the screen
+    this.paying = true; T.cardPhase = 'read';
+    if (!T.trail) T.trail = [0.35, 0.15].map(o => { const s = sprite(cardTex(), 0.1); s.material = s.material.clone(); s.material.opacity = o; s.material.transparent = true; s.renderOrder = 5; s.visible = false; this.scene.add(s); return s; });
+    const w0 = h.scale.x, h0 = h.scale.y, ease = (k) => 1 - (1 - k) ** 3;
+    const hist = [];
+    this.anim(0.75, (u) => {
+      if (u < 0.6) {                                                    // 1) to the reader
+        const k = ease(u / 0.6);
+        h.position.lerpVectors(from, slot, k); h.position.y += Math.sin(k * Math.PI) * 0.18;
+        h.material.rotation = -0.15 * (1 - k);                          // straightens to run along the slot
+        const f = 1 - 0.2 * k; h.scale.set(w0 * f, h0 * f, 1);
+      } else {                                                          // 2) one quick swipe
+        const k = (u - 0.6) / 0.4, e = k * k * (3 - 2 * k);
+        h.position.lerpVectors(slot, slotEnd, e); h.position.y -= Math.sin(k * Math.PI) * 0.03;
+        hist.unshift(h.position.clone());
+        T.trail.forEach((s, j) => { const p = hist[(j + 1) * 2]; s.visible = !!p; if (p) { s.position.copy(p); s.scale.copy(h.scale); s.material.rotation = h.material.rotation; } });
+      }
+    }, () => {
+      T.trail.forEach(s => { s.visible = false; });
+      T.cardPhase = 'wait';                                             // 3) processing
+      this.anim(0.7, (u) => { T.dots = 1 + Math.floor(u * 6) % 3; T.glow = 0.25 + 0.25 * Math.sin(u * Math.PI * 4); }, () => {
+        T.cardPhase = 'ok'; T.glow = 1; done();                          // approved
+        const back = from.clone(), at = h.position.clone();             // 4) back to the customer
+        this.anim(0.5, (u) => {
+          const k = ease(u), f = (0.8 + 0.2 * k) * (1 - u * 0.5);
+          h.position.lerpVectors(at, back, k); h.position.y += Math.sin(k * Math.PI) * 0.14;
+          h.material.rotation = -0.15 * k; h.scale.set(w0 * f, h0 * f, 1);
+        }, () => { h.visible = false; this.paying = false; T.cardPhase = ''; });
+      });
+    });
   }
   // cash: the note flies into the register drawer, which slides open
   payCash(i, done) {

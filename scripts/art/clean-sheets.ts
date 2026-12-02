@@ -20,8 +20,12 @@ const only = process.argv[2];
 let js = readFileSync(SHEET_JS, 'utf8');
 const srcs: string[] = JSON.parse(js.match(/const SRCS = (\[[^\]]*\]);/)![1]);
 type Box = [number, number, number, number, number, number];
+// only the SPR table: other tables in sheet.js (sprites drawn in code) look alike but aren't boxes
+const sprStart = js.indexOf('export const SPR = {');
+if (sprStart < 0 || js.indexOf('\n};', sprStart) < 0) throw new Error('SPR table not found in sheet.js');
+const sprBlock = () => js.slice(sprStart, js.indexOf('\n};', sprStart));
 const spr = new Map<string, Box>();
-for (const m of js.matchAll(/^\s+(\w+): \[([^\]]+)\],?/gm)) {
+for (const m of sprBlock().matchAll(/^\s+(\w+): \[([^\]]+)\],?/gm)) {
   const v = m[2].split(',').map(Number);
   spr.set(m[1], [v[0], v[1], v[2], v[3], v[4] ?? 0, v[5] ?? 1]);
 }
@@ -153,11 +157,14 @@ for (const f of files) {
 await browser.close();
 
 // ---- write the new boxes back into sheet.js (same lines, new numbers)
+const oldBlock = sprBlock();
+let block = oldBlock;
 for (const [sn, b] of newBoxes) {
   const re = new RegExp(`^(\\s+${sn}: )\\[[^\\]]+\\]`, 'm');
-  if (re.test(js)) js = js.replace(re, `$1[${b.join(', ')}]`);
-  else report.push(`${sn}: not in sheet.js`);
+  if (re.test(block)) block = block.replace(re, `$1[${b.join(', ')}]`);
+  else report.push(`${sn}: not in the SPR table`);
 }
+js = js.slice(0, sprStart) + block + js.slice(sprStart + oldBlock.length);
 // sheets now load as .webp where one was made
 js = js.replace(/const SRCS = (\[[^\]]*\]);/, (_, list) => `const SRCS = ${JSON.stringify(JSON.parse(list).map((s: string) => existsSync(`${OUT}/${sheetName(s)}.webp`) ? `art/${sheetName(s)}.webp` : s))};`);
 writeFileSync(SHEET_JS, js);
