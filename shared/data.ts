@@ -20,6 +20,16 @@ export const RUSHES: Rush[] = [
   { name: 'Lunch rush', icon: '🍱', from: 0.33, to: 0.45, busy: 2.0, who: 'Office workers on their lunch break', items: ['rice', 'soup', 'dumpling', 'pasta', 'soda'], wants: 0.35 },
   { name: 'After-school rush', icon: '🎒', from: 0.62, to: 0.72, busy: 1.6, who: 'The school bus stops outside', items: ['pretzel', 'popcorn', 'choc', 'candy', 'lolly', 'juice', 'soda'], wants: 0.4 },
 ];
+// Phone orders: while open, a neighbour sometimes calls with a short list to pack from the shelves.
+export const PHONE = {
+  minLevel: 2,                // calls start at this level
+  every: [70, 140] as [number, number],   // seconds between calls (only one open order at a time)
+  kinds: [2, 3] as [number, number],      // how many different items
+  maxQty: 3,
+  window: 0.25,               // how long you have, as a fraction of the open day (~3 in-game hours)
+  markup: 1.4,                // pays this × the shelf price of what's packed…
+  fullBonus: 0.15,            // …plus this much more when the crate is complete
+};
 // Regulars who plan a visit each day (shown on the Today note); one more on market day.
 export const PLANNED_VISITS = 2;
 export const CALM_BUSY = 0.75;          // how busy the quiet stretches are

@@ -1,7 +1,7 @@
 // Game simulation. Pure TypeScript, no DOM: runs in the browser (solo) and on the server (co-op).
 // State is plain JSON. Keys starting with "_" are internal and never sent over the network.
 import { BASKET_SPOT,
-  W, H, DAY_LEN, START_MONEY, CALM_BUSY, rushAt, isMarketDay, MARKET, WEATHER_WANTS, PLANNED_VISITS, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
+  W, H, DAY_LEN, START_MONEY, CALM_BUSY, rushAt, isMarketDay, MARKET, WEATHER_WANTS, PLANNED_VISITS, PHONE, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
   SKILL_SPEED, SKILL_MAX, SKILLS, skillCost, staffWage, STAFF_NAMES, STAFF_TRAITS, PESO, PAY_NOTES, peso, EVE_JOBS, rowCap,
   TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
   CATS, PRODUCTS, PRODUCT_BY_ID, FIXTURES, DECOR, SELL_BACK, UPGRADES, upVal, STAFF, RENT, FIXTURE_UPKEEP,
@@ -689,6 +689,35 @@ export function command(s: S, pid: string, raw: unknown): void {
     }
 
     // ---- mail
+    // ---- phone orders
+    case 'pack': {               // put one item from the shelves into the crate
+      const o = (s.phone || []).find(o => o.id === Number(cmd.id) && o.state === 'open');
+      const p = str(cmd.p), want = o && o.items.find(i => i.p === p);
+      if (!o || !want) return;
+      if ((o.packed[p] || 0) >= want.q) return toast(s, pid, 'That one is already packed');
+      // take from the fullest row that has it
+      let row: Fixture['rows'][number] | null = null;
+      for (const f of s.fixtures) for (const r of f.rows) if (r.p === p && r.n > 0 && (!row || r.n > row.n)) row = r;
+      if (!row) return toast(s, pid, `No ${PRODUCT_BY_ID[p].name} on the shelves`);
+      row.n--; o.packed[p] = (o.packed[p] || 0) + 1;
+      emit(s, { type: 'packed', player: pid, id: o.id, p });
+      break;
+    }
+    case 'sendOrder': {          // the courier takes the crate; pay for what's in it
+      const o = (s.phone || []).find(o => o.id === Number(cmd.id) && o.state === 'open');
+      if (!o) return;
+      const value = o.items.reduce((a, i) => a + s.prices[i.p] * Math.min(i.q, o.packed[i.p] || 0), 0);
+      if (value <= 0) return toast(s, pid, 'The crate is empty: pack something first');
+      const full = o.items.every(i => (o.packed[i.p] || 0) >= i.q);
+      const pay = round2(value * PHONE.markup * (full ? 1 + PHONE.fullBonus : 1));
+      o.state = 'sent'; o.paid = pay;
+      s.money = round2(s.money + pay); s.stats.revenue = round2(s.stats.revenue + pay); s.life.revenue = round2(s.life.revenue + pay);
+      addXp(s, full ? 6 : 3);
+      if (full) s.friends[o.who] = (s.friends[o.who] || 0) + 1;
+      emit(s, { type: 'phoneSent', id: o.id, text: `📦 Crate sent to ${o.who}: +${peso(pay)}${full ? ' (complete!)' : ''}` });
+      break;
+    }
+
     case 'setAside': {
       const m = s.mail.find(m => m.id === Number(cmd.id));
       if (!m || m.state !== 'new') return;
@@ -1344,6 +1373,29 @@ function updateCat(s: S, dt: number): void {
   cat.t = 1;
 }
 
+// The phone rings now and then while open (one order at a time); unanswered orders lapse gently.
+function updatePhone(s: S, dt: number): void {
+  if (s.phase !== 'open' || s.level < PHONE.minLevel) return;
+  const t = s.time / DAY_LEN;
+  for (const o of s.phone || []) if (o.state === 'open' && t >= o.until) {
+    o.state = 'missed';
+    emit(s, { type: 'toast', text: `📞 ${o.who} found what they needed elsewhere. No harm done.` });
+  }
+  if ((s.phone || []).some(o => o.state === 'open')) return;
+  s.phoneTimer = (s.phoneTimer ?? rand(s, PHONE.every[0] / 2, PHONE.every[1] / 2)) - dt;
+  if (s.phoneTimer > 0) return;
+  s.phoneTimer = rand(s, PHONE.every[0], PHONE.every[1]);
+  if (t + PHONE.window > 1) return;   // too late in the day to call
+  const shown = [...new Set(s.fixtures.flatMap(f => f.rows.map(r => r.p)).filter((p): p is string => !!p))];
+  if (!shown.length) return;
+  const n = Math.min(shown.length, PHONE.kinds[0] + randInt(s, PHONE.kinds[1] - PHONE.kinds[0] + 1));
+  const items = shuffle(s, shown.slice()).slice(0, n).map(p => ({ p, q: 1 + randInt(s, PHONE.maxQty) }));
+  const who = pick(s, NEIGHBORS).name;
+  const o = { id: s.nextId++, who, items, packed: {}, at: t, until: Math.round((t + PHONE.window) * 1000) / 1000, state: 'open' as const };
+  (s.phone = s.phone || []).push(o);
+  emit(s, { type: 'phone', id: o.id, text: `📞 ${who} is calling with an order!` });
+}
+
 function updateMess(s: S, dt: number): void {
   if (s.phase !== 'open') return;
   s.messTimer -= dt;
@@ -1417,6 +1469,7 @@ function nextDay(s: S): void {
   s.lights = false;
   s.weather = rollWeather(s);
   planToday(s);
+  s.phone = []; s.phoneTimer = undefined;
   s.cat.fed = false; s.cat.petted = false;
   s.daily = makeDaily(s);
   // A busy day leaves a bit of a mess behind.
@@ -1502,6 +1555,7 @@ export function step(s: S, dt: number): void {
   if (s.phase !== 'summary') updateWorkers(s, dt);
   updateCat(s, dt);
   updateMess(s, dt);
+  updatePhone(s, dt);
   for (const c of s.customers) updateCustomer(s, c, dt);
   s.customers = s.customers.filter(c => c.state !== 'gone');
 

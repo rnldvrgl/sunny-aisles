@@ -55,6 +55,11 @@ export interface Worker extends Walker, Crew {
 }
 
 export interface Cat extends Walker { state: 'nap' | 'sit' | 'walk'; t: number; fed: boolean; petted: boolean }
+// A phone order: what was asked for, what's packed so far, and until when (fractions of the open day).
+export interface PhoneOrder {
+  id: number; who: string; items: { p: string; q: number }[]; packed: Record<string, number>;
+  at: number; until: number; state: 'open' | 'sent' | 'missed'; paid?: number;
+}
 // A regular's planned visit: at `at` (fraction of the open day) they come in wanting `wants`.
 export interface PlannedVisit { who: string; at: number; wants: { p: string; q: number }[]; done?: boolean }
 export interface Mail { id: number; who: string; p: string; n: number; reward: number; state: 'new' | 'ready' | 'done' | 'expired'; until: number }
@@ -83,6 +88,8 @@ export interface GameState {
   weather: Weather; eve: Record<string, 'done' | 'skip'>; basketsOut?: number;
   rush?: string;   // the rush hour going on right now ('' when calm)
   today?: { visits: PlannedVisit[] };   // the regulars who said they'd drop by today
+  phone?: PhoneOrder[];                 // today's phone orders
+  phoneTimer?: number;                  // seconds until the phone may ring again
   up: Record<UpgradeId, number>;
   fixtures: Fixture[]; decor: Decor[]; stock: Box[]; pallet: Box[]; deliveries: Delivery[]; mess: Mess[];
   tills: Till[];
