@@ -1349,6 +1349,12 @@ export class World {
       const look = v3(ctx.view === 'creator' && a > 1 ? 6.5 : 9, 1.7, -0.5);
       return { look, pos: v3(11.5, 2.6 + far, -9.5 * far) };
     }
+    if (ctx.view === 'edit' && ctx.plan) {
+      // Plan view: the whole shop from straight above (a hair of tilt keeps "up" pointing to the back wall)
+      const R = D.wallX(s.zone) + 1, look = v3(R / 2, 0, H / 2);
+      const d = this.fitDist(R + 1, H + 1) * 1.04;
+      return { look, pos: look.clone().addScaledVector(v3(0, 1, 0.02).normalize(), d) };
+    }
     if (ctx.view === 'edit') {
       // Build mode keeps a comfortable zoom; a wide shop pans sideways (drag the floor).
       const R = D.wallX(s.zone) + 1, fitW = Math.min(R - 0.5, 18.5);
@@ -1599,6 +1605,34 @@ export class World {
       this.focusGlow.scale.set(size.x + 0.7, size.z + 0.7, 1);
       this.focusGlow.material.opacity = (0.55 + 0.35 * pulse) * pop;
       f.obj.scale.copy(f.base).multiplyScalar(1 + 0.035 * pop * (0.6 + 0.4 * pulse));
+    }
+
+    // Foot traffic: where shoppers walked today (reset each morning), shown in plan view
+    if (!this.heat || this.heatDay !== s.day) {
+      this.heat = new Float32Array(D.W * D.H); this.heatDay = s.day; this.heatDirty = true;
+      if (!this.heatMesh) {
+        this.heatCanvas = document.createElement('canvas'); this.heatCanvas.width = D.W; this.heatCanvas.height = D.H;
+        this.heatTex = new THREE.CanvasTexture(this.heatCanvas); this.heatTex.magFilter = THREE.LinearFilter; this.heatTex.colorSpace = THREE.SRGBColorSpace;
+        this.heatMesh = new THREE.Mesh(new THREE.PlaneGeometry(D.W, D.H), new THREE.MeshBasicMaterial({ map: this.heatTex, transparent: true, depthWrite: false }));
+        this.heatMesh.rotation.x = -Math.PI / 2; this.heatMesh.position.set(D.W / 2, 0.025, D.H / 2); this.heatMesh.renderOrder = 2;
+        this.scene.add(this.heatMesh);
+      }
+    }
+    if (s.phase === 'open' || s.phase === 'closing') for (const c of s.customers) {
+      const x = Math.floor(c.x), y = Math.floor(c.y);
+      if (x >= 0 && y >= 0 && x < D.W && y < D.H) { this.heat[y * D.W + x] += dt; this.heatDirty = true; }
+    }
+    this.heatMesh.visible = view === 'edit' && !!ctx.plan;
+    if (this.heatMesh.visible && this.heatDirty) {
+      this.heatDirty = false;
+      const g = this.heatCanvas.getContext('2d'), img = g.createImageData(D.W, D.H);
+      let max = 0; for (const v of this.heat) max = Math.max(max, v);
+      for (let i = 0; i < this.heat.length; i++) {
+        const k = max ? Math.sqrt(this.heat[i] / max) : 0;   // sqrt so quiet paths still show
+        img.data[i * 4] = 255; img.data[i * 4 + 1] = Math.round(200 - 140 * k); img.data[i * 4 + 2] = Math.round(90 - 60 * k);
+        img.data[i * 4 + 3] = Math.round(k * 170);
+      }
+      g.putImageData(img, 0, 0); this.heatTex.needsUpdate = true;
     }
 
     // Edit mode

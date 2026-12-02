@@ -1610,3 +1610,8 @@ img.spr-money { object-fit: contain; display: block; }
 .day-line { position: absolute; left: 14px; right: 14px; bottom: 3px; height: 5px; border-radius: 3px; background: rgba(74,53,41,.12); overflow: visible; pointer-events: none; }
 .day-line .rush { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: #ffb35c; }
 .day-line .now { position: absolute; top: -3px; width: 4px; height: 11px; margin-left: -2px; border-radius: 2px; background: #e8625a; box-shadow: 0 0 0 2px #fff; }
+
+/* Build mode: the plan-view switch sits above the Done button */
+.plan-btn { position: absolute; left: 16px; top: 76px; pointer-events: auto; min-height: 44px; }
+.plan-btn.on { background: #ffd166; }
+@media (max-width: 760px), (max-height: 560px) { .plan-btn { left: 8px; top: 92px; } }

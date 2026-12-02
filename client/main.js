@@ -1304,6 +1304,10 @@ function renderTill() {
 // ---------------------------------------------------------------- edit mode
 let editSig = '';
 $('#edit-done').onclick = () => setView('world');
+// Plan view: the camera looks straight down at the whole shop; a warm overlay shows today's foot traffic.
+let planView = false;
+const renderPlanBtn = () => { $('#btn-plan').textContent = planView ? 'Back to 3D' : 'Plan view'; $('#btn-plan').classList.toggle('on', planView); };
+$('#btn-plan').onclick = () => { planView = !planView; renderPlanBtn(); SFX.click(); };
 document.querySelectorAll('[data-etab]').forEach(b => b.addEventListener('click', () => {
   edit.tab = b.dataset.etab; editSig = '';
   document.querySelectorAll('[data-etab]').forEach(x => x.classList.toggle('active', x === b));
@@ -2085,7 +2089,7 @@ function frame(now) {
     } else hintEl.classList.add('hidden');
     const dest = walk && walk.path.length ? walk.path[walk.path.length - 1] : null;
 
-    world.update(st, { me: host.me, selfPos: me, solo: host.solo, view, viewArg, selRow, ghost: view === 'edit' ? edit.ghost : null, editSel: view === 'edit' ? edit.sel : null, hint: near, dest, snap: snapCam }, dt);
+    world.update(st, { me: host.me, selfPos: me, solo: host.solo, view, viewArg, selRow, ghost: view === 'edit' ? edit.ghost : null, editSel: view === 'edit' ? edit.sel : null, hint: near, dest, snap: snapCam, plan: view === 'edit' && planView }, dt);
     snapCam = false;
     if (view === 'shelf') renderShelf(dt);
     updateCoach(st, dt);
