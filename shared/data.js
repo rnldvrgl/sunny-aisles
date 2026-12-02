@@ -15,14 +15,17 @@ export const START_MONEY = k(220);
 
 // ---- Store layout -------------------------------------------------------------
 // Map space: x to the right, y towards the camera. Walls: y = 0 (back, with the door),
-// x = 0 (left) and x = W-1 (right). The front (y = H-1) is open towards the camera.
-export const W = 18;
+// x = 0 (left) and the right wall, which moves out each time the shop is extended
+// (see wallX). The front (y = H-1) is open towards the camera. W is the widest the shop gets.
+export const W = 30;
 export const H = 13;
 export const DOOR = [[8, 0], [9, 0]];          // customers come in and leave here
+export const BASKET_SPOT = { x: 9, y: 1 };      // customers stand here to take / return a basket (the stack is just right of it)
 export const PALLET = { x: 11, y: 1 };          // deliveries are dropped here
-export const STOCKROOM_DOOR = { x: 16, y: 6 };  // tile in front of the stockroom door (right wall)
-export const CAT_BED = { x: 16, y: 11 };
-export const CAT_BOWL = { x: 15, y: 11 };
+export const STOCKROOM_DOOR = { x: 1, y: 6 };   // tile in front of the stockroom door (left wall)
+export const CAT_BED = { x: 1, y: 10 };
+export const CAT_BOWL = { x: 2, y: 10 };
+export const CAT_BOWL_SPOT = { x: 2, y: 11 };     // where you stand to fill the bowl
 export const LIGHT_SWITCH = { x: 7, y: 1 };     // on the back wall, left of the door
 export const CAT_NAME = 'Mochi';
 export const CAT_FOOD_COST = k(1);
@@ -35,13 +38,15 @@ export const TILLS = [
 export const tillCounter = (t) => [[2, t.y], [2, t.y + 1]];
 export const tillCashier = (t) => ({ x: 1.5, y: t.y + 1 });
 
-// The shop starts small. Expansions open up more floor to build on (x ranges, inclusive).
-export const BUILD_START = 10;   // x < 10 is yours from day one
+// The shop starts small and grows sideways: each expansion pushes the right wall out
+// and adds a new stretch of floor and shop window (x ranges, inclusive).
 export const EXPANSIONS = [
-  { name: 'East corner', icon: '🏗️', x0: 10, x1: 13, cost: k(350), lvl: 3 },
-  { name: 'Back wall',   icon: '🏗️', x0: 14, x1: 16, cost: k(900), lvl: 6 },
+  { name: 'East wing',   icon: '🏗️', x0: 13, x1: 17, cost: k(350), lvl: 3 },
+  { name: 'Snack hall',  icon: '🏗️', x0: 18, x1: 22, cost: k(900), lvl: 6 },
+  { name: 'Grand aisle', icon: '🏗️', x0: 23, x1: 28, cost: k(1800), lvl: 9 },
 ];
-export const buildMaxX = (zone) => zone >= EXPANSIONS.length ? W - 2 : EXPANSIONS[zone].x0 - 1;
+export const wallX = (zone) => (zone >= EXPANSIONS.length ? W - 1 : EXPANSIONS[zone].x0);   // the right wall's tile
+export const buildMaxX = (zone) => wallX(zone) - 1;
 
 // Tiles where nothing can be built.
 export const RESERVED = new Set();
@@ -50,7 +55,8 @@ export const RESERVED = new Set();
   for (const [x, y] of DOOR) { r(x, y); r(x, y + 1); r(x, y + 2); }
   r(PALLET.x, PALLET.y); r(PALLET.x, PALLET.y + 1);
   r(STOCKROOM_DOOR.x, STOCKROOM_DOOR.y);
-  r(CAT_BED.x, CAT_BED.y); r(CAT_BOWL.x, CAT_BOWL.y);
+  r(CAT_BED.x, CAT_BED.y); r(CAT_BOWL.x, CAT_BOWL.y); r(CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y);
+  r(STOCKROOM_DOOR.x, STOCKROOM_DOOR.y - 1); r(STOCKROOM_DOOR.x, STOCKROOM_DOOR.y + 1);
   r(LIGHT_SWITCH.x, LIGHT_SWITCH.y);
   for (const t of TILLS) {
     for (const [x, y] of tillCounter(t)) r(x, y);
@@ -119,6 +125,20 @@ export const PRODUCTS = [
   P('dumpling', 'Dumplings', '🥟', 'frozen', 2.2, 4.8, 12, 11, 2),
 ];
 export const PRODUCT_BY_ID = Object.fromEntries(PRODUCTS.map(p => [p.id, p]));
+// How big each product is on a shelf: small things pack in (more per row, 3 deep),
+// big sacks and loaves take room (fewer per row, stacked).
+export const SIZES = {
+  s: { cap: 1.5, w: 0.2, h: 0.2, deep: 3 },
+  m: { cap: 1, w: 0.27, h: 0.27, deep: 2 },
+  l: { cap: 0.5, w: 0.4, h: 0.36, deep: 1 },
+};
+const SIZE_OF = {
+  lolly: 's', candy: 's', choc: 's', soda: 's', juice: 's', apple: 's', tomato: 's', carrot: 's', avocado: 's', peanuts: 's', butter: 's', bagel: 's', croissant: 's',
+  rice: 'l', flour: 'l', bread: 'l', baguette: 'l', pizza: 'l', popcorn: 'l',
+};
+export const sizeOf = (id) => SIZES[SIZE_OF[id] || 'm'];
+// How many of a product fit on one row of a fixture.
+export const rowCap = (type, id) => Math.max(2, Math.round(FIXTURES[type].cap * (id ? sizeOf(id).cap : 1)));
 export const WT_NAME = { 3: 'heavy', 2: 'normal', 1: 'fragile' };
 
 // ---- Fixtures & decor (placed in Edit mode) -----------------------------------------
@@ -150,7 +170,7 @@ export const SELL_BACK = 0.5;
 // ---- Upgrades, staff, money ---------------------------------------------------------
 // levels[i] = value at tier i, costs[i] = price of tier i -> i+1, need[i] = player level for that step.
 export const UPGRADES = {
-  express: { name: 'Express delivery', icon: '🚚', desc: 'Boxes reach the door sooner', levels: [20, 12, 6, 2], costs: [100, 260, 600], need: [2, 5, 9], fmt: v => `${v}s` },
+  express: { name: 'Express delivery', icon: '🚚', desc: 'Boxes reach the door sooner', levels: [10, 7, 4, 2], costs: [100, 260, 600], need: [2, 5, 9], fmt: v => `${v}s` },
   storage: { name: 'Bigger stockroom', icon: '📦', desc: 'Room for more boxes', levels: [20, 35, 60, 100], costs: [120, 300, 700], need: [2, 4, 8], fmt: v => `${v} boxes` },
   hands:   { name: 'Quick hands', icon: '🧤', desc: 'Stock shelves faster', levels: [1, 1.6, 2.4], costs: [150, 400], need: [3, 7], fmt: v => `×${v}` },
   scanner: { name: 'Scanner gun', icon: '🔫', desc: 'Scan the whole belt in one go', levels: [0, 1], costs: [250], need: [5], fmt: v => v ? 'yes' : 'no' },
@@ -164,10 +184,10 @@ export const upVal = (s, key) => UPGRADES[key].levels[s.up[key]];
 export const STAFF = {
   janitor: { name: 'Janitor', icon: '🧹', color: '#7ec4cf', desc: 'Mops up spills and litter all day', cost: 220, wage: 8, lvl: 3, train: [200, 450], home: [7, 9] },
   porter:  { name: 'Porter', icon: '📦', color: '#f4a261', desc: 'Carries deliveries from the door into the stockroom', cost: 260, wage: 10, lvl: 4, train: [220, 500], home: [12, 3] },
-  bagger:  { name: 'Bagger', icon: '🛍️', color: '#ff8fab', desc: 'Packs bags perfectly while you work the till', cost: 280, wage: 10, lvl: 4, train: [240, 520], home: [1, 3] },
+  bagger:  { name: 'Till helper', icon: '🛍️', color: '#ff8fab', desc: 'Scans items with you at the till, heaviest first', cost: 280, wage: 10, lvl: 4, train: [240, 520], home: [1, 3] },
   opener:  { name: 'Morning helper', icon: '☀️', color: '#ffd166', desc: `Turns on the lights and feeds ${'Mochi'} every morning`, cost: 300, wage: 8, lvl: 5, train: [250, 550], home: [6, 2] },
   stocker: { name: 'Stocker', icon: '🧺', color: '#95d5b2', desc: 'Refills shelves from the stockroom', cost: 450, wage: 15, lvl: 6, train: [350, 700], home: [6, 6] },
-  buyer:   { name: 'Buyer', icon: '📋', color: '#b39cd0', desc: 'Re-orders stock before it runs out (always keeps ₱3,000 in the till)', cost: 500, wage: 18, lvl: 7, train: [400, 800], home: [15, 8] },
+  buyer:   { name: 'Buyer', icon: '📋', color: '#b39cd0', desc: 'Re-orders stock before it runs out (always keeps ₱3,000 in the till)', cost: 500, wage: 18, lvl: 7, train: [400, 800], home: [10, 7] },
   cashier: { name: 'Cashier', icon: '🧑‍💼', color: '#5fb3e6', desc: 'Runs a till on their own (one per till)', cost: 500, wage: 20, lvl: 7, train: [400, 800] },
 };
 for (const st of Object.values(STAFF)) { st.cost = k(st.cost); st.wage = k(st.wage); st.train = st.train.map(k); }
@@ -178,6 +198,12 @@ export const FIXTURE_UPKEEP = k(2);
 
 // Philippine notes and coins in the till drawer (pesos). 0.25 = 25 sentimo.
 export const DENOMS = [1000, 500, 200, 100, 50, 20, 10, 5, 1, 0.25];
+// Little jobs after closing time: each is a short tap game with a tip.
+export const EVE_JOBS = [
+  { k: 'till', name: 'Count the till', icon: '🧾', how: 'Drag each note and coin to its place in the tray (or tap it, then tap the slot)', tip: 1.6 },
+  { k: 'baskets', name: 'Tidy the baskets', icon: '🧺', how: 'Tap the baskets to stack them by the door', tip: 1.4 },
+  { k: 'sweep', name: 'Sweep the floor', icon: '🧹', how: 'Swipe or tap the dust bunnies away', tip: 1.2 },
+];
 export const PAY_NOTES = [20, 50, 100, 200, 500, 1000];
 
 // Regular customers: they come back, have a favourite aisle and become friends.

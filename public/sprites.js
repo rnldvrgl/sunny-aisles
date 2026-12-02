@@ -44,6 +44,15 @@ function drawFace(g, L, view, face) {
       g.fillStyle = '#fff'; ell(g, x - 2, y - 4, 2.8, 3.4); g.fill(); ell(g, x + 2.5, y + 5, 1.4, 1.4); g.fill();
       g.strokeStyle = '#2a1d18'; g.lineWidth = 3; g.lineCap = 'round';
       g.beginPath(); g.moveTo(x - w - 1, y - 9); g.quadraticCurveTo(x, y - 15, x + w + 1, y - 9); g.stroke();
+      const out = view === 'side' ? 1 : x < 64 ? -1 : 1;
+      if (L.body !== 'boy') {          // little lash flicks at the outer corner
+        g.lineWidth = 2.4;
+        g.beginPath(); g.moveTo(x + out * (w - 1), y - 10); g.lineTo(x + out * (w + 5), y - 14); g.stroke();
+        g.beginPath(); g.moveTo(x + out * (w + 1), y - 7); g.lineTo(x + out * (w + 6), y - 9); g.stroke();
+      } else {                          // soft, slightly thicker brows
+        g.strokeStyle = shade(L.hairColor || '#5b3a29', 0.7); g.lineWidth = 3.4;
+        g.beginPath(); g.moveTo(x - 7, y - 20); g.quadraticCurveTo(x, y - 23, x + 7, y - 20); g.stroke();
+      }
     }
     if (face === 'sad') {
       g.strokeStyle = INK; g.lineWidth = 2.5;
@@ -61,7 +70,7 @@ function drawFace(g, L, view, face) {
 
 // ---------------------------------------------------------------- hair
 function hairBack(g, L, view) {
-  const c = L.hairColor, s = L.hair % 6;
+  const c = L.hairColor, s = L.hair % 8;
   // long hair / tails hang behind the body
   if (s === 5) { rr(g, view === 'side' ? 34 : 30, 70, view === 'side' ? 48 : 68, 74, 26); blob(g, c); }
   if (s === 0) { rr(g, 26, 66, 76, 46, 22); blob(g, c); }
@@ -70,7 +79,7 @@ function hairBack(g, L, view) {
   if (s === 3 && view !== 'front') { ell(g, view === 'side' ? 28 : 64, 100, 12, 24, view === 'side' ? 0.4 : 0); blob(g, c); }
 }
 function hairFront(g, L, view) {
-  const c = L.hairColor, s = L.hair % 6;
+  const c = L.hairColor, s = L.hair % 8;
   // cap of hair over the skull
   g.beginPath();
   if (view === 'back') { g.arc(64, 74, 41, Math.PI * 0.95, Math.PI * 2.05); g.lineTo(104, 96); g.quadraticCurveTo(64, 112, 24, 96); g.closePath(); }
@@ -85,6 +94,13 @@ function hairFront(g, L, view) {
   if (s === 2) { ell(g, 64, 28, 16, 14); blob(g, c); }
   if (s === 4) for (let i = 0; i < 5; i++) { g.beginPath(); const x = 34 + i * 15; g.moveTo(x - 9, 44); g.lineTo(x, 22 + (i % 2) * 6); g.lineTo(x + 9, 44); g.closePath(); blob(g, c, 3); }
   if (s === 3 && view === 'front') { ell(g, 98, 52, 7, 6); blob(g, accent(L)); }
+  if (s === 6 && view !== 'back') for (const x of (view === 'side' ? [34] : [28, 100])) { ell(g, x, 82, 7, 13, x < 64 ? 0.2 : -0.2); blob(g, c, 3); }
+  if (s === 7) {
+    for (const [x, y, a] of [[40, 34, -0.7], [58, 26, -0.1], [78, 30, 0.5], [94, 44, 0.9]]) {
+      g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(-9, 8); g.quadraticCurveTo(0, -18, 9, 8); g.closePath(); blob(g, c, 3); g.restore();
+    }
+    if (view !== 'back') for (const x of (view === 'side' ? [36] : [27, 101])) { g.beginPath(); g.moveTo(x - 6, 74); g.lineTo(x, 100); g.lineTo(x + 6, 74); g.closePath(); blob(g, c, 3); }
+  }
 }
 function accessory(g, L, view) {
   if (L.cap) {
@@ -105,17 +121,33 @@ function accessory(g, L, view) {
 }
 
 // ---------------------------------------------------------------- body
+const PANTS = ['#6f8fb8', '#7d9b76', '#8a6f5c', '#5f6f8f'];
 function drawBody(g, L, view, frame, carry, basket) {
   const step = frame === 1 ? 1 : frame === 2 ? -1 : 0;
+  const boy = L.body === 'boy';
+  const pants = L.pants || PANTS[(L.hairColor || '').length % PANTS.length];
   // legs
   for (const [i, x] of [[0, 52], [1, 76]]) {
     const lift = view === 'side' ? 0 : (i === 0 ? step : -step) * 4;
     const sx = view === 'side' ? (i === 0 ? step : -step) * 7 : 0;
-    rr(g, x - 7 + sx - (view === 'side' ? (i ? 10 : -2) : 0), 152 - Math.max(0, lift), 14, 28, 6); blob(g, '#fbf1e1', 3);
-    ell(g, x + sx - (view === 'side' ? (i ? 10 : -2) - 3 : 0), 182 - Math.max(0, lift), 10, 6); blob(g, '#7a4f3a', 3);
+    const lx = x - 7 + sx - (view === 'side' ? (i ? 10 : -2) : 0);
+    rr(g, lx, 150 - Math.max(0, lift), 14, 30, 6); blob(g, boy ? L.skin : '#fbf1e1', 3);
+    if (boy) { rr(g, lx - 1, 170 - Math.max(0, lift), 16, 8, 3); blob(g, '#fffaf0', 2.5); }
+    ell(g, x + sx - (view === 'side' ? (i ? 10 : -2) - 3 : 0), 182 - Math.max(0, lift), 10, 6); blob(g, boy ? '#5a6b8a' : '#7a4f3a', 3);
   }
-  // body (shirt) - a soft bell shape
-  g.beginPath(); g.moveTo(40, 118); g.quadraticCurveTo(64, 102, 88, 118); g.lineTo(94, 158); g.quadraticCurveTo(64, 166, 34, 158); g.closePath(); blob(g, L.shirt);
+  if (boy) {
+    // shorts, then a boxy shirt with a collar
+    rr(g, 38, 140, 52, 20, 7); blob(g, pants);
+    g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.moveTo(64, 146); g.lineTo(64, 158); g.stroke();
+    rr(g, 38, 110, 52, 40, 14); blob(g, L.shirt);
+    if (view === 'front') { g.beginPath(); g.moveTo(54, 112); g.lineTo(64, 124); g.lineTo(74, 112); g.closePath(); blob(g, shade(L.shirt, 0.9), 2.5); }
+  } else {
+    // a soft bell-shaped dress with a scalloped hem
+    g.beginPath(); g.moveTo(40, 118); g.quadraticCurveTo(64, 102, 88, 118); g.lineTo(94, 158); g.quadraticCurveTo(64, 166, 34, 158); g.closePath(); blob(g, L.shirt);
+    g.strokeStyle = shade(L.shirt, 0.8); g.lineWidth = 2.5; g.beginPath();
+    for (let i = 0; i < 6; i++) { const x = 38 + i * 9.3; g.moveTo(x, 156 + (i === 0 || i === 5 ? -1 : 2)); g.quadraticCurveTo(x + 4.6, 161, x + 9.3, 156 + (i === 4 || i === 5 ? -1 : 2)); }
+    g.stroke();
+  }
   // apron
   if (L.apron && view !== 'back') {
     g.beginPath(); g.moveTo(view === 'side' ? 58 : 44, 128); g.lineTo(view === 'side' ? 92 : 84, 128); g.lineTo(view === 'side' ? 94 : 88, 160); g.quadraticCurveTo(view === 'side' ? 76 : 64, 166, view === 'side' ? 58 : 40, 160); g.closePath(); blob(g, L.apron, 3);
@@ -224,4 +256,66 @@ export const PROPS = {
       for (let k = 0; k < 5; k++) { const a = k * 1.256; ell(g, x + Math.cos(a) * 5, 84 + Math.sin(a) * 5, 4, 4); blob(g, c, 1.5); }
     }
   },
+};
+
+// litter on the floor: a crumpled paper ball, drawn flat (96×128, base at the bottom)
+PROPS.litter = (g) => {
+  g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(30, 118); g.lineTo(26, 100); g.lineTo(40, 90); g.lineTo(58, 92); g.lineTo(70, 104); g.lineTo(64, 120); g.closePath(); blob(g, '#fbf6ea', 3);
+  g.strokeStyle = 'rgba(90,61,46,.45)'; g.lineWidth = 2; g.beginPath(); g.moveTo(38, 100); g.lineTo(50, 108); g.lineTo(58, 100); g.moveTo(44, 114); g.lineTo(54, 110); g.stroke();
+};
+
+// ---------------------------------------------------------------- outdoor & shop art
+// Each entry: [width, height, draw]. Drawn facing right where it matters.
+export const ART = {
+  truck: [320, 200, (g) => {
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    // cargo box
+    rr(g, 14, 30, 196, 124, 16); blob(g, '#fffaf0', 4);
+    rr(g, 14, 118, 196, 36, 10); blob(g, '#7ec4cf', 4);
+    // logo on the side: a sun and "FRESH DELIVERY"
+    ell(g, 60, 72, 22, 22); blob(g, '#ffd166', 3.5);
+    g.strokeStyle = '#f4a63a'; g.lineWidth = 3.5;
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.beginPath(); g.moveTo(60 + Math.cos(a) * 28, 72 + Math.sin(a) * 28); g.lineTo(60 + Math.cos(a) * 34, 72 + Math.sin(a) * 34); g.stroke(); }
+    g.fillStyle = '#e8775a'; g.font = '700 22px Fredoka, sans-serif'; g.textBaseline = 'middle';
+    g.fillText('FRESH', 98, 62); g.fillStyle = '#5a9e8a'; g.fillText('DELIVERY', 98, 88);
+    // cab
+    g.beginPath(); g.moveTo(206, 58); g.lineTo(262, 58); g.quadraticCurveTo(282, 60, 292, 100); g.lineTo(302, 112); g.lineTo(302, 154); g.lineTo(206, 154); g.closePath(); blob(g, '#e8775a', 4);
+    g.beginPath(); g.moveTo(222, 70); g.lineTo(258, 70); g.quadraticCurveTo(272, 74, 280, 104); g.lineTo(222, 104); g.closePath(); blob(g, '#cdeefc', 3.5);
+    g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 4; g.beginPath(); g.moveTo(234, 96); g.lineTo(248, 76); g.stroke();
+    rr(g, 228, 116, 18, 6, 3); blob(g, '#fffaf0', 2.5);
+    ell(g, 298, 132, 6, 8); blob(g, '#ffe27a', 3);
+    rr(g, 196, 150, 110, 10, 5); blob(g, '#c9b8a6', 3);
+    // wheels
+    for (const x of [70, 250]) { ell(g, x, 160, 24, 24); blob(g, '#4a3b42', 4); ell(g, x, 160, 10, 10); blob(g, '#d8d2c8', 3); }
+  }],
+  cloud: [200, 100, (g) => {
+    g.beginPath();
+    for (const [x, y, r] of [[50, 66, 30], [88, 46, 38], [134, 54, 32], [162, 70, 24]]) { g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2); }
+    g.fillStyle = '#ffffff'; g.fill();
+    g.fillStyle = 'rgba(200,215,235,.6)'; rr(g, 26, 72, 156, 22, 11); g.fill();
+  }],
+  sun: [128, 128, (g) => {
+    g.fillStyle = 'rgba(255,220,120,.35)'; ell(g, 64, 64, 60, 60); g.fill();
+    ell(g, 64, 64, 34, 34); blob(g, '#ffd166', 4);
+    g.fillStyle = 'rgba(255,128,150,.5)'; ell(g, 50, 72, 6, 4); g.fill(); ell(g, 78, 72, 6, 4); g.fill();
+    g.strokeStyle = INK; g.lineWidth = 3; g.lineCap = 'round';
+    for (const x of [54, 74]) { g.beginPath(); g.moveTo(x - 5, 64); g.quadraticCurveTo(x, 58, x + 5, 64); g.stroke(); }
+    g.beginPath(); g.moveTo(58, 76); g.quadraticCurveTo(64, 82, 70, 76); g.stroke();
+  }],
+  bag: [96, 112, (g) => {      // paper shopping bag, open at the top
+    g.lineJoin = 'round';
+    g.strokeStyle = INK; g.lineWidth = 4; g.beginPath(); g.arc(48, 36, 18, Math.PI, 0); g.stroke();
+    g.beginPath(); g.moveTo(14, 34); g.lineTo(82, 34); g.lineTo(88, 108); g.lineTo(8, 108); g.closePath(); blob(g, '#e8c49a', 4);
+    g.fillStyle = '#d9ad7c'; g.beginPath(); g.moveTo(14, 34); g.lineTo(82, 34); g.lineTo(80, 46); g.lineTo(16, 46); g.closePath(); g.fill();
+    ell(g, 48, 74, 13, 13); blob(g, '#ffd166', 3);
+    g.fillStyle = INK; g.font = '700 13px Fredoka, sans-serif'; g.textAlign = 'center'; g.fillText('thank you!', 48, 100);
+  }],
+  carton: [96, 84, (g) => {    // cardboard delivery box
+    g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(8, 22); g.lineTo(48, 6); g.lineTo(88, 22); g.lineTo(48, 38); g.closePath(); blob(g, '#efc98f', 3.5);
+    g.beginPath(); g.moveTo(8, 22); g.lineTo(48, 38); g.lineTo(48, 80); g.lineTo(8, 64); g.closePath(); blob(g, '#d9a86c', 3.5);
+    g.beginPath(); g.moveTo(88, 22); g.lineTo(48, 38); g.lineTo(48, 80); g.lineTo(88, 64); g.closePath(); blob(g, '#c8935a', 3.5);
+    g.strokeStyle = '#f6dfb4'; g.lineWidth = 6; g.beginPath(); g.moveTo(28, 14); g.lineTo(68, 30); g.stroke();
+  }],
 };

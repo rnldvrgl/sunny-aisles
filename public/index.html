@@ -85,6 +85,7 @@
       </div>
     </button>
     <div id="checklist" class="checklist hidden"></div>
+    <div id="jobs" class="dayjobs hidden"><div class="dayjobs-head" id="jobs-head"></div><div class="dayjobs-cards" id="jobs-cards"></div></div>
     <div id="combo" class="combo hidden"></div>
 
     <div id="hud-center">
@@ -113,18 +114,31 @@
     </nav>
 
     <button id="door-chip" class="chip hidden"></button>
+    <button id="delivery-banner" class="delivery-banner hidden"><span class="db-ico" data-icon="truck"></span><span class="db-main"><span id="db-text"></span><span class="db-bar"><i id="db-fill"></i></span></span></button>
     <nav id="dock-left">
       <button class="dock-btn red big" id="btn-till"><span class="ico" data-icon="till"></span><span>Till</span><em class="badge hidden" id="till-badge"></em></button>
-      <button class="dock-btn yellow big" id="btn-whole"><span class="ico" data-icon="truck"></span><span>Wholesaler</span><em class="badge hidden" id="whole-badge"></em></button>
+      <button class="dock-btn yellow big" id="btn-whole"><span class="ico" data-icon="truck"></span><span data-short="Order">Wholesaler</span><em class="badge hidden" id="whole-badge"></em></button>
     </nav>
     <nav id="dock-right">
       <button class="dock-btn blue big" id="btn-staff"><span class="ico" data-icon="staff"></span><span>Staff</span></button>
-      <button class="dock-btn purple big" id="btn-notebook"><span class="ico" data-icon="notebook"></span><span>Notebook</span></button>
+      <button class="dock-btn purple big" id="btn-notebook"><span class="ico" data-icon="notebook"></span><span data-short="Notes">Notebook</span></button>
       <button class="dock-btn green big" id="btn-edit"><span class="ico" data-icon="hammer"></span><span>Build</span></button>
     </nav>
   </div>
 
   <button id="action-hint" class="hidden"></button>
+  <!-- closing-time mini games -->
+  <div id="job-game" class="job-game hidden">
+    <div class="jg-head"><div class="jg-top"><b id="jg-title"></b><span id="jg-tip"></span></div><div id="jg-how" class="jg-how"></div><div class="jg-bar"><i id="jg-fill"></i></div></div>
+    <div id="jg-stage" class="jg-stage"></div>
+    <button id="jg-skip" class="pill-btn grey">Skip</button>
+  </div>
+  <!-- cash drawer for giving change -->
+  <div id="cash-drawer" class="cash-drawer">
+    <div class="cd-info" id="cd-info"></div>
+    <div class="cd-tray"><span class="cd-tray-label">Change for the customer</span><div id="cd-tray" class="cd-tray-items"></div><b id="cd-sum">₱0.00</b></div>
+    <div id="cd-slots" class="cd-slots"></div>
+  </div>
   <div id="hover-tip" class="hover-tip hidden"></div>
   <div id="toasts"></div>
   <div id="anchors"></div>
@@ -133,8 +147,15 @@
   <div id="shelf-ui" class="view-ui hidden">
     <div class="side-btns">
       <button class="pill-btn yellow" id="sh-price">Price</button>
-      <button class="pill-btn green round" id="sh-fill" title="Restock from the stockroom">🧺<em>+</em></button>
+      <button class="pill-btn green round" id="sh-fill" title="Restock from the stockroom"><span class="ico" data-icon="basket"></span><em>+</em></button>
       <button class="pill-btn blue" id="sh-take">Take back</button>
+      <button class="pill-btn yellow" id="sh-sign">🏷️ Sign</button>
+    </div>
+    <div id="sh-name" class="name-pop hidden">
+      <b>Name this shelf</b>
+      <input id="sh-name-in" maxlength="16" autocomplete="off">
+      <div class="name-ideas" id="sh-name-ideas"></div>
+      <div class="row-btns"><button class="pill-btn grey small" id="sh-name-x">Cancel</button><button class="pill-btn green small" id="sh-name-ok">✓ Save</button></div>
     </div>
     <div id="sh-pop" class="pop hidden"></div>
     <div id="sh-msg" class="msg hidden"></div>
@@ -166,7 +187,7 @@
   <section id="whole" class="modal hidden">
     <div class="card sheet">
       <div class="ribbon yellow">
-        <span class="ribbon-ico">🚚</span><h2>Wholesaler</h2>
+        <span class="ribbon-ico" data-icon="truck"></span><h2>Wholesaler</h2>
         <button class="pill-btn purple small" id="wh-lic">Licenses</button>
         <div class="store-pill" id="wh-store">Stockroom 0/30 boxes</div>
         <button class="x-btn" data-close>✕</button>
@@ -184,7 +205,7 @@
   <!-- Missions -->
   <section id="missions" class="modal hidden">
     <div class="card sheet">
-      <div class="ribbon blue"><span class="ribbon-ico">📋</span><h2>Missions</h2><button class="x-btn" data-close>✕</button></div>
+      <div class="ribbon blue"><span class="ribbon-ico" data-icon="missions"></span><h2>Missions</h2><button class="x-btn" data-close>✕</button></div>
       <div class="tabs">
         <button data-tab="story" class="tab active">⭐ Goals</button>
         <button data-tab="daily" class="tab">📅 Today</button>
@@ -197,7 +218,7 @@
   <!-- Mail -->
   <section id="mail" class="modal hidden">
     <div class="card sheet narrow">
-      <div class="ribbon purple"><span class="ribbon-ico">💌</span><h2>Mail</h2><button class="x-btn" data-close>✕</button></div>
+      <div class="ribbon purple"><span class="ribbon-ico" data-icon="mail"></span><h2>Mail</h2><button class="x-btn" data-close>✕</button></div>
       <div id="mail-body" class="sheet-body"></div>
     </div>
   </section>
@@ -205,7 +226,7 @@
   <!-- Notebook -->
   <section id="notebook" class="modal hidden">
     <div class="card sheet">
-      <div class="ribbon purple"><span class="ribbon-ico">📒</span><h2>Notebook</h2><button class="x-btn" data-close>✕</button></div>
+      <div class="ribbon purple"><span class="ribbon-ico" data-icon="notebook"></span><h2>Notebook</h2><button class="x-btn" data-close>✕</button></div>
       <div class="tabs">
         <button data-tab="prices" class="tab active">🏷️ Prices</button>
         <button data-tab="friends" class="tab">💛 Neighbours</button>
@@ -219,15 +240,15 @@
   <!-- Staff -->
   <section id="staff" class="modal hidden">
     <div class="card sheet">
-      <div class="ribbon blue"><span class="ribbon-ico">👥</span><h2>Staff & jobs</h2><button class="x-btn" data-close>✕</button></div>
+      <div class="ribbon blue"><span class="ribbon-ico" data-icon="staff"></span><h2>Staff & jobs</h2><button class="x-btn" data-close>✕</button></div>
       <div id="staff-body" class="sheet-body"></div>
     </div>
   </section>
 
   <!-- Stockroom -->
   <section id="stockroom" class="modal hidden">
-    <div class="card sheet narrow">
-      <div class="ribbon yellow"><span class="ribbon-ico">📦</span><h2>Stockroom</h2><button class="x-btn" data-close>✕</button></div>
+    <div class="card sheet stockroom-card">
+      <div class="ribbon yellow"><span class="ribbon-ico" data-icon="box"></span><h2>Stockroom</h2><button class="x-btn" data-close>✕</button></div>
       <div id="stockroom-body" class="sheet-body"></div>
     </div>
   </section>
@@ -238,7 +259,9 @@
       <h2>⏸ Paused</h2>
       <div class="buttons">
         <button class="btn primary" data-close>▶ Resume</button>
-        <button class="btn" id="btn-mute">🔊 Sound on</button>
+        <button class="btn" id="btn-mute">Sound effects</button>
+        <button class="btn" id="btn-music">Music</button>
+        <button class="btn" id="btn-style">Characters</button>
         <button class="btn" id="btn-howto">❔ How to play</button>
         <button class="btn" id="btn-quit">🏠 Save & quit to title</button>
       </div>

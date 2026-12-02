@@ -24,19 +24,19 @@ A new game starts with the **character creator**: pick your shopkeeper (skin, ha
    - 🧹 Tidy up messes left from yesterday.
    - 🐱 Feed Mochi the shop cat.
    - 🧺 Stock every row.
-2. **Order and unpack.** In the 🚚 **Wholesaler**, use the *Missing* tab and "Add what's missing", or browse by category; the stockroom has a box limit. Deliveries land on the pallet by the door: tap it to bring them into the stockroom.
+2. **Order and unpack.** In the 🚚 **Wholesaler**, use the *Missing* tab and "Add what's missing", or browse by category; the stockroom has a box limit. A delivery truck pulls up outside and drops the boxes on the pallet by the door: tap it to bring them into the stockroom.
 3. **Stock by hand.** Tap a shelf for a close-up and pick a row.
-   - **Hold 🧺:** items go on the shelf one by one, faster the longer you hold.
+   - **Tap the row:** one item hops onto the shelf per tap. Hold the row (or 🧺) to keep stocking.
    - **Take back:** empties the row.
    - **Tap the price tag:** sets the price.
 4. **Open the shop.** Customers fill their baskets, and sometimes spill or drop things. Regular neighbours wear name tags.
 5. **Work the till** (🧾 Till / T):
-   - **Scan:** tap each item on the belt.
-   - **Pack the bag:** heavy at the bottom, fragile (eggs, bread, chips) on top, or things get squished.
+   - **Scan:** tap each item on the belt and it hops straight into the bag. Scan heavy things first and fragile ones (eggs, bread, chips) last, or they get squished.
    - **Card:** tap the reader.
-   - **Cash:** count exact change from the drawer.
+   - **Cash:** shoppers pay the exact amount, a round amount or the next note up; count the change from the drawer.
 6. **Happy customers tip you.** Happy customers in a row build a 🔥 combo that grows the tips. Regulars earn friendship hearts, and each new heart brings a gift.
-7. **End the day.** Collect star bonuses and mail-request payouts. Rent, upkeep and wages come out.
+7. **Weather** changes each day: sunny days bring more shoppers, rainy days a few less.
+8. **End the day.** Collect star bonuses and mail-request payouts. Rent, upkeep and wages come out.
 
 ## Growing the shop
 
@@ -45,13 +45,13 @@ A new game starts with the **character creator**: pick your shopkeeper (skin, ha
   - Decor adds *cozy* points: happier shoppers who pay a little more.
 - **Build mode:** tap a shelf or decoration in the catalog (tap it again to put it back), then click the floor. On a phone, the first tap previews the spot and ✓ places it. A tag on the ghost shows the price, or why a spot is blocked. Tap anything you own to **Move** or **Sell** it, with a confirmation first. Anything placed since the shop last opened can be **Undone** for a full refund; older items sell for half. Shortcuts: Esc cancels, M moves, Delete sells.
 - **Quality of life:** a stockroom counter under your money (tap to open), and double-tap the 🧺 to fill a whole row.
-- **Expansions** (in Build): the right side of the shop starts taped off. Buy the East corner and then the Back wall for more floor space.
+- **Expansions** (in Build): the shop starts small and grows sideways. Each expansion (East wing, Snack hall, Grand aisle) pushes the right wall out and adds new floor and shop windows. In Build mode, drag the floor to look along a wide shop.
 - **Licenses** (Wholesaler → Licenses): Snacks, Sweets, Drinks, Dairy, Produce, Bakery and Frozen unlock new products and fixtures as you level up.
 - **Level-ups** show a popup with everything you just unlocked.
 - **👥 Staff & jobs:** hire helpers who walk around and automate the shop. Train each one up to ★★★ to make them faster; wages are paid daily.
   - 🧹 Janitor: cleans messes
   - 📦 Porter: carries deliveries into the stockroom
-  - 🛍️ Bagger: bags at your till
+  - 🛍️ Till helper: scans with you at the till
   - ☀️ Morning helper: lights and cat food
   - 🧺 Stocker: refills shelves
   - 📋 Buyer: re-orders stock
@@ -77,7 +77,8 @@ A new game starts with the **character creator**: pick your shopkeeper (skin, ha
 
 | Action | Keyboard / mouse | Phone |
 | --- | --- | --- |
-| Move | click the floor (no keyboard movement) | tap the floor |
+| Move | WASD or arrow keys, or click the floor | tap the floor |
+| Look around | hold the left button and drag; mouse wheel zooms | drag with one finger; pinch to zoom |
 | Interact | click the object, or the green 👆 pill when you're next to something | tap the object |
 | Till / Wholesaler / Missions / Notebook / Edit | T / B / M / N / G | bottom & side buttons |
 | Back / pause | Esc / P | Back, ⏸ |
@@ -91,7 +92,8 @@ shared/missions.js   next-goal chain, daily goals, achievements
 shared/sim.js        all game rules (customers, tills, stockroom, placement, days, missions)
 public/main.js       hosts (solo/online), views (world, shelf, till, edit), HUD & screens
 public/render3d.js   three.js scene: shop, storefront, fixtures, till close-up; characters shown as sprites
-public/sprites.js    hand-drawn 2D anime sprites (characters, cat, plants, trees) drawn on canvas
+public/char3d.js     procedural 3D chibi characters (sculpted head, painted anime face, hair, swinging limbs)
+public/sprites.js    hand-drawn 2D art: the cat, props, truck, clouds, bag
 public/art.js        drawn product packages and UI icons
 docs/ONLINE_PLAN.md  plan for Google sign-in, cloud saves (Firebase) and the Play Store
 BACKLOG.md           what is next

@@ -1,11 +1,62 @@
 import * as D from './shared/data.js';
 import {
   createGame, restoreGame, addPlayer, removePlayer, command, step, movePlayer, serialize, round2, playerSpeed,
-  grid, bfs, walkable, canPlace, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages,
+  grid, bfs, walkable, canPlace, fixtureCenter, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages, WEATHER,
 } from './shared/sim.js';
 import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from './shared/missions.js';
-import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS } from './render3d.js';
-import { icon, pimg } from './art.js';
+import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS, setCharStyle } from './render3d.js';
+import { sheetReady, hasSpr, sprURL } from './sheet.js';
+await sheetReady;                 // the painted sprite sheet (falls back to drawn art if it fails to load)
+import { icon, pimg, iconize, iconDefs, setProductEmoji } from './art.js';
+setProductEmoji(D.PRODUCTS);
+import { audio, setAmbience } from './audio.js';
+
+// ---- drawn peso notes and coins (for the till and the closing-time games)
+const NOTE_C = { 1000: '#7fb3e0', 500: '#f2c94c', 200: '#8ccf86', 100: '#b9a3e3', 50: '#f08a7a', 20: '#f4a261' };
+const COIN_C = { 10: ['#e8d08a', '#c9c2b8'], 5: ['#f0cf6a', '#d9b44a'], 1: ['#d6dbe2', '#b4bcc8'], 0.25: ['#e3ad7c', '#c48a58'] };
+function moneySVG(v) {
+  const sn = v >= 50 ? 'note_' + v : v === 0.25 ? 'coin_025' : 'coin_' + v;
+  if (sn && hasSpr(sn)) return `<img class="${v >= 50 ? 'note-svg' : 'coin-svg'} spr-money" src="${sprURL(sn)}" alt="" draggable="false">`;
+  if (v >= 20) {
+    const c = NOTE_C[v] || '#9fd3bd';
+    return `<svg class="note-svg" viewBox="0 0 120 60"><rect x="3" y="3" width="114" height="54" rx="8" fill="${c}" stroke="#5a3d2e" stroke-width="3"/>
+      <rect x="10" y="10" width="100" height="40" rx="5" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="2.5"/>
+      <circle cx="34" cy="30" r="13" fill="rgba(255,255,255,.55)" stroke="#5a3d2e" stroke-width="2"/><text x="34" y="36" text-anchor="middle" font-family="Fredoka, sans-serif" font-weight="700" font-size="15" fill="#5a3d2e">₱</text>
+      <text x="84" y="38" text-anchor="middle" font-family="Fredoka, sans-serif" font-weight="700" font-size="22" fill="#5a3d2e">${v}</text></svg>`;
+  }
+  const [a, b] = COIN_C[v] || ['#ddd', '#bbb'];
+  return `<svg class="coin-svg" viewBox="0 0 60 60"><circle cx="30" cy="30" r="26" fill="${b}" stroke="#5a3d2e" stroke-width="3"/><circle cx="30" cy="30" r="19" fill="${a}"/>
+    <text x="30" y="36" text-anchor="middle" font-family="Fredoka, sans-serif" font-weight="700" font-size="${v < 1 ? 13 : 17}" fill="#5a3d2e">${v < 1 ? '25¢' : '₱' + v}</text>
+    <ellipse cx="22" cy="20" rx="6" ry="3" fill="#fff" fill-opacity=".55" transform="rotate(-30 22 20)"/></svg>`;
+}
+const splitMoney = (amt) => { const out = []; let r = Math.round(amt * 100) / 100; for (const v of D.DENOMS) while (r >= v - 1e-6 && out.length < 8) { out.push(v); r = Math.round((r - v) * 100) / 100; } return out; };
+// Fly a copy of some art from one spot to another along a soft arc.
+function flyArt(html, from, to, opts = {}) {
+  const el = document.createElement('div');
+  el.className = 'fly-art ' + (opts.cls || ''); el.innerHTML = html;
+  el.style.left = from.x + 'px'; el.style.top = from.y + 'px';
+  document.body.appendChild(el);
+  const dx = to.x - from.x, dy = to.y - from.y, lift = opts.lift ?? -80;
+  const anim = el.animate([
+    { transform: 'translate(-50%, -50%) scale(1) rotate(0deg)', opacity: 1 },
+    { transform: `translate(calc(-50% + ${dx * 0.5}px), calc(-50% + ${dy * 0.5 + lift}px)) scale(${opts.mid ?? 1.15}) rotate(${opts.spin ?? 12}deg)`, opacity: 1, offset: 0.5 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(${opts.end ?? 0.8}) rotate(0deg)`, opacity: opts.fade ? 0 : 1 },
+  ], { duration: opts.ms || 520, easing: 'cubic-bezier(.3,.7,.4,1)' });
+  anim.onfinish = () => { el.remove(); opts.done && opts.done(); };
+}
+function coinBurst(from, n) {
+  const pill = document.querySelector('.money-pill .coin') || document.querySelector('.money-pill');
+  if (!pill || !from) return;
+  const to = centerOf(pill);
+  for (let i = 0; i < n; i++) {
+    const sx = from.x + (Math.random() - 0.5) * 60, sy = from.y + (Math.random() - 0.5) * 30;
+    setTimeout(() => {
+      // pop up first, then sweep into the money counter
+      flyArt(icon('coin'), { x: sx, y: sy }, to, { cls: 'c coin-fly', ms: 650 + Math.random() * 200, lift: -120 - Math.random() * 80, mid: 1.35, end: 0.55, spin: 25, done: () => { if (i % 2 === 0) SFX.coin(); } });
+    }, i * 70);
+  }
+}
+const centerOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 
 const $ = (s) => document.querySelector(s);
 const SAVE_KEY = 'sunnyAisles.save.v5';
@@ -19,55 +70,13 @@ function loadJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch
 function saveJSON(k, v) { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* storage unavailable */ } }
 const prefs = Object.assign({ name: '', color: D.PLAYER_COLORS[0], muted: false }, loadJSON(PREF_KEY));
 const savePrefs = () => saveJSON(PREF_KEY, prefs);
+setCharStyle(prefs.charStyle || 'sprite');
 
-// ---------------------------------------------------------------- audio (tiny synth)
-let actx = null;
-function tone(freq, dur = 0.08, type = 'sine', vol = 0.12, when = 0, slide = 0) {
-  if (prefs.muted) return;
-  try {
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    const t0 = actx.currentTime + when;
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type; o.frequency.setValueAtTime(freq, t0);
-    if (slide) o.frequency.linearRampToValueAtTime(freq + slide, t0 + dur);
-    g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g).connect(actx.destination); o.start(t0); o.stop(t0 + dur + 0.02);
-  } catch { /* no audio */ }
-}
-const arp = (notes, gap = 0.09) => notes.forEach((f, i) => tone(f, 0.14, 'triangle', 0.1, i * gap));
-const SFX = {
-  beep: () => tone(1568, 0.07, 'square', 0.05),
-  cash: () => { tone(784, 0.08, 'triangle', 0.12); tone(1175, 0.16, 'triangle', 0.12, 0.08); },
-  coin: () => tone(1320 + Math.random() * 200, 0.06, 'triangle', 0.08),
-  stock: () => tone(520, 0.08, 'triangle', 0.12, 0, 160),
-  takeBack: () => tone(420, 0.1, 'triangle', 0.1, 0, -120),
-  unload: () => { tone(330, 0.1, 'sine', 0.12); tone(440, 0.1, 'sine', 0.12, 0.1); },
-  delivery: () => { tone(660, 0.1, 'sine', 0.09); tone(880, 0.12, 'sine', 0.09, 0.1); },
-  enter: () => { tone(988, 0.12, 'sine', 0.04); tone(784, 0.18, 'sine', 0.04, 0.12); },
-  pet: () => arp([880, 1175], 0.07),
-  mission: () => arp([659, 880, 1175], 0.08),
-  achievement: () => arp([523, 659, 784, 1046, 1318], 0.07),
-  levelUp: () => arp([523, 659, 784, 1046]),
-  unlock: () => arp([659, 784, 988]),
-  place: () => tone(300, 0.12, 'triangle', 0.14, 0, 80),
-  open: () => arp([523, 784, 1046], 0.12),
-  closing: () => arp([784, 659, 523], 0.14),
-  dayEnd: () => arp([659, 523, 392], 0.16),
-  mail: () => arp([988, 1318], 0.1),
-  click: () => tone(700, 0.03, 'square', 0.03),
-  scrub: () => tone(280 + Math.random() * 120, 0.05, 'triangle', 0.06),
-  clean: () => tone(1320, 0.14, 'sine', 0.07, 0, 300),
-  spill: () => tone(260, 0.22, 'sine', 0.09, 0, -160),
-  lights: () => tone(1800, 0.03, 'square', 0.05),
-  bagged: () => tone(330, 0.06, 'sine', 0.1, 0, -60),
-  squish: () => tone(160, 0.25, 'sawtooth', 0.06, 0, -80),
-  perfectBag: () => arp([784, 1046], 0.06),
-  prep: () => arp([523, 659, 784, 1046, 1318], 0.06),
-  friend: () => arp([659, 988, 1318, 1568], 0.08),
-  hired: () => arp([523, 784, 1046, 1318], 0.07),
-};
-// Stocking "tick": pitch climbs as the row fills up.
-const stockTick = (n, cap) => tone(420 + (n / cap) * 700, 0.05, 'triangle', 0.08);
+// ---------------------------------------------------------------- audio (see audio.js)
+audio.setSfx(!prefs.muted);
+audio.setMusic(!prefs.musicOff);
+const SFX = new Proxy({}, { get: (_, k) => (audio.has(k) ? () => audio.play(k) : undefined) });
+const stockTick = (n, cap) => audio.play('stockTick', n, cap);
 
 // ---------------------------------------------------------------- hosts
 class LocalHost {
@@ -137,14 +146,19 @@ function myView() {
 
 // ---------------------------------------------------------------- title & character creator
 // Drawn icons for every [data-icon] in the page.
+document.body.insertAdjacentHTML('afterbegin', iconDefs());
 document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
+// static text in the page: emoji become drawn icons too
+document.querySelectorAll('h2, h3, button, .hint, label, p, b, span').forEach(el => { if (!el.children.length && /\p{Extended_Pictographic}/u.test(el.textContent)) el.innerHTML = iconize(el.innerHTML); });
 
 const SHIRTS = ['#fff7ee', '#ffd9e2', '#d9f0ff', '#e5f6d9', '#fff1b8', '#e8ddff'];
-const HAIRS = ['Bob', 'Twin tails', 'Bun', 'Ponytail', 'Spiky', 'Long'];
+const HAIRS = ['Bob', 'Twin tails', 'Bun', 'Ponytail', 'Spiky', 'Long', 'Short', 'Messy'];
+const BODIES = [['girl', 'Girl'], ['boy', 'Boy']];
 const ACCS = [['none', 'None'], ['clip', 'Hair clip'], ['bow', 'Bow'], ['cap', 'Cap'], ['glasses', 'Glasses']];
 const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
-const randomLook = () => ({ skin: Math.floor(Math.random() * 6), hair: Math.floor(Math.random() * 6), hairColor: pickOne(HAIR_COLORS), eye: pickOne(EYE_COLORS),
-  shirt: pickOne(SHIRTS), apron: pickOne(D.PLAYER_COLORS), acc: pickOne(ACCS)[0] });
+const randomLook = () => { const body = Math.random() < 0.5 ? 'boy' : 'girl'; return { body, skin: Math.floor(Math.random() * 6),
+  hair: body === 'boy' ? pickOne([6, 7, 4, 2]) : pickOne([0, 1, 2, 3, 5]), hairColor: pickOne(HAIR_COLORS), eye: pickOne(EYE_COLORS),
+  shirt: pickOne(SHIRTS), apron: pickOne(D.PLAYER_COLORS), acc: pickOne(body === 'boy' ? ACCS.filter(a => a[0] !== 'bow') : ACCS)[0] }; };
 let draft = null;
 
 const hasSave = () => !!loadJSON(SAVE_KEY);
@@ -177,6 +191,7 @@ let preview = null, creatorThen = null;
 function openCreator(then) {
   creatorThen = then;
   draft = { ...(prefs.look || randomLook()) };
+  if (!draft.body) draft.body = 'girl';
   $('#cr-name').value = prefs.name || '';
   $('#cr-shop').value = prefs.shop || '';
   $('#title').classList.add('hidden');
@@ -194,17 +209,34 @@ function swatches(key, list) {
 }
 const chips = (key, list) => list.map(([v, label]) => `<button class="chip-opt ${draft[key] === v ? 'sel' : ''}" data-k="${key}" data-v="${v}">${label}</button>`).join('');
 function renderCreator() {
+  const painted = prefs.charStyle !== '3d';
+  $('.cr-tip').style.visibility = painted ? 'hidden' : '';
+  if (painted) {        // painted characters: pick who you are; the 3D style has the full wardrobe
+    $('#cr-opts').innerHTML = `
+    <div class="cr-row"><span>Body</span><div>${chips('body', BODIES)}</div></div>
+    <div class="cr-row"><span>Apron</span><div>${swatches('apron', D.PLAYER_COLORS)}</div></div>
+    <div class="cr-row cr-note"><span>Style</span><div><p>Painted characters. Want to pick skin, hair and outfit?</p><button class="chip-opt" id="cr-style">Use 3D characters</button></div></div>`;
+    if (preview) preview.set(draft, draft.apron);
+    return;
+  }
   $('#cr-opts').innerHTML = `
+    <div class="cr-row"><span>Body</span><div>${chips('body', BODIES)}</div></div>
     <div class="cr-row"><span>Skin</span><div>${swatches('skin', SKIN)}</div></div>
     <div class="cr-row"><span>Hair</span><div>${chips('hair', HAIRS.map((n, i) => [i, n]))}</div></div>
     <div class="cr-row"><span>Hair colour</span><div>${swatches('hairColor', HAIR_COLORS)}</div></div>
     <div class="cr-row"><span>Eyes</span><div>${swatches('eye', EYE_COLORS)}</div></div>
     <div class="cr-row"><span>Shirt</span><div>${swatches('shirt', SHIRTS)}</div></div>
     <div class="cr-row"><span>Apron</span><div>${swatches('apron', D.PLAYER_COLORS)}</div></div>
-    <div class="cr-row"><span>Extra</span><div>${chips('acc', ACCS)}</div></div>`;
+    <div class="cr-row"><span>Extra</span><div>${chips('acc', ACCS)}</div></div>
+    <div class="cr-row cr-note"><span>Style</span><div><button class="chip-opt" id="cr-style">Use painted characters</button></div></div>`;
   if (preview) preview.set(draft, draft.apron);
 }
 $('#cr-opts').addEventListener('click', (e) => {
+  if (e.target.closest('#cr-style')) {
+    prefs.charStyle = prefs.charStyle === '3d' ? 'sprite' : '3d'; savePrefs(); setCharStyle(prefs.charStyle);
+    if (preview) preview.L = null;
+    renderCreator(); return;
+  }
   const b = e.target.closest('[data-k]');
   if (!b) return;
   const k = b.dataset.k;
@@ -283,7 +315,7 @@ function toast(text, big) {
   lastToast = text; lastToastAt = now;
   const el = document.createElement('div');
   el.className = 'toast' + (big ? ' big' : '');
-  el.textContent = text;
+  el.innerHTML = iconize(escapeHtml(text));
   $('#toasts').appendChild(el);
   setTimeout(() => el.remove(), 3100);
   while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
@@ -301,6 +333,11 @@ $('#sh-msg').addEventListener('click', (e) => { if (e.target.dataset.go) openMod
 
 function handleEvent(ev) {
   const mine = !ev.player || ev.player === host.me;
+  if (ev.type === 'unload' || ev.type === 'take') world.event(ev, S());
+  if (ev.type === 'stock' && ev.player === host.me && view === 'shelf' && /^\+\d+$/.test(ev.text || '')) {
+    const amt = Number(ev.text.slice(1)), row = S().fixtures.find(f => f.id === ev.f)?.rows[ev.r];
+    if (row) for (let i = Math.max(0, amt - 6); i < amt; i++) world.event({ type: 'stock', f: ev.f, r: ev.r, slot: ev.n - amt + i, p: row.p }, S());
+  }
   switch (ev.type) {
     case 'toast': case 'order': case 'unload': case 'sell': if (mine && ev.text) toast(ev.text); break;
     case 'shelfMsg':
@@ -319,6 +356,7 @@ function handleEvent(ev) {
     case 'squish': case 'perfectBag': if (view === 'till') toast(ev.text); break;
     case 'cash':
       world.floatText(ev.x, ev.y, ev.text, '#2f7d58');
+      if (view === 'till' || view === 'world') coinBurst(world.project(ev.x, 1.1, ev.y), 3 + Math.min(7, ev.combo || 0) + (ev.exact ? 2 : 0));
       if (ev.tip > 0) setTimeout(() => world.floatText(ev.x, ev.y, `+${money(ev.tip)} tip${ev.combo > 1 ? ` · 🔥×${ev.combo}` : ''}`, '#e8775a', 1.8), 350);
       if (ev.exact && view === 'till' && viewArg === ev.till) toast('✨ Perfect change!');
       if (ev.combo > 1) { const el = $('#combo'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
@@ -330,6 +368,7 @@ function handleEvent(ev) {
     }
     case 'rowFull': if (mine && view === 'shelf') { stopHold(); toast('Row full! ✨'); } break;
     case 'clean': case 'pet': world.floatText(ev.x, ev.y, ev.text, '#e86c6c', 0.9); break;
+    case 'scrub': world.noteScrub(ev.x, ev.y); break;
   }
   if (SFX[ev.type] && !ev.quiet && !ev.worker && !(ev.type === 'stock' && ev.text === '+1')) SFX[ev.type]();
 }
@@ -339,9 +378,11 @@ let view = 'world', viewArg = null, selRow = 0, snapCam = false;
 const edit = { tab: 'fixture', armed: null, dragging: false, ghost: null, sel: null, moving: false };
 
 function setView(v, arg = null) {
+  if (v !== 'till') $('#cash-drawer').classList.remove('open');
   if (view === 'till' && (v !== 'till' || arg !== viewArg)) host.send({ c: 'tillLeave' });
   view = v; viewArg = arg;
-  $('#hud').classList.toggle('hidden', v !== 'world');
+  $('#hud').classList.toggle('hidden', v !== 'world' && v !== 'till');
+  document.body.dataset.view = v;
   $('#shelf-ui').classList.toggle('hidden', v !== 'shelf');
   $('#till-ui').classList.toggle('hidden', v !== 'till');
   $('#edit-ui').classList.toggle('hidden', v !== 'edit');
@@ -357,7 +398,7 @@ function setView(v, arg = null) {
   }
   if (v === 'shelf') {
     const f = S().fixtures.find(f => f.id === arg);
-    selRow = Math.max(0, f ? f.rows.findIndex(r => !r.p || r.n < D.FIXTURES[f.type].cap) : 0);
+    selRow = Math.max(0, f ? f.rows.findIndex(r => !r.p || r.n < D.rowCap(f.type, r.p)) : 0);
   }
 }
 function openShelf(id) { setView('shelf', id); }
@@ -384,6 +425,7 @@ function openEdit() {
 let walk = null;
 function walkThen(goals, fn) {
   const me = host.self;
+  world.follow();
   const sx = Math.floor(me.x), sy = Math.floor(me.y);
   if (goals.has(key(sx, sy))) { walk = null; if (fn) fn(); return; }
   const path = bfs(grid(S()), sx, sy, goals);
@@ -406,7 +448,7 @@ function cleanAll(id) {
 function doChecklist(k) {
   const s = S();
   if (k === 'lights') walkThen(around(D.LIGHT_SWITCH.x, D.LIGHT_SWITCH.y, 1), () => { if (!S().lights) host.send({ c: 'lights' }); });
-  else if (k === 'cat') walkThen(around(D.CAT_BOWL.x, D.CAT_BOWL.y), () => host.send({ c: 'feed' }));
+  else if (k === 'cat') walkThen(around(D.CAT_BOWL_SPOT.x, D.CAT_BOWL_SPOT.y, 0), () => host.send({ c: 'feed' }));
   else if (k === 'clean') { const m = s.mess[0]; if (m) walkThen(around(m.x, m.y), () => cleanAll(m.id)); }
   else if (k === 'stock') {
     const f = s.fixtures.find(f => f.rows.some(r => r.p && r.n === 0)) || s.fixtures.find(f => f.rows.some(r => !r.p)) || s.fixtures[0];
@@ -420,10 +462,10 @@ function nearestInteract(s, me) {
   let best = null;
   const consider = (d, o) => { if (!best || d < best.d) best = { d, ...o }; };
   for (const f of s.fixtures) {
-    const w = D.FIXTURES[f.type].w;
-    const dx = Math.max(f.x - me.x, 0, me.x - (f.x + w));
-    const dy = me.y - (f.y + 1);
-    if (dx < 0.7 && dy > -0.3 && dy < 1.15) consider(dx + Math.abs(dy - 0.45), { label: `Open the ${D.FIXTURES[f.type].name.toLowerCase()}`, act: () => openShelf(f.id), x: f.x + w / 2, y: f.y + 0.5, h: 2.7 });
+    const w = D.FIXTURES[f.type].w, c = fixtureCenter(f);
+    let d = Infinity;
+    for (const [ax, ay] of accessTiles(f)) d = Math.min(d, Math.hypot(me.x - ax - 0.5, me.y - ay - 0.5));
+    if (d < 0.95) consider(d, { label: `Open the ${D.FIXTURES[f.type].name.toLowerCase()}`, act: () => openShelf(f.id), x: c.x, y: c.y, h: 2.7 });
   }
   s.tills.forEach((t, i) => {
     if (!t.open) return;
@@ -434,7 +476,7 @@ function nearestInteract(s, me) {
   const pl = D.PALLET;
   if (s.pallet.length) { const d = Math.hypot(me.x - pl.x - 0.5, me.y - pl.y - 0.5); if (d < 1.8) consider(d, { label: `Bring ${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} into the stockroom`, act: unload, x: pl.x + 0.5, y: pl.y + 0.5, h: 1.9 }); }
   const sd = D.STOCKROOM_DOOR;
-  { const d = Math.hypot(me.x - sd.x - 0.8, me.y - sd.y - 0.5); if (d < 1.4) consider(d, { label: 'Look in the stockroom', act: () => openModal('stockroom'), x: D.W - 1.1, y: sd.y + 0.5, h: 2.6 }); }
+  { const d = Math.hypot(me.x - sd.x - 0.3, me.y - sd.y - 0.5); if (d < 1.4) consider(d, { label: 'Look in the stockroom', act: () => openModal('stockroom'), x: 1.1, y: sd.y + 0.5, h: 2.6 }); }
   { const d = Math.hypot(me.x - s.cat.x, me.y - s.cat.y); if (d < 1.4) consider(d - 0.2, { label: `Pet ${D.CAT_NAME}`, act: () => host.send({ c: 'pet' }), x: s.cat.x, y: s.cat.y, h: 0.9 }); }
   const B = D.CAT_BOWL;
   if (!s.cat.fed) { const d = Math.hypot(me.x - B.x - 0.5, me.y - B.y - 0.5); if (d < 1.5) consider(d - 0.3, { label: `Feed ${D.CAT_NAME} (${money(D.CAT_FOOD_COST)})`, act: () => host.send({ c: 'feed' }), x: B.x + 0.5, y: B.y + 0.5, h: 0.8 }); }
@@ -456,7 +498,7 @@ function tapWorld(cx, cy) {
   else if (hit.kind === 'pallet') { if (s.pallet.length) walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); else toast('Nothing at the door. Order from the wholesaler!'); }
   else if (hit.kind === 'stockroom') walkThen(around(D.STOCKROOM_DOOR.x, D.STOCKROOM_DOOR.y, 0), () => openModal('stockroom'));
   else if (hit.kind === 'cat') walkThen(around(Math.floor(s.cat.x), Math.floor(s.cat.y)), () => host.send({ c: s.cat.fed ? 'pet' : 'feed' }));
-  else if (hit.kind === 'bowl') walkThen(around(D.CAT_BOWL.x, D.CAT_BOWL.y), () => host.send({ c: 'feed' }));
+  else if (hit.kind === 'bowl') walkThen(around(D.CAT_BOWL_SPOT.x, D.CAT_BOWL_SPOT.y, 0), () => host.send({ c: 'feed' }));
   else if (hit.kind === 'switch') walkThen(around(D.LIGHT_SWITCH.x, D.LIGHT_SWITCH.y, 1), () => host.send({ c: 'lights' }));
   else if (hit.kind === 'mess') {
     const m = s.mess.find(m => m.id === hit.id);
@@ -473,6 +515,7 @@ function tapWorld(cx, cy) {
 
 // ---------------------------------------------------------------- keyboard
 const keys = new Set();
+const MOVE_KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 const canvas = $('#game');
 const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT';
 window.addEventListener('keydown', (e) => {
@@ -495,8 +538,9 @@ window.addEventListener('keydown', (e) => {
   if (k === 'KeyT') return view === 'till' ? setView('world') : openTill(bestTill());
   if (view === 'edit' && edit.sel && !edit.moving) {
     if (k === 'Delete' || k === 'Backspace') { edit.confirmSell = true; editSig = ''; return; }
-    if (k === 'KeyM') { edit.moving = true; edit.ghost = null; editSig = ''; return; }
+    if (k === 'KeyM') { edit.moving = true; edit.rot = objOf(S(), edit.sel)?.rot || 0; edit.ghost = null; editSig = ''; return; }
   }
+  if (view === 'edit' && (edit.armed || edit.sel) && k === 'KeyR') return turnEdit(e.shiftKey ? -1 : 1);
   if (view === 'till' && (k === 'Space' || k === 'KeyE')) return tillPrimary();
   if (view === 'shelf') {
     const f = S().fixtures.find(f => f.id === viewArg);
@@ -506,12 +550,13 @@ window.addEventListener('keydown', (e) => {
     if (k === 'KeyR') shelfTake();
     return;
   }
-  // Moving around is click / tap only: click the floor to walk, click things to use them.
+  // Walk with WASD / arrow keys on a keyboard, or click / tap the floor.
   if (view !== 'world') return;
+  if (MOVE_KEYS[k]) { e.preventDefault(); keys.add(k); walk = null; world.follow(); return; }
   const em = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(k);
   if (em >= 0) return host.send({ c: 'emote', e: D.EMOTES[em] });
 });
-window.addEventListener('keyup', (e) => { if (e.code === 'KeyE' || e.code === 'Space') stopHold(); });
+window.addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyE' || e.code === 'Space') stopHold(); });
 window.addEventListener('blur', () => { keys.clear(); stopHold(); });
 
 // Hover label so you can see what a click will do.
@@ -545,16 +590,54 @@ function hoverLabel(hit) {
 
 // ---------------------------------------------------------------- pointer on the 3D view
 let down = null;
-canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
-canvas.addEventListener('pointermove', (e) => { if (view === 'edit' && (edit.armed || edit.moving)) updateGhost(e.clientX, e.clientY); });
+canvas.addEventListener('pointerdown', (e) => {
+  down = { x: e.clientX, y: e.clientY };
+  // Shelf view: tap a row to stock one item; keep holding to keep stocking.
+  if (view === 'shelf' && host && !anyModal()) {
+    const r = world.pickRow(viewArg, e.clientX, e.clientY);
+    if (r >= 0) { selRow = r; popSig = ''; down.row = true; startHold(); }
+  }
+});
+canvas.addEventListener('pointerup', () => { if (view === 'shelf') stopHold(); });
+canvas.addEventListener('pointerleave', () => { if (view === 'shelf') stopHold(); });
+canvas.addEventListener('pointermove', (e) => {
+  if (view === 'edit' && (edit.armed || edit.moving)) updateGhost(e.clientX, e.clientY);
+  else if (view === 'edit' && down && e.buttons) {
+    const dx = e.clientX - (down.px ?? down.x); down.px = e.clientX;
+    world.panEdit(-dx);
+  }
+});
+const touches = new Map();
+canvas.addEventListener('pointerdown', (e) => { touches.set(e.pointerId, [e.clientX, e.clientY]); });
+canvas.addEventListener('pointermove', (e) => {
+  if (!host || !down || !e.buttons || view !== 'world') return;
+  if (touches.has(e.pointerId)) {
+    const prev = [...touches.values()];
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.size === 2) {                           // pinch to zoom
+      const now = [...touches.values()], d0 = Math.hypot(prev[0][0] - prev[1][0], prev[0][1] - prev[1][1]), d1 = Math.hypot(now[0][0] - now[1][0], now[0][1] - now[1][1]);
+      if (d0 > 10 && d1 > 10) world.zoomBy(d0 / d1);
+      down.panned = true; return;
+    }
+  }
+  const dx = e.clientX - (down.px ?? down.x), dy = e.clientY - (down.py ?? down.y);
+  if (!down.panned && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 12) return;
+  down.panned = true; down.px = e.clientX; down.py = e.clientY;
+  world.panWorld(dx, dy);
+  canvas.style.cursor = 'grabbing';
+});
+for (const n of ['pointerup', 'pointercancel', 'pointerleave']) canvas.addEventListener(n, (e) => { touches.delete(e.pointerId); if (n !== 'pointerup') canvas.style.cursor = ''; });
+canvas.addEventListener('wheel', (e) => { if (view === 'world' && host) { e.preventDefault(); world.zoomBy(e.deltaY > 0 ? 1.08 : 0.93); } }, { passive: false });
 canvas.addEventListener('pointerup', (e) => {
   if (!host || !down) return;
+  if (down.panned) { down = null; canvas.style.cursor = ''; return; }
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12;
   down = null;
   if (moved || anyModal()) return;
   if (view === 'world') tapWorld(e.clientX, e.clientY);
   else if (view === 'till') {
     const t = S().tills[viewArg];
+    if (t.stage === 'pay' && world.pickHand(e.clientX, e.clientY, viewArg)) { takePayment(); return; }
     if (t.stage === 'scan') { const k = world.pickBelt(e.clientX, e.clientY, viewArg); if (k >= 0) host.send({ c: 'scan', i: viewArg, k }); }
   } else if (view === 'edit') editTap(e.clientX, e.clientY, e.pointerType === 'touch');
 });
@@ -589,12 +672,24 @@ $('#btn-staff').onclick = () => openModal('staff');
 $('#hud-stock').onclick = () => openModal('stockroom');
 $('#btn-edit').onclick = () => openEdit();
 $('#btn-till').onclick = () => openTill(bestTill());
-$('#door-chip').onclick = () => walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload);
+$('#door-chip').onclick = () => { if (S().pallet.length) walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); };
+$('#delivery-banner').onclick = () => { if (S().pallet.length) walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); };
 $('#btn-day').onclick = () => { const ph = S().phase; if (ph === 'closed') host.send({ c: 'open' }); else if (ph === 'after') host.send({ c: 'endDay' }); };
 $('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
-function renderMute() { $('#btn-mute').textContent = prefs.muted ? '🔇 Sound off' : '🔊 Sound on'; }
+function renderMute() {
+  $('#btn-mute').innerHTML = `<span class="ico sm">${icon('sound')}</span> Sound effects: <b>${prefs.muted ? 'off' : 'on'}</b>`;
+  $('#btn-music').innerHTML = `<span class="ico sm">${icon('music')}</span> Music: <b>${prefs.musicOff ? 'off' : 'on'}</b>`;
+  $('#btn-style').innerHTML = `<span class="ico sm">${icon('person')}</span> Characters: <b>${prefs.charStyle === '3d' ? '3D' : 'painted'}</b>`;
+  audio.setSfx(!prefs.muted); audio.setMusic(!prefs.musicOff);
+}
 renderMute();
 $('#btn-mute').onclick = () => { prefs.muted = !prefs.muted; savePrefs(); renderMute(); };
+$('#btn-music').onclick = () => { prefs.musicOff = !prefs.musicOff; savePrefs(); renderMute(); };
+$('#btn-style').onclick = () => {          // swap painted / 3D characters (rebuilds the scene)
+  prefs.charStyle = prefs.charStyle === '3d' ? 'sprite' : '3d'; savePrefs();
+  if (host && host.solo) host.save();
+  location.reload();
+};
 $('#btn-howto').onclick = () => { openModal('notebook'); setTab('notebook', 'help'); };
 $('#btn-quit').onclick = () => { if (host && host.solo) host.save(); location.href = location.pathname; };
 
@@ -605,7 +700,7 @@ window.addEventListener('pointercancel', () => { pointerHeld = false; });
 
 // ---------------------------------------------------------------- shared helpers for screens
 const onShelf = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? r.n : 0), 0), 0);
-const shelfCapFor = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? D.FIXTURES[f.type].cap : 0), 0), 0);
+const shelfCapFor = (s, id) => s.fixtures.reduce((a, f) => a + f.rows.reduce((b, r) => b + (r.p === id ? D.rowCap(f.type, id) : 0), 0), 0);
 const incoming = (s, id) => s.pallet.concat(s.deliveries).reduce((a, b) => a + (b.p === id ? b.n : 0), 0);
 
 // What the shop is running out of: product -> suggested number of boxes.
@@ -669,12 +764,12 @@ function renderWhole() {
   const used = boxesUsed(s), cap = storageCap(s);
   $('#wh-store').textContent = `Stockroom ${used}/${cap} boxes`;
   const cats = Object.keys(D.CATS).filter(k => s.licenses[k]);
-  $('#wh-tabs').innerHTML = [['missing', `Missing (${Object.keys(miss).length})`], ['all', 'All'], ...cats.map(k => [k, D.CATS[k].name])]
-    .map(([k, n]) => `<button class="tab ${!whLic && whTab === k ? 'active' : ''}" data-wt="${k}">${n}</button>`).join('');
+  $('#wh-tabs').innerHTML = iconize([['missing', `Missing (${Object.keys(miss).length})`], ['all', 'All'], ...cats.map(k => [k, D.CATS[k].name])]
+    .map(([k, n]) => `<button class="tab ${!whLic && whTab === k ? 'active' : ''}" data-wt="${k}">${n}</button>`).join(''));
   $('#wh-foot').classList.toggle('hidden', whLic);
   let html = '';
   if (whLic) {
-    html += '<div class="rows">';
+    html += `<div class="lic-money">${icon('coin')}<span>You have <b>${money(s.money)}</b></span></div><div class="rows">`;
     for (const [k, c] of Object.entries(D.CATS)) {
       if (!c.license) continue;
       const own = s.licenses[k], lvlOk = s.level >= c.license.lvl;
@@ -687,9 +782,10 @@ function renderWhole() {
     html += '</div>';
   } else {
     let list = D.PRODUCTS.filter(p => available(s, p));
-    if (whTab === 'missing') list = list.filter(p => miss[p.id] || cart[p.id]);
+    if (whTab === 'missing' && (Object.keys(miss).length || Object.values(cart).some(q => q > 0))) list = list.filter(p => miss[p.id] || cart[p.id]);
     else if (whTab !== 'all') list = list.filter(p => p.cat === whTab);
-    if (!list.length) html += `<p class="hint">${whTab === 'missing' ? 'Nothing is running low. 👍 Look in <b>All</b> to stock up or try new products.' : 'No products here yet.'}</p>`;
+    if (whTab === 'missing' && !Object.keys(miss).length) html += '<p class="hint">Nothing is running low. 👍 Here’s everything you can order:</p>';
+    if (!list.length) html += '<p class="hint">No products here yet.</p>';
     html += '<div class="cards">';
     for (const p of list) {
       const sh = onShelf(s, p.id), sc = shelfCapFor(s, p.id), st = stockCount(s, p.id), inc = incoming(s, p.id);
@@ -709,7 +805,7 @@ function renderWhole() {
     const next = D.PRODUCTS.filter(p => s.licenses[p.cat] && p.lvl > s.level).sort((a, b) => a.lvl - b.lvl)[0];
     if (next && (whTab === 'all' || whTab === next.cat)) html += `<p class="hint">More products at level ${next.lvl}: ${next.icon} ${next.name}…</p>`;
   }
-  $('#wh-body').innerHTML = html;
+  $('#wh-body').innerHTML = iconize(html);
   const total = round2(Object.entries(cart).reduce((a, [id, q]) => a + P(id).box * q, 0));
   const boxes = Object.values(cart).reduce((a, q) => a + q, 0);
   $('#wh-total').textContent = `Total ${money(total)}${boxes ? ` · ${boxes} box${boxes > 1 ? 'es' : ''}` : ''}`;
@@ -757,7 +853,7 @@ function renderMissions() {
     }
     html += `</div><p class="hint">${Object.keys(s.ach).length}/${ACHIEVEMENTS.length} · each pays ${D.peso(25 * D.PESO, false)}</p>`;
   }
-  $('#missions-body').innerHTML = html;
+  $('#missions-body').innerHTML = iconize(html);
 }
 const fmtGoal = (m, v) => m.fmt === 'money' ? `${money(v)} / ${money(m.n)}` : `${v}/${m.n}`;
 
@@ -786,7 +882,7 @@ function renderMail() {
            <button class="pill-btn green small" data-a="aside" data-id="${m.id}" ${have >= m.n ? '' : 'disabled'}>Set aside (${have}/${m.n})</button></span>`}</div></div>`;
   }
   html += '<p class="hint">Set-aside items come from the stockroom. Requests are paid when you end the day.</p>';
-  $('#mail-body').innerHTML = html;
+  $('#mail-body').innerHTML = iconize(html);
 }
 
 // ---------------------------------------------------------------- staff
@@ -837,7 +933,7 @@ function renderStaff() {
     html += card('cashier', D.STAFF.cashier, t.staff, s.cashierLvl, t.op ? '🙋 You are on this till' : '🧾 Serving customers', `data-i="${i}"`, `Cashier · till ${i + 1}`);
   });
   html += '</div>';
-  $('#staff-body').innerHTML = html;
+  $('#staff-body').innerHTML = iconize(html);
 }
 
 // ---------------------------------------------------------------- notebook
@@ -855,7 +951,7 @@ const HELP = `<p>Your shop starts completely empty. Follow the <b>Next goal</b> 
   <li><b>Order:</b> 🚚 <b>Wholesaler</b> → pick boxes → Order. They arrive on the pallet by the door: tap it to bring them in.</li>
   <li><b>Stock by hand:</b> tap the shelf, pick a row and <b>hold 🧺</b>. Items go up one by one. Tap a price tag to set prices.</li>
   <li><b>Morning prep:</b> turn on the 💡 lights, tidy up messes, feed ${D.CAT_NAME} 🐱 and stock every row. Finish the checklist before opening for a bonus and a 🔥 streak.</li>
-  <li><b>Till:</b> tap items to scan, then <b>pack the bag</b>: heavy at the bottom, fragile on top. Tap the card reader, or count exact change.</li>
+  <li><b>Till:</b> tap items to scan them straight into the bag: heavy first, fragile last. Tap the customer's card to swipe it, or tap their cash to put it in the register and count the change from the drawer.</li>
   <li><b>Happy customers</b> tip you, build a 🔥 combo, and regulars become friends who bring gifts.</li>
   <li><b>Grow:</b> level up to unlock licenses (Snacks, Sweets, Drinks, Dairy…), new fixtures, decor, upgrades and shop expansions.</li>
 </ol>
@@ -903,7 +999,7 @@ function renderNotebook() {
     }
     html += '</div><p class="hint">Regulars wear name tags. Make them happy at the till to earn hearts. Every new heart comes with a gift!</p>';
   } else html = HELP;
-  $('#notebook-body').innerHTML = html;
+  $('#notebook-body').innerHTML = iconize(html);
 }
 
 // ---------------------------------------------------------------- stockroom
@@ -918,23 +1014,41 @@ function renderStockroom() {
   const sig = JSON.stringify([s.stock, s.pallet.length, s.deliveries.length, s.up.storage]);
   if (sig === sigs.stockroom || pointerHeld) return;
   sigs.stockroom = sig;
+  // The back room: wooden racks, one space per box you can store; boxes sorted by aisle.
+  const cap = storageCap(s), used = s.stock.length, full = used >= cap;
+  const crate = hasSpr('x_box') ? sprURL('x_box') : '';
+  const order = Object.keys(D.CATS);
+  const boxes = [...s.stock].sort((a, b) => order.indexOf(P(a.p).cat) - order.indexOf(P(b.p).cat) || P(a.p).name.localeCompare(P(b.p).name));
   const by = {};
   for (const b of s.stock) { by[b.p] = by[b.p] || { boxes: 0, n: 0 }; by[b.p].boxes++; by[b.p].n += b.n; }
-  let html = `<p><b>${s.stock.length}/${storageCap(s)}</b> boxes on the shelves back here.${s.deliveries.length ? ` 🚚 ${s.deliveries.length} on the way.` : ''}</p>`;
-  if (s.pallet.length) html += `<div class="row"><div class="icon">📦</div><div class="grow"><b>${s.pallet.length} boxes are waiting at the door</b></div><button class="pill-btn yellow small" data-a="unload">Bring them in</button></div>`;
-  html += '<div class="rows" style="margin-top:8px">';
-  for (const [id, v] of Object.entries(by)) {
-    const p = P(id);
-    html += `<div class="row"><div class="icon">${pimg(p.id)}</div><div class="grow"><b>${p.name}</b><div class="meta">${D.CATS[p.cat].name} · fits: ${Object.values(D.FIXTURES).filter(f => f.cats.includes(p.cat)).map(f => f.name).join(', ')}</div></div><b>${v.n} pcs</b><span class="meta">${v.boxes} box${v.boxes > 1 ? 'es' : ''}</span></div>`;
+  let html = `<div class="sr-top">
+      <div class="sr-cap ${full ? 'full' : ''}"><div><b>${used}</b> / ${cap} boxes${full ? ' · full!' : ''}</div><div class="sr-bar"><i style="width:${Math.round(used / cap * 100)}%"></i></div></div>
+      ${s.deliveries.length ? `<div class="sr-chip">🚚 ${s.deliveries.length} on the way</div>` : ''}
+    </div>`;
+  if (s.pallet.length) html += `<div class="sr-door"><div class="sr-door-boxes">${s.pallet.slice(0, 4).map(b => `<span class="sr-mini">${crate ? `<img src="${crate}" alt="">` : ''}${pimg(b.p, 'sr-st')}</span>`).join('')}</div>
+      <div class="grow"><b>${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} waiting at the door</b><div class="meta">Carry them in to put them on the racks</div></div>
+      <button class="pill-btn yellow small" data-a="unload">Bring them in</button></div>`;
+  html += '<div class="sr-racks">';
+  const per = 5;
+  for (let r = 0; r < Math.ceil(cap / per); r++) {
+    html += '<div class="sr-rack"><div class="sr-slots">';
+    for (let k = r * per; k < Math.min(cap, r * per + per); k++) {
+      const b = boxes[k];
+      html += b ? `<div class="sr-box" title="${P(b.p).name} · ${b.n} pcs">${crate ? `<img class="sr-crate" src="${crate}" alt="">` : '<span class="sr-crate-css"></span>'}<span class="sr-sticker">${pimg(b.p, 'sr-st')}</span><b class="sr-n">×${b.n}</b></div>`
+        : '<div class="sr-box empty"></div>';
+    }
+    html += '</div><div class="sr-plank"></div></div>';
   }
-  if (!s.stock.length) html += '<p class="hint">Empty! Order boxes from the wholesaler.</p>';
-  html += '</div><div style="text-align:center;margin-top:12px"><button class="pill-btn yellow" data-a="whole">🚚 Open the wholesaler</button></div>';
-  $('#stockroom-body').innerHTML = html;
+  html += '</div>';
+  if (used) html += `<div class="sr-sum">${Object.entries(by).map(([id, v]) => `<span class="sr-pill">${pimg(id, 'sr-st')}<b>${P(id).name}</b> ${v.n} pcs</span>`).join('')}</div>`;
+  else html += '<p class="hint center">Empty racks! Order boxes from the wholesaler.</p>';
+  html += `<div class="sr-actions"><button class="pill-btn yellow" data-a="whole">🚚 Open the wholesaler</button></div>`;
+  $('#stockroom-body').innerHTML = iconize(html);
 }
 
 // ---------------------------------------------------------------- shelf view
 let anchorEls = [];
-$('#sh-back').onclick = () => setView('world');
+$('#sh-back').onclick = () => { closeShelfName(); setView('world'); };
 // Hold to stock: items go up one by one, faster the longer you hold.
 let hold = null;
 function startHold() { if (shelfFill(1)) hold = { t: 0, acc: 0 }; }
@@ -946,11 +1060,28 @@ $('#sh-fill').addEventListener('dblclick', () => { const f = curFix(), row = cur
 function tickHold(dt) {
   if (!hold) return;
   hold.t += dt;
-  const rate = (6 + Math.min(hold.t, 2) * 7) * D.upVal(S(), 'hands');   // items per second
+  const rate = (3 + Math.min(hold.t, 2) * 2.5) * D.upVal(S(), 'hands');   // items per second, one at a time
   hold.acc += dt * rate;
   while (hold && hold.acc >= 1) { hold.acc -= 1; if (!shelfFill(1)) stopHold(); }
 }
 $('#sh-take').onclick = () => shelfTake();
+// name the shelf's sign from the close-up
+function openShelfName() {
+  const f = curFix(); if (!f) return;
+  const def = D.FIXTURES[f.type];
+  const ideas = [...new Set([...def.cats.map(c => D.CATS[c].name), ...f.rows.filter(r => r.p).map(r => P(r.p).name)])].slice(0, 4);
+  $('#sh-name-in').value = f.name || ''; $('#sh-name-in').placeholder = D.CATS[def.cats[0]].name;
+  $('#sh-name-ideas').innerHTML = ideas.map(n => `<button class="chip-opt" data-n="${n}">${n}</button>`).join('');
+  $('#sh-name').classList.remove('hidden');
+  requestAnimationFrame(() => { $('#sh-name-in').focus(); $('#sh-name-in').select(); });
+}
+const closeShelfName = () => $('#sh-name').classList.add('hidden');
+function saveShelfNameHere() { const f = curFix(); if (f) host.send({ c: 'nameFixture', id: f.id, name: $('#sh-name-in').value }); SFX.click(); closeShelfName(); }
+$('#sh-sign').onclick = () => ($('#sh-name').classList.contains('hidden') ? openShelfName() : closeShelfName());
+$('#sh-name-ok').onclick = saveShelfNameHere;
+$('#sh-name-x').onclick = closeShelfName;
+$('#sh-name-ideas').onclick = (e) => { const b = e.target.closest('[data-n]'); if (b) { $('#sh-name-in').value = b.dataset.n; $('#sh-name-in').focus(); } };
+$('#sh-name-in').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') saveShelfNameHere(); if (e.key === 'Escape') closeShelfName(); });
 $('#sh-price').onclick = () => {
   const row = curRow();
   if (!row || !row.p) return shelfMessage('Pick a product for this row first', 'Restock it with the 🧺 button');
@@ -964,8 +1095,8 @@ function togglePop(mode) { popMode = popMode === mode ? null : mode; popSig = ''
 function shelfFill(n) {
   const f = curFix(), row = curRow();
   if (!row) return false;
-  const cap = D.FIXTURES[f.type].cap;
-  if (row.n >= cap) { toast('Row full! ✨'); return false; }
+  const cap = D.rowCap(f.type, row.p);
+  if (row.p && row.n >= cap) { toast('Row full! ✨'); return false; }
   if (row.p && stockCount(S(), row.p) > 0) { host.send({ c: 'fill', f: f.id, r: selRow, p: row.p, n }); return true; }
   if (row.p && row.n > 0) { shelfMessage(`No ${P(row.p).name} left in the stockroom`, 'Order more from the wholesaler', true); return false; }
   const fitting = fittingStock(f);
@@ -987,7 +1118,7 @@ $('#sh-pop').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]');
   if (!b) return;
   const s = S(), f = curFix(), row = curRow();
-  if (b.dataset.a === 'pick') { host.send({ c: 'fill', f: f.id, r: selRow, p: b.dataset.p, n: 1 }); popMode = null; $('#sh-pop').classList.add('hidden'); toast('Hold 🧺 to keep stocking'); }
+  if (b.dataset.a === 'pick') { host.send({ c: 'fill', f: f.id, r: selRow, p: b.dataset.p, n: 1 }); popMode = null; $('#sh-pop').classList.add('hidden'); toast('Tap the row again for each item (or hold it)'); }
   if (b.dataset.a === 'price' && row?.p) host.send({ c: 'price', p: row.p, v: round2(s.prices[row.p] + Number(b.dataset.d)) });
   if (b.dataset.a === 'reset' && row?.p) host.send({ c: 'price', p: row.p, v: P(row.p).price });
   if (b.dataset.a === 'close') { popMode = null; $('#sh-pop').classList.add('hidden'); }
@@ -1022,8 +1153,9 @@ function renderShelf(dt) {
       E.sig = sig;
       E.tag.className = 'tag-el' + (selRow === r ? ' sel' : '') + (row.p ? '' : ' empty');
       E.tag.innerHTML = row.p ? `${pimg(row.p, 'pi sm')}${money(s.prices[row.p])}` : (selRow === r ? '+ Empty row' : 'Empty');
-      E.cnt.className = 'count-el' + (!row.p ? ' hidden' : row.n === 0 ? ' out' : row.n < def.cap * 0.35 ? ' low' : '');
-      E.cnt.textContent = `${row.n}/${def.cap}`;
+      const rc = D.rowCap(f.type, row.p);
+      E.cnt.className = 'count-el' + (!row.p ? ' hidden' : row.n === 0 ? ' out' : row.n < rc * 0.35 ? ' low' : '');
+      E.cnt.textContent = `${row.n}/${rc}`;
     }
   });
   const row = f.rows[selRow];
@@ -1031,7 +1163,7 @@ function renderShelf(dt) {
   $('#sh-price').disabled = !row.p;
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) $('#sh-msg').classList.add('hidden'); }
   tickHold(dt);
-  if (!row.p && !fittingStock(f).length && !msgTimer) shelfMessage('Empty row', 'Order stock from the wholesaler, then hold 🧺 here', true), msgTimer = 999;
+  if (!row.p && !fittingStock(f).length && !msgTimer) shelfMessage('Empty row', 'Order stock from the wholesaler, then tap the row to stock it', true), msgTimer = 999;
   if ((row.p || fittingStock(f).length) && msgTimer > 100) { msgTimer = 0; $('#sh-msg').classList.add('hidden'); }
   // popover
   if (popMode) {
@@ -1052,7 +1184,7 @@ function renderShelf(dt) {
           ${fit.length ? '' : '<p class="hint">Nothing in the stockroom fits here.</p>'}
           <div class="row3"><button class="btn" data-a="whole">🚚 Wholesaler</button><button class="btn" data-a="close">Close</button></div>`;
       }
-      $('#sh-pop').innerHTML = html;
+      $('#sh-pop').innerHTML = iconize(html);
     }
   }
 }
@@ -1060,13 +1192,21 @@ function renderShelf(dt) {
 // ---------------------------------------------------------------- till view
 let tillSig = '', changeDraft = [], draftFor = null;
 $('#till-back').onclick = () => setView('world');
+const closeDrawer = () => $('#cash-drawer').classList.remove('open');
+// paying: the card goes onto the reader, cash goes into the register drawer
+function takePayment() {
+  const t = S().tills[viewArg];
+  if (!t || t.stage !== 'pay' || world.paying) return;
+  const i = viewArg;
+  if (t.method === 'card') { SFX.click(); world.payCard(i, () => { SFX.beep(); host.send({ c: 'card', i }); }); }
+  else { SFX.cash(); world.payCash(i, () => host.send({ c: 'cash', i })); }
+}
 function tillPrimary() {
   const t = S().tills[viewArg];
   if (t.stage === 'scan') { const k = t.belt.findIndex(b => !b.sc); if (k >= 0) host.send({ c: 'scan', i: viewArg, k }); }
-  else if (t.stage === 'bag') { const k = t.belt.findIndex(b => !b.bg); if (k >= 0) host.send({ c: 'bag', i: viewArg, k }); }
-  else if (t.stage === 'pay') host.send({ c: t.method === 'card' ? 'card' : 'cash', i: viewArg });
+  else if (t.stage === 'pay') takePayment();
 }
-$('#till-panel').addEventListener('click', (e) => {
+const tillClick = (e) => {
   const b = e.target.closest('button[data-a]');
   if (!b) return;
   const s = S(), t = s.tills[viewArg], a = b.dataset.a;
@@ -1075,12 +1215,37 @@ $('#till-panel').addEventListener('click', (e) => {
   else if (a === 'scanall') host.send({ c: 'scanAll', i: viewArg });
   else if (a === 'bag') host.send({ c: 'bag', i: viewArg, k: +b.dataset.k });
   else if (a === 'd') { changeDraft.push(Number(b.dataset.v)); SFX.coin(); }
+  else if (a === 'takecash') {
+    // the customer's money flies into the drawer, which slides open
+    flyArt(b.innerHTML, centerOf(b), centerOf($('#cd-slots')), { ms: 600, end: 0.5, fade: true });
+    SFX.cash(); setTimeout(() => host.send({ c: 'cash', i: viewArg }), 380);
+  }
   else if (a === 'undo') changeDraft.pop();
   else if (a === 'clear') changeDraft = [];
-  else if (a === 'give') { host.send({ c: 'change', i: viewArg, v: round2(changeDraft.reduce((x, y) => x + y, 0)) }); changeDraft = []; }
+  else if (a === 'give') {
+    const v = round2(changeDraft.reduce((x, y) => x + y, 0));
+    // the change flies up to the customer's hand
+    $('#cd-tray').querySelectorAll('.tray-item').forEach((it, i) => setTimeout(() => flyArt(it.innerHTML, centerOf(it), { x: innerWidth * 0.62, y: innerHeight * 0.28 }, { ms: 560, end: 0.6, fade: true, lift: -60 }), i * 60));
+    setTimeout(() => host.send({ c: 'change', i: viewArg, v }), 200 + changeDraft.length * 60);
+    changeDraft = [];
+  }
   else if (a === 'auto') { host.send({ c: 'change', i: viewArg, v: round2(t.given - t.total - t.gave) }); changeDraft = []; }
   tillSig = '';
+};
+// build the drawer once: notes on top, coins below
+$('#cd-slots').innerHTML = D.DENOMS.map(v => `<button class="cd-slot ${v >= 20 ? 'n' : 'c'}" data-v="${v}">
+  <span class="cd-stack">${[0, 1, 2].map(i => `<span style="--i:${i}">${moneySVG(v)}</span>`).join('')}</span></button>`).join('');
+$('#cd-slots').addEventListener('click', (e) => {
+  const b = e.target.closest('.cd-slot');
+  if (!b || view !== 'till') return;
+  const v = Number(b.dataset.v), tray = $('#cd-tray');
+  flyArt(moneySVG(v), centerOf(b), { x: tray.getBoundingClientRect().right - 40, y: centerOf(tray).y }, { cls: v >= 20 ? 'n' : 'c', ms: 420, lift: -50, done: () => { changeDraft.push(v); tillSig = ''; } });
+  b.classList.remove('pick'); void b.offsetWidth; b.classList.add('pick');
+  SFX.coin();
 });
+$('#till-panel').addEventListener('click', tillClick);
+$('#cd-info').addEventListener('click', tillClick);
+let lastLeft = null;
 function renderTill() {
   const s = S(), t = s.tills[viewArg];
   if (!t || !t.open) return setView('world');
@@ -1098,8 +1263,10 @@ function renderTill() {
   } else if (t.stage === 'belt') {
     html = `<h3>Putting items on the belt…</h3>${q}`;
   } else if (t.stage === 'scan') {
-    html = `<h3>Scan the items</h3><div class="sub">Click each item on the belt (or press Space)</div>
-      <div class="till-total">${money(t.total)}</div><div class="sub">${scanned}/${t.belt.length} scanned</div>
+    const inBag = t.belt.filter(b => b.sc).sort((a, b) => (a.bg || 99) - (b.bg || 99));
+    html = `<h3>Scan into the bag 🛍️</h3><div class="sub">Tap each item on the belt (or press Space). <b>Heavy</b> first, <b>fragile</b> last!</div>
+      <div class="till-total">${money(t.total)}</div><div class="sub">${scanned}/${t.belt.length} in the bag</div>
+      <div class="bag-row">${inBag.map(b => pimg(b.p, 'pi sm')).join('') || '<span class="sub">empty bag</span>'}</div>
       ${s.up.scanner ? '<button class="pill-btn yellow" data-a="scanall">🔫 Scan all</button>' : ''}${q}`;
   } else if (t.stage === 'bag') {
     const inBag = t.belt.filter(b => b.bg).sort((a, b) => a.bg - b.bg);
@@ -1107,24 +1274,29 @@ function renderTill() {
       <div class="bag-items">${t.belt.map((b, k) => b.bg ? '' : `<button class="w${P(b.p).wt}" data-a="bag" data-k="${k}"><span class="i">${pimg(b.p)}</span><small>${D.WT_NAME[P(b.p).wt]}</small></button>`).join('')}</div>
       <div class="bag-stack">${inBag.map(b => pimg(b.p, 'pi sm')).join('') || '<span class="sub" style="font-size:13px">empty bag</span>'}</div>${q}`;
   } else if (t.stage === 'pay' && t.method === 'card') {
-    html = `<h3>Paying by card 💳</h3><div class="till-total">${money(t.total)}</div><button class="pill-btn blue" data-a="card">Tap the card reader</button>${q}`;
+    html = `<h3>Paying by card 💳</h3><div class="till-total">${money(t.total)}</div><div class="tap-hint">👆 Tap their card to swipe it</div>${q}`;
   } else if (t.stage === 'pay') {
-    html = `<h3>Paying with cash 💵</h3><div class="till-total">${money(t.total)}</div><div>The customer hands you <b>${money(t.given)}</b></div>
-      <button class="pill-btn green" data-a="cash">Take the cash</button>${q}`;
+    html = `<h3>Paying with cash 💵</h3><div class="till-total">${money(t.total)}</div><div class="sub">The customer hands you <b>${money(t.given)}</b>.</div><div class="tap-hint">👆 Tap their money to put it in the register</div>${q}`;
   } else if (t.stage === 'change') {
     const due = round2(t.given - t.total - t.gave);
-    html = `<h3>Give change</h3>
-      <div class="change-line"><span>Total</span><span>${money(t.total)}</span></div>
-      <div class="change-line"><span>Paid</span><span>${money(t.given)}</span></div>
-      ${t.gave ? `<div class="change-line"><span>Already given</span><span>${money(t.gave)}</span></div>` : ''}
-      ${s.up.pos ? `<div class="change-line due"><span>🧮 Change due</span><span>${money(due)}</span></div>` : ''}
-      <div class="till-total">${money(draft)}</div>
-      <div class="drawer">${D.DENOMS.map(v => `<button class="${v >= 50 ? 'note' : 'coinb'}" data-a="d" data-v="${v}">${v >= 1 ? '₱' + v.toLocaleString('en-US') : Math.round(v * 100) + ' sentimo'}</button>`).join('')}</div>
-      <div class="change-actions"><button class="small-btn" data-a="undo">↶ Undo</button><button class="small-btn" data-a="clear">Clear</button>
+    html = `<h3>Give change</h3><div class="sub">Pick notes and coins from the drawer below.</div>`;
+    const left = round2(due - draft);
+    const state = left > 0.004 ? 'short' : left < -0.004 ? 'over' : 'exact';
+    const info = `<div class="cd-sums"><span>Total <b>${money(t.total)}</b></span><span>Paid <b>${money(t.given)}</b></span>${t.gave ? `<span>Given <b>${money(t.gave)}</b></span>` : ''}</div>
+      <div class="cd-left ${state}" id="cd-left"><small>${state === 'over' ? 'Too much by' : state === 'exact' ? 'Exact change!' : 'Change left'}</small><b>${state === 'exact' ? '✓ ' + money(due) : money(Math.abs(left))}</b></div>
+      <div class="cd-acts"><button class="small-btn" data-a="undo">↶ Undo</button><button class="small-btn" data-a="clear">Clear</button>
       ${s.up.pos ? '<button class="small-btn" data-a="auto">🧮 Auto</button>' : ''}
-      <button class="pill-btn green small" data-a="give">Give change</button></div>`;
+      <button class="pill-btn ${state === 'exact' ? 'green' : state === 'over' ? 'red' : 'yellow'} cd-give" data-a="give">Give change</button></div>`;
+    $('#cd-info').innerHTML = iconize(info);
+    if (lastLeft !== null && lastLeft !== left) { const el = $('#cd-left'); el.classList.add(state === 'over' ? 'shake' : state === 'exact' ? 'cheer' : 'tick'); }
+    lastLeft = left;
   }
-  $('#till-panel').innerHTML = html;
+  $('#till-panel').innerHTML = iconize(html);
+  // the drawer slides up while you give change; the tray shows what you've picked
+  $('#cash-drawer').classList.toggle('open', t.stage === 'change');
+  if (t.stage !== 'change') lastLeft = null;
+  $('#cd-tray').innerHTML = changeDraft.map(v => `<span class="tray-item ${v >= 20 ? 'n' : 'c'}">${moneySVG(v)}</span>`).join('');
+  $('#cd-sum').textContent = money(draft);
 }
 
 // ---------------------------------------------------------------- edit mode
@@ -1148,20 +1320,21 @@ function renderEdit() {
     editSig = sig;
     const kind = edit.tab;
     const defs = kind === 'decor' ? D.DECOR : D.FIXTURES;
-    $('#catalog').innerHTML = Object.entries(defs).map(([type, d]) => {
+    $('#catalog').innerHTML = iconize(Object.entries(defs).map(([type, d]) => {
       const lock = catalogLock(s, kind, type);
-      const icon = kind === 'decor' ? d.icon : D.CATS[d.cats[0]].icon;
+      const pic = CATALOG_PIC[type];
+      const icon = pic && hasSpr(pic) ? `<img class="cat-pic" src="${sprURL(pic)}" alt="" draggable="false">` : kind === 'decor' ? d.icon : ['wood', 'wide'].includes(type) ? '🗄️' : D.CATS[d.cats[0]].icon;
       const armed = edit.armed && edit.armed.type === type;
       return `<div class="cat-item ${lock ? 'locked' : ''} ${armed ? 'armed' : ''}" data-kind="${kind}" data-type="${type}">
         ${lock ? `<div class="lock">${lock}</div>` : ''}<div class="i">${icon}</div><b>${d.name}</b>
         <div class="c ${s.money < d.cost ? 'poor' : ''}">${money(d.cost)}</div><div class="z">${kind === 'decor' ? `+${d.cozy} cozy` : `${d.rows} rows · ${d.w} wide`}</div></div>`;
-    }).join('');
+    }).join(''));
     // upgrades, tills, staff
     const btn = (label, sub, a, attrs, ok, color) => `<button class="pill-btn ${ok ? color : 'grey'}" data-a="${a}" ${attrs}>${label}<small>${sub}</small></button>`;
     let side = '';
     const ex = D.EXPANSIONS[s.zone];
     if (ex) side += s.level < ex.lvl ? btn(`${ex.icon} Expand: ${ex.name}`, `Level ${ex.lvl}`, 'none', '', false, 'yellow')
-      : btn(`${ex.icon} Expand: ${ex.name}`, `${money(ex.cost)} · more floor space`, 'expand', '', s.money >= ex.cost, 'yellow');
+      : btn(`${ex.icon} Expand: ${ex.name}`, `${money(ex.cost)} · +${ex.x1 - ex.x0 + 1} tiles wider`, 'expand', '', s.money >= ex.cost, 'yellow');
     for (const [k, u] of Object.entries(D.UPGRADES)) {
       const tier = s.up[k];
       if (tier >= u.costs.length) { side += btn(`${u.icon} ${u.name}`, `MAX · ${u.fmt(u.levels[tier])}`, 'none', '', false, 'blue'); continue; }
@@ -1173,7 +1346,7 @@ function renderEdit() {
       if (!t.open) side += s.level < D.TILLS[i].lvl ? btn(`🧾 Till ${i + 1}`, `Level ${D.TILLS[i].lvl}`, 'none', '', false, 'red') : btn(`🧾 Till ${i + 1}`, money(D.TILLS[i].cost), 'till', `data-i="${i}"`, s.money >= D.TILLS[i].cost, 'red');
     });
     side += btn('👥 Staff & jobs', 'Hire helpers to automate the shop', 'staff', '', true, 'green');
-    $('#edit-side').innerHTML = side;
+    $('#edit-side').innerHTML = iconize(side);
     renderEditBar(s);
     $('#edit-top').textContent = edit.moving ? 'Tap a new spot · green fits, red is blocked'
       : edit.armed ? (edit.touch ? 'Tap the floor to preview, then tap ✓ Place' : 'Click the floor to place it · green fits, red is blocked')
@@ -1185,12 +1358,16 @@ function renderEdit() {
 const defOf = (kind, type) => (kind === 'decor' ? D.DECOR : D.FIXTURES)[type];
 const objOf = (s, sel) => sel && (sel.kind === 'decor' ? s.decor : s.fixtures).find(o => o.id === sel.id);
 function itemIcon(kind, def) { return kind === 'decor' ? `<span class="bar-ico">${def.icon}</span>` : `<span class="bar-ico">${icon('box')}</span>`; }
+// painted pictures for the build catalogue (decor without one keeps its icon)
+const CATALOG_PIC = { wood: 'f_shelf_full', wide: 'f_shelf_empty', candy: 'f_candy', cooler: 'f_cooler', fridge: 'f_dairy', produce: 'f_produce', bread: 'f_bread', freezer: 'f_freezer',
+  flowers: 'o_planter', bench: 'o_bench', lamp: 'o_lamp', plant: 'o_tree' };
 function renderEditBar(s) {
   const bar = $('#edit-sel');
   let html = '';
   if (edit.armed) {
     const def = defOf(edit.armed.kind, edit.armed.type), g = edit.ghost;
     html = `${itemIcon(edit.armed.kind, def)}<div class="bar-txt"><b>${def.name}</b><small>${money(def.cost)}${s.money < def.cost ? ' · not enough money' : ''}</small></div>
+      <button class="pill-btn blue small" data-a="turn" title="Turn (R)">⟳ Turn</button>
       ${g && edit.touch ? `<button class="pill-btn green small" data-a="confirm" ${g.ok ? '' : 'disabled'}>✓ Place here</button>` : ''}
       <button class="pill-btn grey small" data-a="cancel">✕ Cancel</button>`;
   } else if (edit.sel) {
@@ -1202,24 +1379,38 @@ function renderEditBar(s) {
       if (edit.moving) {
         const g = edit.ghost;
         html = `${itemIcon(edit.sel.kind, def)}<div class="bar-txt"><b>Moving ${def.name}</b><small>Free to move</small></div>
+          <button class="pill-btn blue small" data-a="turn" title="Turn (R)">⟳ Turn</button>
           ${g && edit.touch ? `<button class="pill-btn green small" data-a="confirm" ${g.ok ? '' : 'disabled'}>✓ Put here</button>` : ''}
           <button class="pill-btn grey small" data-a="cancel">✕ Cancel</button>`;
       } else if (edit.confirmSell) {
         html = `<div class="bar-txt"><b>${o.fresh ? 'Return' : 'Sell'} the ${def.name.toLowerCase()} for ${money(back)}?</b>
           <small>${items ? `The ${items} items on it go back to the stockroom.` : o.fresh ? 'Placed today, so you get the full price back.' : 'You get half the price back.'}</small></div>
           <button class="pill-btn red small" data-a="sell">Yes, ${o.fresh ? 'return' : 'sell'} it</button><button class="pill-btn grey small" data-a="nosell">Keep it</button>`;
+      } else if (edit.renaming && edit.sel.kind === 'fixture') {
+        const ideas = [...new Set([...def.cats.map(c => D.CATS[c].name), ...o.rows.filter(r => r.p).map(r => P(r.p).name)])].slice(0, 4);
+        html = `<div class="bar-txt name-edit"><b>Name this shelf</b>
+            <input id="sel-name" maxlength="16" placeholder="${D.CATS[def.cats[0]].name}" value="${(o.name || '').replace(/"/g, '&quot;')}" autocomplete="off">
+            <span class="name-ideas">${ideas.map(n => `<button class="chip-opt" data-a="idea" data-n="${n}">${n}</button>`).join('')}</span></div>
+          <button class="pill-btn green small" data-a="savename">✓ Save</button>
+          <button class="pill-btn grey small" data-a="noname">✕</button>`;
       } else {
-        html = `${itemIcon(edit.sel.kind, def)}<div class="bar-txt"><b>${def.name}</b><small>${edit.sel.kind === 'fixture' ? `${o.rows.length} rows · ${items} items` : `+${def.cozy} cozy`}</small></div>
+        html = `${itemIcon(edit.sel.kind, def)}<div class="bar-txt"><b>${o.name ? `${o.name} · ` : ''}${def.name}</b><small>${edit.sel.kind === 'fixture' ? `${o.rows.length} rows · ${items} items` : `+${def.cozy} cozy`}</small></div>
+          ${edit.sel.kind === 'fixture' ? `<button class="pill-btn yellow small" data-a="rename">🏷️ Sign: ${o.name || D.CATS[def.cats[0]].name}</button>` : ''}
           <button class="pill-btn blue small" data-a="move">✥ Move</button>
+          <button class="pill-btn blue small" data-a="turn" title="Turn (R)">⟳ Turn</button>
           <button class="pill-btn red small" data-a="asksell">${o.fresh ? '↶ Undo · full refund' : `Sell · +${money(back)}`}</button>
           <button class="pill-btn grey small" data-a="desel">✕</button>`;
       }
     }
   }
   bar.classList.toggle('hidden', !html);
-  if (html && bar.dataset.html !== html) { bar.dataset.html = html; bar.innerHTML = html; }
+  if (html && bar.dataset.html !== html) { bar.dataset.html = html; bar.innerHTML = iconize(html); }
 }
-function cancelEdit() { Object.assign(edit, { armed: null, ghost: null, sel: null, moving: false, confirmSell: false }); editSig = ''; }
+function cancelEdit() { Object.assign(edit, { armed: null, ghost: null, sel: null, moving: false, confirmSell: false, renaming: false }); editSig = ''; }
+function saveShelfName(name) {
+  if (edit.sel) host.send({ c: 'nameFixture', id: edit.sel.id, name });
+  edit.renaming = false; editSig = ''; $('#edit-sel').dataset.html = '';
+}
 $('#edit-side').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]');
   if (!b || b.disabled) return;
@@ -1230,6 +1421,12 @@ $('#edit-side').addEventListener('click', (e) => {
   if (a === 'till') host.send({ c: 'buyTill', i: +b.dataset.i });
   editSig = '';
 });
+$('#edit-sel').addEventListener('keydown', (e) => {
+  if (e.target.id !== 'sel-name') return;
+  e.stopPropagation();
+  if (e.key === 'Enter') saveShelfName(e.target.value);
+  if (e.key === 'Escape') { edit.renaming = false; editSig = ''; }
+});
 $('#edit-sel').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]');
   if (!b || b.disabled) return;
@@ -1237,7 +1434,12 @@ $('#edit-sel').addEventListener('click', (e) => {
   SFX.click();
   if (a === 'confirm') return placeGhost();
   if (a === 'cancel') { if (edit.moving) { edit.moving = false; edit.ghost = null; } else cancelEdit(); }
-  if (a === 'move') { edit.moving = true; edit.ghost = null; }
+  if (a === 'move') { edit.moving = true; edit.rot = objOf(S(), edit.sel)?.rot || 0; edit.ghost = null; }
+  if (a === 'turn') return turnEdit(1);
+  if (a === 'rename') { edit.renaming = true; requestAnimationFrame(() => { const i = $('#sel-name'); if (i) { i.focus(); i.select(); } }); }
+  if (a === 'idea') { const i = $('#sel-name'); if (i) { i.value = b.dataset.n; i.focus(); } return; }
+  if (a === 'savename') return saveShelfName($('#sel-name') ? $('#sel-name').value : '');
+  if (a === 'noname') edit.renaming = false;
   if (a === 'asksell') edit.confirmSell = true;
   if (a === 'nosell') edit.confirmSell = false;
   if (a === 'sell') { host.send({ c: 'sell', kind: edit.sel.kind, id: edit.sel.id }); cancelEdit(); }
@@ -1251,7 +1453,7 @@ $('#catalog').addEventListener('pointerdown', (e) => {
   const lock = catalogLock(S(), it.dataset.kind, it.dataset.type);
   if (lock) return toast(lock);
   if (edit.armed && edit.armed.type === it.dataset.type) { cancelEdit(); return; }
-  Object.assign(edit, { armed: { kind: it.dataset.kind, type: it.dataset.type }, sel: null, moving: false, confirmSell: false, dragging: true, ghost: null, touch: e.pointerType === 'touch' });
+  Object.assign(edit, { armed: { kind: it.dataset.kind, type: it.dataset.type }, sel: null, moving: false, confirmSell: false, dragging: true, ghost: null, rot: 0, touch: e.pointerType === 'touch' });
   editSig = '';
   e.preventDefault();
 });
@@ -1266,7 +1468,7 @@ function ghostTarget(cx, cy, kind, type) {
   const f = world.floorAt(cx, cy);
   if (!f) return null;
   const w = defOf(kind, type).w;
-  return { x: Math.round(f.x - w / 2), y: Math.floor(f.y) };
+  return (edit.rot || 0) & 1 ? { x: Math.floor(f.x), y: Math.round(f.y - w / 2) } : { x: Math.round(f.x - w / 2), y: Math.floor(f.y) };
 }
 function updateGhost(cx, cy) {
   const s = S();
@@ -1280,17 +1482,25 @@ function updateGhost(cx, cy) {
   else return;
   const t = ghostTarget(cx, cy, kind, type);
   if (!t) { edit.ghost = null; return; }
-  const chk = canPlace(s, kind, type, t.x, t.y, ignore);
-  edit.ghost = { kind, type, x: t.x, y: t.y, ok: chk.ok, why: chk.why, ignore };
+  const rot = edit.rot || 0;
+  const chk = canPlace(s, kind, type, t.x, t.y, ignore, rot);
+  edit.ghost = { kind, type, x: t.x, y: t.y, rot, ok: chk.ok, why: chk.why, ignore };
+}
+function turnEdit(dir = 1) {
+  if (edit.armed || edit.moving) {
+    edit.rot = ((edit.rot || 0) + (dir < 0 ? 3 : 1)) % 4;
+    if (edit.ghost) { const g = edit.ghost, chk = canPlace(S(), g.kind, g.type, g.x, g.y, g.ignore, edit.rot); Object.assign(g, { rot: edit.rot, ok: chk.ok, why: chk.why }); }
+  } else if (edit.sel) host.send({ c: 'rotate', kind: edit.sel.kind, id: edit.sel.id, dir });
+  SFX.click && SFX.click(); editSig = ''; $('#edit-sel').dataset.html = '';
 }
 function placeGhost() {
   const g = edit.ghost;
   if (!g) return;
   if (!g.ok) return toast(g.why || 'That spot doesn’t work');
-  if (edit.moving) { host.send({ c: 'move', kind: g.kind, id: edit.sel.id, x: g.x, y: g.y }); edit.moving = false; edit.ghost = null; }
+  if (edit.moving) { host.send({ c: 'move', kind: g.kind, id: edit.sel.id, x: g.x, y: g.y, rot: g.rot || 0 }); edit.moving = false; edit.ghost = null; }
   else {
     if (S().money < defOf(g.kind, g.type).cost) return toast('Not enough money');
-    host.send({ c: 'place', kind: g.kind, type: g.type, x: g.x, y: g.y });   // the 'place' event selects it
+    host.send({ c: 'place', kind: g.kind, type: g.type, x: g.x, y: g.y, rot: g.rot || 0 });   // the 'place' event selects it
   }
   editSig = '';
 }
@@ -1314,7 +1524,7 @@ function editTap(cx, cy, touch) {
 function renderGhostTag() {
   const tag = $('#ghost-tag'), g = view === 'edit' ? edit.ghost : null;
   if (!g) { tag.classList.add('hidden'); return; }
-  const def = defOf(g.kind, g.type), p = world.project(g.x + def.w / 2, g.kind === 'decor' ? 1.3 : 2.1, g.y + 0.5);
+  const def = defOf(g.kind, g.type), gc = (g.rot || 0) & 1 ? { x: g.x + 0.5, y: g.y + def.w / 2 } : { x: g.x + def.w / 2, y: g.y + 0.5 }, p = world.project(gc.x, g.kind === 'decor' ? 1.3 : 2.1, gc.y);
   tag.classList.remove('hidden');
   tag.className = 'ghost-tag ' + (g.ok ? 'ok' : 'bad');
   tag.textContent = g.ok ? (edit.moving ? 'Move here' : money(def.cost)) : (g.why || 'Blocked');
@@ -1329,28 +1539,228 @@ function showLevelUps() {
   if (!levelUpQueue.length || anyModal() || view !== 'world') return;
   const ev = levelUpQueue.shift();
   $('#lu-level').textContent = ev.level;
-  $('#lu-list').innerHTML = (ev.unlocks.length ? ev.unlocks : ['⭐ Bigger daily goals and rewards']).map((u, i) => `<div style="animation-delay:${i * 0.08}s">${u}</div>`).join('');
+  $('#lu-list').innerHTML = iconize((ev.unlocks.length ? ev.unlocks : ['⭐ Bigger daily goals and rewards']).map((u, i) => `<div style="animation-delay:${i * 0.08}s">${u}</div>`).join(''));
   $('#levelup').classList.remove('hidden');
   SFX.levelUp();
 }
-function setText(sel, text) { if (hudCache[sel] !== text) { hudCache[sel] = text; $(sel).textContent = text; } }
+// HUD text: emoji become our drawn icons
+function setText(sel, text) { if (hudCache[sel] !== text) { hudCache[sel] = text; $(sel).innerHTML = iconize(escapeHtml(text)); } }
 function setBadge(sel, n) { const el = $(sel); el.classList.toggle('hidden', !n); if (n) setText(sel, String(n)); }
 function clockText(s) {
   const hrs = 8 + (s.time / D.DAY_LEN) * 12;
   const h = Math.floor(hrs), m = Math.floor((hrs - h) * 6) * 10;
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 }
+// Stack the HUD columns under whatever sits above them, so nothing overlaps at any window size.
+function layoutHUD() {
+  const gap = innerHeight < 561 ? 8 : 14;
+  { const dr = $('#dock-right').getBoundingClientRect(), jb = $('#jobs'); const b = Math.round(innerHeight - dr.top + gap); if (jb.dataset.bottom !== String(b)) { jb.dataset.bottom = b; jb.style.bottom = b + 'px'; } }
+  const place = (el, top) => { top = Math.round(top); if (el.dataset.top !== String(top)) { el.dataset.top = top; el.style.top = top + 'px'; } };
+  const goal = $('#goal-card').getBoundingClientRect();
+  const db = $('#delivery-banner');
+  if (!db.classList.contains('hidden')) {
+    const c = $('#hud-center').getBoundingClientRect(), r = db.getBoundingClientRect();
+    let top = c.bottom + gap;
+    for (const sel of ['#goal-card', '#hud-tr', '#hud-stock']) { const b = $(sel).getBoundingClientRect(); if (b.width && b.left < r.right && b.right > r.left) top = Math.max(top, b.bottom + gap); }
+    place(db, top);
+  }
+  { let top = goal.bottom + gap; const sr = $('#side').getBoundingClientRect(), br = db.getBoundingClientRect();
+    if (!db.classList.contains('hidden') && br.left < sr.right && br.right > sr.left) top = Math.max(top, br.bottom + gap);
+    place($('#side'), top); }
+  { const jb = $('#jobs'); jb.classList.remove('tight', 'mini');
+    if (!jb.classList.contains('hidden') && !db.classList.contains('hidden')) { const r = jb.getBoundingClientRect(), b = db.getBoundingClientRect(); if (r.top < b.bottom + gap && r.left < b.right && r.right > b.left) { jb.classList.add('tight'); const r2 = jb.getBoundingClientRect(); jb.classList.toggle('mini', r2.top < b.bottom + gap); } } else jb.classList.remove('mini'); }
+  const cl = $('#checklist');
+  cl.classList.toggle('squeezed', !db.classList.contains('hidden') && innerHeight < 561);
+  cl.classList.toggle('compact', !db.classList.contains('hidden') && (innerWidth < 1100 || innerHeight < 700));
+  if (!cl.classList.contains('hidden')) {
+    const r = cl.getBoundingClientRect();
+    let top = 0;
+    for (const sel of ['#hud-tr', '#hud-stock', '#hud-center', '#goal-card', '#delivery-banner']) {
+      const b = $(sel).getBoundingClientRect();
+      if (b.width && b.left < r.right && b.right > r.left) top = Math.max(top, b.bottom + gap);
+    }
+    place(cl, top);
+  }
+}
+function renderJobs(s) {
+  const el = $('#jobs'), ph = s.phase;
+  let head = '', cards = '';
+  if (ph === 'closed') {
+    const list = prepList(s), left = list.filter(i => !i.done);
+    head = `☀️ Morning jobs${s.streak ? ` <span class="streak">🔥 ${s.streak}</span>` : ''}`;
+    cards = left.length ? left.map(i => `<button class="job-card morning" data-k="${i.k}"><span class="jc-ico">${i.icon}</span><span class="jc-txt"><b>${i.text}</b><small>Prep bonus</small></span></button>`).join('')
+      : '<div class="job-card done"><span class="jc-ico">✨</span><span class="jc-txt"><b>All set!</b><small>Open the shop for your bonus</small></span></div>';
+  } else if (ph === 'after') {
+    const eve = s.eve || {}, left = D.EVE_JOBS.filter(j => !eve[j.k]);
+    head = '🌙 Closing jobs';
+    cards = left.length ? left.map(j => `<button class="job-card evening" data-job="${j.k}"><span class="jc-ico">${j.icon}</span><span class="jc-txt"><b>${j.name}</b><small>+${money(j.tip * D.PESO)} tip</small></span></button>`).join('')
+      : '<div class="job-card done"><span class="jc-ico">🌙</span><span class="jc-txt"><b>All tidy!</b><small>End the day when you’re ready</small></span></div>';
+  }
+  el.classList.toggle('hidden', !head);
+  const sig = head + cards;
+  if (el.dataset.sig !== sig) { el.dataset.sig = sig; $('#jobs-head').innerHTML = iconize(head); $('#jobs-cards').innerHTML = iconize(cards); }
+}
+$('#jobs').addEventListener('click', (e) => {
+  const m = e.target.closest('[data-k]'), j = e.target.closest('[data-job]');
+  if (m) doChecklist(m.dataset.k);
+  if (j) openJobGame(j.dataset.job);
+});
+
+// ---- closing-time mini games
+let jg = null;
+const DUST = '<svg viewBox="0 0 64 64"><g stroke="#5a3d2e" stroke-width="3"><circle cx="24" cy="36" r="14" fill="#cfc6bd"/><circle cx="40" cy="34" r="16" fill="#dcd4cb"/><circle cx="32" cy="24" r="12" fill="#e6dfd7"/></g><circle cx="28" cy="32" r="2.5" fill="#5a3d2e"/><circle cx="38" cy="32" r="2.5" fill="#5a3d2e"/></svg>';
+function openJobGame(k) {
+  const job = D.EVE_JOBS.find(j => j.k === k), s = S();
+  if (!job || s.phase !== 'after' || (s.eve || {})[k]) return;
+  const stage = $('#jg-stage');
+  $('#jg-title').innerHTML = iconize(`${job.icon} ${job.name}`);
+  $('#jg-tip').textContent = `+${money(job.tip * D.PESO)} tip`;
+  $('#jg-how').textContent = job.how;
+  stage.className = 'jg-stage ' + k; stage.innerHTML = '';
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  let total = 0;
+  if (k === 'till') {
+    // a messy pile of the day's money on the left, a labelled tray on the right
+    const SLOTS = [1000, 500, 200, 100, 50, 20, 10, 5, 1, 0.25];
+    const pick = () => SLOTS[Math.floor(Math.pow(Math.random(), 0.8) * SLOTS.length)];
+    const pile = Array.from({ length: 12 }, pick);
+    stage.innerHTML = `<div class="jg-total"><small>Today’s till</small><b id="jg-sum">₱0.00</b></div>
+      <div class="jg-pile" id="jg-pile">${pile.map((v, i) => `<div class="jg-money ${v >= 20 ? 'n' : 'c'}" data-v="${v}" style="left:${4 + Math.random() * 62}%;top:${8 + Math.random() * 66}%;--r:${Math.round(Math.random() * 70 - 35)}deg;z-index:${i + 1}">${moneySVG(v)}</div>`).join('')}</div>
+      <div class="jg-tray">${SLOTS.map(v => `<div class="jg-tslot ${v >= 20 ? 'n' : 'c'}" data-v="${v}"><div class="jg-in"></div><span class="jg-lbl">${v >= 1 ? '₱' + v : '25¢'}</span></div>`).join('')}</div>`;
+    total = pile.length;
+  } else if (k === 'baskets') {
+    stage.innerHTML = '<div class="jg-stack" id="jg-stack"></div>';
+    total = 7;
+    for (let i = 0; i < total; i++) stage.insertAdjacentHTML('beforeend', `<button class="jg-basket" style="left:${rnd(6, 62)}%;top:${rnd(14, 74)}%;--r:${rnd(-40, 40)}deg">${icon('basket')}</button>`);
+  } else {
+    total = 9;
+    for (let i = 0; i < total; i++) stage.insertAdjacentHTML('beforeend', `<button class="jg-dust" style="left:${rnd(6, 86)}%;top:${rnd(10, 78)}%;--s:${rnd(0.8, 1.25)}">${DUST}</button>`);
+  }
+  jg = { k, total, n: 0, sum: 0 };
+  $('#jg-fill').style.width = '0%';
+  $('#job-game').classList.remove('hidden');
+  SFX.click();
+}
+function jobStep() {
+  if (!jg) return;
+  jg.n++;
+  $('#jg-fill').style.width = Math.round(jg.n / jg.total * 100) + '%';
+  if (jg.n >= jg.total) {
+    const k = jg.k; jg = null;
+    SFX.mission();
+    $('#jg-stage').insertAdjacentHTML('beforeend', '<div class="jg-done">All done! ✨</div>');
+    $('#jg-stage').lastElementChild.innerHTML = iconize($('#jg-stage').lastElementChild.innerHTML);
+    setTimeout(() => { $('#job-game').classList.add('hidden'); host.send({ c: 'eveJob', k }); }, 900);
+  }
+}
+$('#jg-skip').onclick = () => { if (jg) host.send({ c: 'eveJob', k: jg.k, skip: true }); jg = null; $('#job-game').classList.add('hidden'); };
+$('#jg-stage').addEventListener('pointerdown', (e) => jobHit(e.target));
+$('#jg-stage').addEventListener('pointermove', (e) => { if (e.buttons && jg && jg.k === 'sweep') jobHit(document.elementFromPoint(e.clientX, e.clientY)); });
+// Count the till: drag (or tap, then tap a slot) each piece into its matching slot.
+let tDrag = null;
+function tillPlace(el, slot) {
+  if (!jg || !el || !slot) return false;
+  if (slot.dataset.v !== el.dataset.v) {                       // wrong slot: wobble and slide back
+    el.style.transition = 'transform .35s cubic-bezier(.34,1.56,.64,1)'; el.style.transform = '';
+    el.classList.remove('picked'); el.classList.add('nope'); setTimeout(() => el.classList.remove('nope'), 400);
+    SFX.squish && SFX.squish();
+    return false;
+  }
+  const into = slot.querySelector('.jg-in'), n = into.children.length;
+  el.className = 'jg-placed ' + (Number(el.dataset.v) >= 20 ? 'n' : 'c');
+  el.removeAttribute('style'); el.style.setProperty('--k', n);
+  into.appendChild(el);
+  slot.classList.remove('hit'); void slot.offsetWidth; slot.classList.add('hit');
+  jg.sum = Math.round((jg.sum + Number(el.dataset.v)) * 100) / 100;
+  const s = $('#jg-sum'); s.textContent = money(jg.sum); s.classList.remove('bump'); void s.offsetWidth; s.classList.add('bump');
+  SFX.coin(); jobStep();
+  return true;
+}
+$('#jg-stage').addEventListener('pointerdown', (e) => {
+  if (!jg || jg.k !== 'till') return;
+  const el = e.target.closest('.jg-money'), slot = e.target.closest('.jg-tslot');
+  const picked = $('#jg-stage .jg-money.picked');
+  if (!el && slot && picked) { tillPlace(picked, slot); return; }
+  if (!el) return;
+  e.preventDefault();
+  if (picked && picked !== el) picked.classList.remove('picked');
+  tDrag = { el, x: e.clientX, y: e.clientY, moved: false };
+  el.style.transition = 'none'; el.style.zIndex = 99; el.classList.add('drag');
+  el.setPointerCapture(e.pointerId);
+});
+$('#jg-stage').addEventListener('pointermove', (e) => {
+  if (!tDrag) return;
+  const dx = e.clientX - tDrag.x, dy = e.clientY - tDrag.y;
+  if (Math.hypot(dx, dy) > 8) tDrag.moved = true;
+  tDrag.el.style.transform = `translate(${dx}px, ${dy}px) rotate(0deg) scale(1.08)`;
+});
+$('#jg-stage').addEventListener('pointerup', (e) => {
+  if (!tDrag) return;
+  const { el, moved } = tDrag; tDrag = null;
+  el.classList.remove('drag');
+  if (!moved) { el.style.transform = ''; el.classList.toggle('picked'); return; }   // a tap picks it up
+  const under = document.elementsFromPoint(e.clientX, e.clientY).find(n => n.classList && n.classList.contains('jg-tslot'));
+  if (!under || !tillPlace(el, under)) { el.style.transition = 'transform .35s cubic-bezier(.34,1.56,.64,1)'; el.style.transform = ''; }
+});
+function jobHit(t) {
+  if (!jg || !t || jg.k === 'till') return;
+  const slot = t.closest && t.closest('.jg-slot:not(.empty)'), basket = t.closest && t.closest('.jg-basket:not(.gone)'), dust = t.closest && t.closest('.jg-dust:not(.gone)');
+  if (slot) {
+    slot.classList.add('empty');
+    slot.querySelectorAll('.cd-stack span').forEach((n, i) => setTimeout(() => flyArt(n.innerHTML, centerOf(n), centerOf($('#jg-bag')), { ms: 480, end: 0.3, fade: true, cls: 'n' }), i * 70));
+    setTimeout(() => { const bag = $('#jg-bag'); bag.classList.remove('gulp'); void bag.offsetWidth; bag.classList.add('gulp'); SFX.coin(); }, 420);
+    jobStep();
+  } else if (basket) {
+    basket.classList.add('gone');
+    const stack = $('#jg-stack'), h = stack.children.length;
+    flyArt(basket.innerHTML, centerOf(basket), { x: centerOf(stack).x, y: stack.getBoundingClientRect().bottom - 30 - h * 16 }, { ms: 450, end: 1, done: () => { stack.insertAdjacentHTML('beforeend', `<span style="--h:${h}">${icon('basket')}</span>`); } });
+    SFX.place(); jobStep();
+  } else if (dust) {
+    dust.classList.add('gone'); SFX.scrub(); jobStep();
+  }
+}
+
+let lastWeather = '', moneyShown = null, moneyAt = 0, deliveryMax = 0;
 function updateHUD() {
+  renderJobs(S());
+  $('#checklist').classList.add('hidden');
+  layoutHUD();
+  { const s0 = S(); audio.setMood(s0.phase === 'open' || s0.phase === 'closing' ? 'open' : s0.phase === 'summary' || s0.phase === 'after' ? 'night' : 'prep'); setAmbience(s0.weather === 'rain' ? 'rain' : null); }
   const s = S();
   setText('#hud-level', String(s.level));
   const lo = D.xpFor(s.level), hi = D.xpFor(s.level + 1);
   $('#hud-xp').style.width = Math.round(((s.xp - lo) / (hi - lo)) * 100) + '%';
   setText('#hud-rep', s.rep.toFixed(1));
-  setText('#hud-money', money(s.money));
+  const tNow = performance.now(), mdt = Math.min(0.1, (tNow - (moneyAt || tNow)) / 1000); moneyAt = tNow;
+  if (moneyShown == null || Math.abs(s.money - moneyShown) > 1e6) moneyShown = s.money;
+  const before = moneyShown;
+  moneyShown += (s.money - moneyShown) * Math.min(1, mdt * 7);
+  if (Math.abs(s.money - moneyShown) < 0.5) moneyShown = s.money;
+  if (s.money > before + 0.5 && !$('.money-pill').classList.contains('bump')) { const mp = $('.money-pill'); mp.classList.add('bump'); setTimeout(() => mp.classList.remove('bump'), 400); }
+  setText('#hud-money', money(Math.round(moneyShown * 100) / 100));
+  // big, easy-to-see delivery banner
+  const db = $('#delivery-banner'), pend = s.deliveries.length ? Math.min(...s.deliveries.map(d => d.t)) : 0;
+  if (s.deliveries.length) deliveryMax = Math.max(deliveryMax, pend); else deliveryMax = 0;
+  const unloading = world.courier && (world.courier.busy || world.courier.queue) && world.toPallet > 0;
+  const bannerMode = unloading ? 'coming' : s.pallet.length ? 'here' : s.deliveries.length ? 'coming' : '';
+  db.classList.toggle('hidden', !bannerMode);
+  db.classList.toggle('here', bannerMode === 'here');
+  if (bannerMode === 'coming') {
+    setText('#db-text', unloading ? 'The delivery is coming in…' : `Delivery truck arrives in ${Math.max(1, Math.ceil(pend))}s`);
+    $('#db-fill').style.width = Math.round((1 - pend / Math.max(1, deliveryMax)) * 100) + '%';
+  } else if (bannerMode === 'here') {
+    setText('#db-text', `${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} at the door! Tap to bring them in`);
+    $('#db-fill').style.width = '100%';
+  }
   setText('#hud-stock-n', `${boxesUsed(s)}/${storageCap(s)}`);
   $('#hud-stock').classList.toggle('full', boxesUsed(s) >= storageCap(s));
   const ph = s.phase;
-  setText('#hud-day', `Day ${s.day} · ${ph === 'open' ? clockText(s) : ph === 'closing' ? 'Closing…' : 'Closed'}`);
+  const wx = WEATHER[s.weather] || WEATHER.sunny;
+  if (lastWeather !== s.weather + s.day) {
+    if (lastWeather) toast(s.weather === 'rain' ? '🌧️ Rainy day: a few less shoppers today' : s.weather === 'cloudy' ? '⛅ A cloudy, calm day' : '☀️ A sunny day: lots of shoppers!');
+    lastWeather = s.weather + s.day;
+  }
+  setText('#hud-day', `${wx.icon} Day ${s.day} · ${ph === 'open' ? clockText(s) : ph === 'closing' ? 'Closing…' : 'Closed'}`);
   const btn = $('#btn-day');
   const showBtn = ph === 'closed' || ph === 'after';
   btn.classList.toggle('hidden', !showBtn);
@@ -1377,21 +1787,24 @@ function updateHUD() {
   const cl = $('#checklist');
   if (ph === 'closed') {
     const list = prepList(s), sig = JSON.stringify([list, s.streak]);
-    cl.classList.remove('hidden');
+    // (the old checklist card is replaced by the job cards in the corner)
     if (cl.dataset.sig !== sig) {
       cl.dataset.sig = sig;
       const all = list.every(i => i.done);
-      cl.innerHTML = `<h4>☀️ Morning jobs <span>${s.streak ? `🔥 ${s.streak}` : ''}</span></h4>` +
+      cl.innerHTML = iconize(`<h4>☀️ Morning jobs <span>${s.streak ? `🔥 ${s.streak}` : ''}</span></h4>` +
         list.map(i => `<div class="ci ${i.done ? 'done' : ''}" data-k="${i.k}" title="${i.text}"><span class="box">${i.done ? '✓' : ''}</span><span>${i.icon}</span><span class="tx">${i.text}</span></div>`).join('') +
-        `<div class="bonus">${all ? '✨ All set! Open the shop for your prep bonus' : 'Finish all four before opening for a bonus & streak'}</div>`;
+        `<div class="bonus">${all ? '✨ All set! Open the shop for your prep bonus' : 'Finish all four before opening for a bonus & streak'}</div>`);
     }
   } else cl.classList.add('hidden');
   const cb = $('#combo');
   cb.classList.toggle('hidden', !(s.combo > 1 && (ph === 'open' || ph === 'closing')));
   setText('#combo', `🔥 Happy combo ×${s.combo}`);
   // chips & badges
-  $('#door-chip').classList.toggle('hidden', !s.pallet.length);
-  setText('#door-chip', `🚚 ${s.pallet.length} at the door!`);
+  const eta = s.deliveries.length ? Math.ceil(Math.min(...s.deliveries.map(d => d.t))) : 0;
+  $('#door-chip').classList.add('hidden');   // replaced by the big delivery banner
+  if (false) $('#door-chip').classList.toggle('hidden', !s.pallet.length && !s.deliveries.length);
+  $('#door-chip').classList.toggle('coming', !s.pallet.length);
+  setText('#door-chip', s.pallet.length ? `📦 ${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} at the door!` : `🚚 Truck arrives in ${Math.max(1, eta)}s`);
   setBadge('#whole-badge', Object.keys(missingItems(s)).length);
   setBadge('#mail-badge', s.mail.filter(m => m.state === 'new').length);
   setBadge('#till-badge', s.tills.reduce((a, t) => a + (t.open && !t.staff && !t.op ? t.line.length : 0), 0));
@@ -1449,10 +1862,10 @@ function renderReceipt(s) {
   const tm = [];
   for (const m of s.mail.filter(m => m.state === 'new' || m.state === 'ready')) tm.push(['💌', `${m.who} wants ${m.n} ${P(m.p).name}`]);
   if (s.pallet.length + s.deliveries.length) tm.push(['📦', `${s.pallet.length + s.deliveries.length} boxes waiting for you`]);
-  const lowRows = s.fixtures.flatMap(f => f.rows).filter(r => r.p && r.n < D.FIXTURES.wood.cap * 0.3).length;
+  const lowRows = s.fixtures.flatMap(f => f.rows).filter(r => r.p && r.n < D.rowCap('wood', r.p) * 0.3).length;
   if (lowRows) tm.push(['🧺', `${lowRows} shelf row${lowRows > 1 ? 's' : ''} running low`]);
   if (next) tm.push([next.icon, next.text]);
-  $('#sum-tomorrow').innerHTML = tm.slice(0, 4).map(([i, t]) => `<div class="n-row"><span class="n-ico">${i}</span><span>${t}</span></div>`).join('');
+  $('#sum-tomorrow').innerHTML = iconize(tm.slice(0, 4).map(([i, t]) => `<div class="n-row"><span class="n-ico">${i}</span><span>${t}</span></div>`).join(''));
   $('#sum-level').textContent = s.level;
   const lo = D.xpFor(s.level), hi = D.xpFor(s.level + 1);
   $('#sum-xp').style.width = Math.round(((s.xp - lo) / (hi - lo)) * 100) + '%';
@@ -1462,8 +1875,9 @@ function renderReceipt(s) {
 // Dev shortcut: /?solo jumps straight into a solo game (continues the save if there is one).
 if (new URLSearchParams(location.search).has('solo')) {
   if (ensureWorld()) { host = new LocalHost(loadJSON(SAVE_KEY)); enterGame(); }
-  window.__game = { get host() { return host; }, get world() { return world; }, setView, openModal, get view() { return view; } };
 }
+// Hook for automated browser tests.
+window.__game = { get host() { return host; }, get world() { return world; }, setView, openModal, get view() { return view; } };
 
 // ---------------------------------------------------------------- guide (in-play tutorial)
 // Lola Pina talks you through the first goals and points at exactly what to tap next.
@@ -1483,14 +1897,15 @@ function coachStep(s) {
     if (!t || t.stage === 'idle' || t.stage === 'belt') return { text: 'Waiting for the next customer… they put their basket on the belt.' };
     if (t.stage === 'scan') {
       const k = t.belt.findIndex(b => !b.sc), sp = world.tills[viewArg].items[k];
-      return { text: 'Tap each item on the belt to scan it. <i>Beep!</i>', world: sp ? [sp.position.x, sp.position.y, sp.position.z] : null };
+      return { text: 'Tap each item on the belt. <i>Beep!</i> It hops straight into the bag. Heavy things first, fragile last.', world: sp ? [sp.position.x, sp.position.y, sp.position.z] : null };
     }
     if (t.stage === 'bag') {
       const left = t.belt.map((b, k) => [b, k]).filter(([b]) => !b.bg).sort((a, b) => P(b[0].p).wt - P(a[0].p).wt);
       return { text: 'Pack the bag: <b>heavy</b> things first, <b>fragile</b> things on top so nothing gets squished.', el: left.length ? `#till-panel [data-a=bag][data-k="${left[0][1]}"]` : null };
     }
-    if (t.stage === 'pay' && t.method === 'card') return { text: 'They’re paying by card. Tap the card reader.', el: '#till-panel [data-a=card]' };
-    if (t.stage === 'pay') return { text: 'They’re paying with cash. Take it first.', el: '#till-panel [data-a=cash]' };
+    const hp = world.tills[viewArg] && world.tills[viewArg].hand, hw = hp && hp.visible ? [hp.position.x, hp.position.y, hp.position.z] : null;
+    if (t.stage === 'pay' && t.method === 'card') return { text: 'They’re paying by card. Tap their card to swipe it on the reader.', world: hw };
+    if (t.stage === 'pay') return { text: 'They’re paying with cash. Tap their money to put it in the register.', world: hw };
     if (t.stage === 'change') {
       const due = round2(t.given - t.total - t.gave);
       return { text: `Give back <b>${money(due)}</b> in change: tap the notes and coins, then <b>Give change</b>.`, el: '#till-panel .drawer' };
@@ -1511,15 +1926,15 @@ function coachStep(s) {
       return { text: 'A shelf needs things to sell. Let’s order from the <b>Wholesaler</b>.', el: '#btn-whole' };
     case 2:
       if (isOpen('whole')) return { text: 'Good! Close this while the truck drives over.', el: '#whole .x-btn' };
-      if (!s.pallet.length) return { text: 'The delivery truck is on its way… 🚚' };
+      if (!s.pallet.length) return { text: 'The delivery truck is on its way… 🚚 Watch the street!' };
       return { text: 'Your boxes are at the door! Tap them to carry them into the stockroom.', world: [D.PALLET.x + 0.5, 0.7, D.PALLET.y + 0.5] };
     case 3: {
       if (view === 'shelf') {
         if (popMode === 'pick') return { text: 'Choose what goes on this row.', el: '#sh-pop [data-a=pick]' };
-        return { text: 'Press and <b>hold</b> the basket. Items go up one by one!', el: '#sh-fill' };
+        return { text: 'Tap the glowing <b>row</b> to put an item on it. Tap again for the next one, or hold to keep going!', world: shelfRowPoint(s) };
       }
       const f = s.fixtures[0];
-      return f ? { text: 'Tap your shelf to stock it.', world: [f.x + D.FIXTURES[f.type].w / 2, 1.3, f.y + 0.6] } : null;
+      return f ? { text: 'Tap your shelf to stock it.', world: [fixtureCenter(f).x, 1.3, fixtureCenter(f).y + 0.1] } : null;
     }
     case 4:
       if (view === 'shelf') return { text: 'Looking good! Head back to the shop floor.', el: '#sh-back' };
@@ -1535,6 +1950,10 @@ function coachStep(s) {
   return null;
 }
 
+function shelfRowPoint(s) {
+  const f = s.fixtures.find(f => f.id === viewArg);
+  return f ? world.rowPoint(f.id, selRow) : null;
+}
 let coachSig = '';
 function updateCoach(s) {
   const box = $('#coach'), hand = $('#coach-hand'), spot = $('#coach-spot');
@@ -1544,7 +1963,7 @@ function updateCoach(s) {
   box.classList.toggle('top', view !== 'world' || anyModal());
   box.classList.toggle('mid', view === 'edit' && !anyModal());
   const sig = c.text + (c.ok ? 1 : 0);
-  if (sig !== coachSig) { coachSig = sig; $('#coach-text').innerHTML = c.text; $('#coach-ok').classList.toggle('hidden', !c.ok); box.classList.remove('speak'); void box.offsetWidth; box.classList.add('speak'); }
+  if (sig !== coachSig) { coachSig = sig; $('#coach-text').innerHTML = iconize(c.text); $('#coach-ok').classList.toggle('hidden', !c.ok); box.classList.remove('speak'); void box.offsetWidth; box.classList.add('speak'); }
   // point the hand at a button or at something in the shop
   let x = null, y = null, w = 0, h = 0, round = false, offscreen = false;
   if (c.el) {
@@ -1583,7 +2002,10 @@ function frame(now) {
     const s = S();
     const paused = host.solo && anyModal() && !isOpen('summary');
     if (view === 'world' && !anyModal()) {
-      if (walk) {
+      let kx = 0, ky = 0;
+      for (const k of keys) if (MOVE_KEYS[k]) { kx += MOVE_KEYS[k][0]; ky += MOVE_KEYS[k][1]; }
+      if (kx || ky) { const l = Math.hypot(kx, ky); movePlayer(s, host.self, kx / l, ky / l, dt, playerSpeed(s)); }
+      else if (walk) {
         const me = host.self;
         if (!walk.path.length) { const fn = walk.fn; walk = null; if (fn) fn(); }
         else {
@@ -1601,6 +2023,7 @@ function frame(now) {
     for (const ev of evs) handleEvent(ev);
     const st = S();
     if (view === 'world') { updateHUD(); showLevelUps(); }
+    else if (view === 'till') updateHUD();
     else if (st.phase === 'summary') updateHUD();
     if (isOpen('whole')) renderWhole();
     if (isOpen('missions')) renderMissions();
@@ -1619,7 +2042,7 @@ function frame(now) {
     if (near) {
       hintEl.classList.remove('hidden');
       const html = `<span class="tap">👆</span>${near.label}`;
-      if (hintEl.innerHTML !== html) hintEl.innerHTML = html;
+      if (hintEl.dataset.src !== html) { hintEl.dataset.src = html; hintEl.innerHTML = iconize(html); }
     } else hintEl.classList.add('hidden');
     const dest = walk && walk.path.length ? walk.path[walk.path.length - 1] : null;
 

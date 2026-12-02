@@ -1,40 +1,59 @@
-# Backlog
+# Backlog & plan
 
-Each item is also a GitHub issue. Priority: **P1** next up, **P2** soon, **P3** later.
+Mirrors the open GitHub issues (P1 next, P2 soon, P3 later). Ideas from reference screenshots are written as our own features.
 
-## Accounts & online (see `docs/ONLINE_PLAN.md`)
+## Plan
 
-| Issue | Item | Priority |
-| --- | --- | --- |
-| [#2](https://github.com/rnldvrgl/sunny-aisles/issues/2) | **Google sign-in (Firebase Auth) on the web**: sign-in button and account chip on the title screen; sign out from the pause menu. | P1 |
-| [#3](https://github.com/rnldvrgl/sunny-aisles/issues/3) | **Cloud save in Firestore**: local-first sync, upload at day end / tab hidden, "which save?" conflict prompt. | P1 |
-| [#4](https://github.com/rnldvrgl/sunny-aisles/issues/4) | **Verify Firebase ID tokens in the co-op server**: guests still allowed; verified players use their account name and look. | P2 |
-| [#5](https://github.com/rnldvrgl/sunny-aisles/issues/5) | **Android build with Capacitor + Google Play Games sign-in** linked to the same Firebase account. | P2 |
-| [#6](https://github.com/rnldvrgl/sunny-aisles/issues/6) | **Play Games achievements & leaderboards**: map our achievements; needs server-side validation. | P3 |
+- **M0 foundations:** seeded sim, tests, CI (PR #25).
+- **M1 visuals:** soft 3D chibis and pastel sets (#7), React + shadcn UI (#19, draft PR #26).
+- **Gameplay polish:** merged to main on 2026-12-02 (PR #27): truck + delivery person, tap-to-stock, scan into a 3D bag, card terminal and register drawer, drag-the-money till count, jobs, product sizes, growing shop, turnable shelves, editable shelf names, basket pick-up and return, mop cleaning, 3D spills/footprints/trash, stockroom racks, painted product and character art (3D-rendered girl and staff). Draft PR #26 (React) now needs to be rebased onto main; PR #25 (M0) is still open.
+- **Art still to come (#8):** 3D-rendered boy (8 views + walk), 3D customers (grandma and mum without cart/basket), girl walk frames, staff holding their props.
+- **M2:** shop depth (#21), shop identity (#22), visitors (#23), Today panel (#28), phone orders (#29), regulars (#30), product album (#31), staff traits (#32), vending (#34), weighing scale (#36).
+- **Saving online (next):** email sign-in + cloud save (#37, #3), then Google sign-in (#2).
+- **M3:** home upstairs (#24); co-op accounts and Android (#4 to #6).
 
-## Art & feel
+## P1
 
-| Issue | Item | Priority |
-| --- | --- | --- |
-| [#7](https://github.com/rnldvrgl/sunny-aisles/issues/7) | **2D sprite fixtures**: draw shelves, fridges, tills and the pallet as sprites, so the whole shop matches the anime characters. | P1 |
-| [#8](https://github.com/rnldvrgl/sunny-aisles/issues/8) | **Character animations**: mopping, carrying, scanning and waving frames; idle blink variety; more customer outfits. | P2 |
-| [#9](https://github.com/rnldvrgl/sunny-aisles/issues/9) | **Cozy music & sound settings**: background music, volume sliders, separate SFX/music mute. | P2 |
-| [#10](https://github.com/rnldvrgl/sunny-aisles/issues/10) | **Seasonal decor & events**: rainy days, holidays, weekly themes ("Dairy week!") with special customers. | P3 |
-| [#11](https://github.com/rnldvrgl/sunny-aisles/issues/11) | **More floors/areas**: café corner, toy shop, home corner expansions. | P3 |
+| Issue | Item |
+| --- | --- |
+| [#37](https://github.com/rnldvrgl/sunny-aisles/issues/37) | Email sign-in + cloud save so the game is kept online |
+| [#3](https://github.com/rnldvrgl/sunny-aisles/issues/3) | Cloud save in Firestore (local-first sync) |
+| [#7](https://github.com/rnldvrgl/sunny-aisles/issues/7) | Soft matte 3D characters and pastel sets in the game |
+| [#8](https://github.com/rnldvrgl/sunny-aisles/issues/8) | Character animations and customer outfits (3D chibis); girl and staff done, boy and customers still 2D |
+| [#16](https://github.com/rnldvrgl/sunny-aisles/issues/16) | Automated tests in the repo + GitHub Actions |
+| [#17](https://github.com/rnldvrgl/sunny-aisles/issues/17) | Performance pass on phones |
+| [#19](https://github.com/rnldvrgl/sunny-aisles/issues/19) | Move the rest of the UI to React + shadcn |
+| [#28](https://github.com/rnldvrgl/sunny-aisles/issues/28) | "Today" panel |
+| [#29](https://github.com/rnldvrgl/sunny-aisles/issues/29) | Phone orders |
 
-## Quality of life
+## P2
 
-| Issue | Item | Priority |
-| --- | --- | --- |
-| [#12](https://github.com/rnldvrgl/sunny-aisles/issues/12) | **Camera controls on mobile**: drag to look around, pinch to zoom; a "find me" button. | P2 |
-| [#13](https://github.com/rnldvrgl/sunny-aisles/issues/13) | **Settings menu**: text size, reduced motion, guide on/off, language (English / Tagalog). | P2 |
-| [#14](https://github.com/rnldvrgl/sunny-aisles/issues/14) | **Save slots + export/import**: several shops, plus a backup file download. | P3 |
-| [#15](https://github.com/rnldvrgl/sunny-aisles/issues/15) | **Co-op reconnect**: rejoin the same room after a dropped connection; host hand-off. | P2 |
+| Issue | Item |
+| --- | --- |
+| [#2](https://github.com/rnldvrgl/sunny-aisles/issues/2) | Google sign-in (Firebase Auth) on the web |
+| [#4](https://github.com/rnldvrgl/sunny-aisles/issues/4) | Verify Firebase ID tokens in the co-op server |
+| [#9](https://github.com/rnldvrgl/sunny-aisles/issues/9) | Cozy music and sound settings |
+| [#13](https://github.com/rnldvrgl/sunny-aisles/issues/13) | Settings menu (text size, reduced motion, guide, language) |
+| [#15](https://github.com/rnldvrgl/sunny-aisles/issues/15) | Co-op reconnect and host hand-off |
+| [#18](https://github.com/rnldvrgl/sunny-aisles/issues/18) | Balancing pass with real players |
+| [#20](https://github.com/rnldvrgl/sunny-aisles/issues/20) | Till follow-ups: customer hands over card/cash in 3D |
+| [#21](https://github.com/rnldvrgl/sunny-aisles/issues/21) | M2 shop depth: cellar stockroom, Buyer reorder settings, Personal Care, freezers |
+| [#22](https://github.com/rnldvrgl/sunny-aisles/issues/22) | M2 shop identity: till names, sign logo, floor-plan view (shelf names done) |
+| [#30](https://github.com/rnldvrgl/sunny-aisles/issues/30) | Regulars' profiles & letters |
+| [#31](https://github.com/rnldvrgl/sunny-aisles/issues/31) | Product album & medals |
+| [#32](https://github.com/rnldvrgl/sunny-aisles/issues/32) | Staff traits & wardrobe |
+| [#34](https://github.com/rnldvrgl/sunny-aisles/issues/34) | Vending machines |
+| [#36](https://github.com/rnldvrgl/sunny-aisles/issues/36) | Weighing scale for produce |
 
-## Engineering
+## P3
 
-| Issue | Item | Priority |
-| --- | --- | --- |
-| [#16](https://github.com/rnldvrgl/sunny-aisles/issues/16) | **Automated tests in the repo**: move the headless sim tests into `test/`, add a browser smoke test (Playwright), and run them in GitHub Actions. | P1 |
-| [#17](https://github.com/rnldvrgl/sunny-aisles/issues/17) | **Performance pass on phones**: profile frame rate, cap texture caches, lower shadow quality on weak devices. | P2 |
-| [#18](https://github.com/rnldvrgl/sunny-aisles/issues/18) | **Balancing pass with real players**: XP pace, prices in pesos, wages vs income, star targets. | P2 |
+| Issue | Item |
+| --- | --- |
+| [#5](https://github.com/rnldvrgl/sunny-aisles/issues/5) | Android build with Capacitor + Google Play Games sign-in |
+| [#6](https://github.com/rnldvrgl/sunny-aisles/issues/6) | Play Games achievements and leaderboards |
+| [#10](https://github.com/rnldvrgl/sunny-aisles/issues/10) | Seasonal decor and events |
+| [#11](https://github.com/rnldvrgl/sunny-aisles/issues/11) | More floors and areas (café, toy shop, home corner) |
+| [#14](https://github.com/rnldvrgl/sunny-aisles/issues/14) | Save slots and export/import |
+| [#23](https://github.com/rnldvrgl/sunny-aisles/issues/23) | M2 visitors: security guard, gentle shoplifters, dog customers |
+| [#24](https://github.com/rnldvrgl/sunny-aisles/issues/24) | M3 home upstairs |
+| [#33](https://github.com/rnldvrgl/sunny-aisles/issues/33) | Shop diary |
