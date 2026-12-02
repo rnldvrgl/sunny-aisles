@@ -4,7 +4,7 @@ import {
   grid, bfs, walkable, canPlace, fixtureCenter, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages, WEATHER,
 } from '../shared/sim.ts';
 import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from '../shared/missions.ts';
-import { World, CharPreview, SKIN, HAIR_COLORS, EYE_COLORS, setCharStyle } from './render3d.js';
+import { World, setCharStyle } from './render3d.js';
 import { sheetReady, hasSpr, sprURL } from './sheet.js';
 await sheetReady;                 // the painted sprite sheet (falls back to drawn art if it fails to load)
 import { icon, pimg, iconize, iconDefs, setProductEmoji } from './art.js';
@@ -74,7 +74,11 @@ const loadSave = () => loadJSON(SAVE_KEY) || loadJSON(LEGACY_SAVE_KEY);
 function saveJSON(k, v) { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* storage unavailable */ } }
 const prefs = Object.assign({ name: '', color: D.PLAYER_COLORS[0], muted: false }, loadJSON(PREF_KEY));
 const savePrefs = () => saveJSON(PREF_KEY, prefs);
-setCharStyle(prefs.charStyle || 'sprite');
+// Everyone plays the same shopkeeper: the 3D-rendered girl from the painted sheets. There is no
+// character creator (older saved looks and the old 3D-chibi option are ignored).
+const SHOPKEEPER_LOOK = { body: 'girl' };
+prefs.look = SHOPKEEPER_LOOK; delete prefs.charStyle;
+setCharStyle('sprite');
 
 // ---------------------------------------------------------------- audio (see audio.js)
 audio.setSfx(!prefs.muted);
@@ -155,22 +159,12 @@ document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.
 // static text in the page: emoji become drawn icons too
 document.querySelectorAll('h2, h3, button, .hint, label, p, b, span').forEach(el => { if (!el.children.length && /\p{Extended_Pictographic}/u.test(el.textContent)) el.innerHTML = iconize(el.innerHTML); });
 
-const SHIRTS = ['#fff7ee', '#ffd9e2', '#d9f0ff', '#e5f6d9', '#fff1b8', '#e8ddff'];
-const HAIRS = ['Bob', 'Twin tails', 'Bun', 'Ponytail', 'Spiky', 'Long', 'Short', 'Messy'];
-const BODIES = [['girl', 'Girl'], ['boy', 'Boy']];
-const ACCS = [['none', 'None'], ['clip', 'Hair clip'], ['bow', 'Bow'], ['cap', 'Cap'], ['glasses', 'Glasses']];
-const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
-const randomLook = () => { const body = Math.random() < 0.5 ? 'boy' : 'girl'; return { body, skin: Math.floor(Math.random() * 6),
-  hair: body === 'boy' ? pickOne([6, 7, 4, 2]) : pickOne([0, 1, 2, 3, 5]), hairColor: pickOne(HAIR_COLORS), eye: pickOne(EYE_COLORS),
-  shirt: pickOne(SHIRTS), apron: pickOne(D.PLAYER_COLORS), acc: pickOne(body === 'boy' ? ACCS.filter(a => a[0] !== 'bow') : ACCS)[0] }; };
-let draft = null;
-
 const hasSave = () => !!loadSave();
 function renderTitle() {
   $('#btn-continue').classList.toggle('hidden', !hasSave());
   const who = $('#title-who');
-  who.classList.toggle('hidden', !prefs.look);
-  if (prefs.look) who.innerHTML = `Hi, <b>${escapeHtml(prefs.name || 'Shopkeeper')}</b>! <button class="link-btn" id="btn-edit-char">Change your look</button>`;
+  who.classList.toggle('hidden', !prefs.name);
+  if (prefs.name) who.innerHTML = `Hi, <b>${escapeHtml(prefs.name || 'Shopkeeper')}</b>! <button class="link-btn" id="btn-edit-char">Change name</button>`;
   const e = $('#btn-edit-char'); if (e) e.onclick = () => openCreator(() => showTitle());
 }
 const escapeHtml = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -183,75 +177,27 @@ $('#btn-solo').onclick = (e) => {
   if (hasSave() && !confirmNew) { confirmNew = true; e.target.textContent = 'Start over? Tap again'; return; }
   openCreator(() => startSolo(null));
 };
-$('#btn-create').onclick = () => prefs.look ? startNet('create') : openCreator(() => startNet('create'));
+$('#btn-create').onclick = () => prefs.name ? startNet('create') : openCreator(() => startNet('create'));
 $('#btn-join').onclick = () => {
   const code = $('#room-code').value.trim().toUpperCase();
   if (code.length !== 4) return titleError('Enter the 4-letter room code');
-  prefs.look ? startNet('join', code) : openCreator(() => startNet('join', code));
+  prefs.name ? startNet('join', code) : openCreator(() => startNet('join', code));
 };
 $('#room-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-join').click(); });
 
-let preview = null, creatorThen = null;
+let creatorThen = null;
+// Before the first shop: your name and the shop's name (no looks to pick).
 function openCreator(then) {
   creatorThen = then;
-  draft = { ...(prefs.look || randomLook()) };
-  if (!draft.body) draft.body = 'girl';
   $('#cr-name').value = prefs.name || '';
   $('#cr-shop').value = prefs.shop || '';
   $('#title').classList.add('hidden');
   $('#creator').classList.remove('hidden');
   titleView = 'creator';
-  if (!preview) { try { preview = new CharPreview($('#cr-canvas')); } catch (e) { console.error(e); } }
-  renderCreator();
+  setTimeout(() => $('#cr-name').focus(), 50);
 }
-function swatches(key, list) {
-  return list.map((c, i) => {
-    const v = key === 'skin' ? i : c;
-    const col = key === 'skin' ? SKIN[i] : c;
-    return `<button class="sw ${draft[key] === v ? 'sel' : ''}" data-k="${key}" data-v="${v}" style="--c:${col}" aria-label="${key} ${i + 1}"></button>`;
-  }).join('');
-}
-const chips = (key, list) => list.map(([v, label]) => `<button class="chip-opt ${draft[key] === v ? 'sel' : ''}" data-k="${key}" data-v="${v}">${label}</button>`).join('');
-function renderCreator() {
-  const painted = prefs.charStyle !== '3d';
-  $('.cr-tip').style.visibility = painted ? 'hidden' : '';
-  if (painted) {        // painted characters: pick who you are; the 3D style has the full wardrobe
-    $('#cr-opts').innerHTML = `
-    <div class="cr-row"><span>Body</span><div>${chips('body', BODIES)}</div></div>
-    <div class="cr-row"><span>Apron</span><div>${swatches('apron', D.PLAYER_COLORS)}</div></div>
-    <div class="cr-row cr-note"><span>Style</span><div><p>Painted characters. Want to pick skin, hair and outfit?</p><button class="chip-opt" id="cr-style">Use 3D characters</button></div></div>`;
-    if (preview) preview.set(draft, draft.apron);
-    return;
-  }
-  $('#cr-opts').innerHTML = `
-    <div class="cr-row"><span>Body</span><div>${chips('body', BODIES)}</div></div>
-    <div class="cr-row"><span>Skin</span><div>${swatches('skin', SKIN)}</div></div>
-    <div class="cr-row"><span>Hair</span><div>${chips('hair', HAIRS.map((n, i) => [i, n]))}</div></div>
-    <div class="cr-row"><span>Hair colour</span><div>${swatches('hairColor', HAIR_COLORS)}</div></div>
-    <div class="cr-row"><span>Eyes</span><div>${swatches('eye', EYE_COLORS)}</div></div>
-    <div class="cr-row"><span>Shirt</span><div>${swatches('shirt', SHIRTS)}</div></div>
-    <div class="cr-row"><span>Apron</span><div>${swatches('apron', D.PLAYER_COLORS)}</div></div>
-    <div class="cr-row"><span>Extra</span><div>${chips('acc', ACCS)}</div></div>
-    <div class="cr-row cr-note"><span>Style</span><div><button class="chip-opt" id="cr-style">Use painted characters</button></div></div>`;
-  if (preview) preview.set(draft, draft.apron);
-}
-$('#cr-opts').addEventListener('click', (e) => {
-  if (e.target.closest('#cr-style')) {
-    prefs.charStyle = prefs.charStyle === '3d' ? 'sprite' : '3d'; savePrefs(); setCharStyle(prefs.charStyle);
-    if (preview) preview.L = null;
-    renderCreator(); return;
-  }
-  const b = e.target.closest('[data-k]');
-  if (!b) return;
-  const k = b.dataset.k;
-  draft[k] = k === 'skin' || k === 'hair' ? Number(b.dataset.v) : b.dataset.v;
-  SFX.click(); renderCreator();
-});
-$('#cr-random').onclick = () => { draft = randomLook(); renderCreator(); SFX.click(); };
 $('#cr-back').onclick = () => showTitle();
 $('#cr-go').onclick = () => {
-  prefs.look = { ...draft };
-  prefs.color = draft.apron;
   prefs.name = $('#cr-name').value.trim() || 'Shopkeeper';
   prefs.shop = $('#cr-shop').value.trim() || 'Sunny Aisles';
   savePrefs();
@@ -259,6 +205,7 @@ $('#cr-go').onclick = () => {
   const then = creatorThen; creatorThen = null;
   if (then) then();
 };
+for (const id of ['#cr-name', '#cr-shop']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#cr-go').click(); });
 
 function ensureWorld() {
   if (world) return true;
@@ -685,17 +632,11 @@ $('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
 function renderMute() {
   $('#btn-mute').innerHTML = `<span class="ico sm">${icon('sound')}</span> Sound effects: <b>${prefs.muted ? 'off' : 'on'}</b>`;
   $('#btn-music').innerHTML = `<span class="ico sm">${icon('music')}</span> Music: <b>${prefs.musicOff ? 'off' : 'on'}</b>`;
-  $('#btn-style').innerHTML = `<span class="ico sm">${icon('person')}</span> Characters: <b>${prefs.charStyle === '3d' ? '3D' : 'painted'}</b>`;
   audio.setSfx(!prefs.muted); audio.setMusic(!prefs.musicOff);
 }
 renderMute();
 $('#btn-mute').onclick = () => { prefs.muted = !prefs.muted; savePrefs(); renderMute(); };
 $('#btn-music').onclick = () => { prefs.musicOff = !prefs.musicOff; savePrefs(); renderMute(); };
-$('#btn-style').onclick = () => {          // swap painted / 3D characters (rebuilds the scene)
-  prefs.charStyle = prefs.charStyle === '3d' ? 'sprite' : '3d'; savePrefs();
-  if (host && host.solo) host.save();
-  location.reload();
-};
 $('#btn-howto').onclick = () => { openModal('notebook'); setTab('notebook', 'help'); };
 $('#btn-quit').onclick = () => { if (host && host.solo) host.save(); location.href = location.pathname; };
 
@@ -2079,7 +2020,6 @@ function frame(now) {
     step(demo, dt); demo.events.length = 0;
     if (demo.time > 250) demo.time = 40;
     world.update(demo, { me: null, selfPos: null, solo: true, view: titleView, viewArg: null }, dt);
-    if (preview && titleView === 'creator') preview.render(dt);
   }
   if (debug) debug.frame(interval, performance.now() - t0, world, host?.state || demo);
   requestAnimationFrame(frame);

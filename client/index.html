@@ -33,21 +33,15 @@
   </section>
 
   <!-- Character creator -->
-  <section id="creator" class="creator hidden">
-    <div class="cr-stage">
-      <canvas id="cr-canvas"></canvas>
-      <p class="cr-tip">Drag to turn around</p>
-    </div>
+  <section id="creator" class="creator names-only hidden">
     <div class="cr-panel">
-      <h2>Make your shopkeeper</h2>
+      <h2>Name your shop</h2>
       <div class="cr-names">
         <label class="field">Your name<input id="cr-name" maxlength="14" placeholder="Shopkeeper" autocomplete="off"></label>
         <label class="field">Shop name<input id="cr-shop" maxlength="18" placeholder="Sunny Aisles" autocomplete="off"></label>
       </div>
-      <div id="cr-opts" class="cr-opts"></div>
       <div class="cr-actions">
         <button class="btn" id="cr-back">Back</button>
-        <button class="btn" id="cr-random">Surprise me</button>
         <button class="btn primary" id="cr-go">Open my shop</button>
       </div>
     </div>
@@ -261,7 +255,6 @@
         <button class="btn primary" data-close>▶ Resume</button>
         <button class="btn" id="btn-mute">Sound effects</button>
         <button class="btn" id="btn-music">Music</button>
-        <button class="btn" id="btn-style">Characters</button>
         <button class="btn" id="btn-howto">❔ How to play</button>
         <button class="btn" id="btn-quit">🏠 Save & quit to title</button>
       </div>
