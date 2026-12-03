@@ -5,7 +5,7 @@ import {
   floorView, floorsOf,
 } from '../shared/sim.ts';
 import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from '../shared/missions.ts';
-import { World } from './render3d.js';
+import { World } from './render2d.js';
 import { sheetReady, hasSpr, sprURL } from './sheet.js';
 await sheetReady;                 // the painted sprite sheet (falls back to drawn art if it fails to load)
 import { icon, pimg, iconize, iconDefs, setProductEmoji } from './art.js';
@@ -218,7 +218,7 @@ for (const id of ['#cr-name', '#cr-shop']) $(id).addEventListener('keydown', (e)
 function ensureWorld() {
   if (world) return true;
   try { world = new World($('#game')); if (prefs.gfx && prefs.gfx !== 'auto') world.setQuality(prefs.gfx); return true; }
-  catch (err) { console.error(err); titleError('Your browser could not start 3D graphics (WebGL).'); return false; }
+  catch (err) { console.error(err); titleError('Your browser could not start the game graphics (WebGL).'); return false; }
 }
 function startSolo(saved) {
   if (!ensureWorld()) return;
@@ -550,7 +550,6 @@ window.addEventListener('keydown', (e) => {
     if (k === 'Delete' || k === 'Backspace') { edit.confirmSell = true; editSig = ''; return; }
     if (k === 'KeyM') { edit.moving = true; edit.rot = objOf(S(), edit.sel)?.rot || 0; edit.ghost = null; editSig = ''; return; }
   }
-  if (view === 'edit' && (edit.armed || edit.sel) && k === 'KeyR') return turnEdit(e.shiftKey ? -1 : 1);
   if (view === 'till' && (k === 'Space' || k === 'KeyE')) return tillPrimary();
   if (view === 'shelf') {
     const f = S().fixtures.find(f => f.id === viewArg);
@@ -563,8 +562,6 @@ window.addEventListener('keydown', (e) => {
   // Walk with WASD / arrow keys on a keyboard, or click / tap the floor.
   if (view !== 'world') return;
   if (MOVE_KEYS[k]) { e.preventDefault(); keys.add(k); walk = null; world.follow(); return; }
-  if (k === 'KeyQ' || k === 'KeyE') { keys.add(k); return; }   // hold to turn the view (see the loop)
-  if (k === 'KeyC') return world.resetView();
   const em = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(k);
   if (em >= 0) return host.send({ c: 'emote', e: D.EMOTES[em] });
 });
@@ -603,10 +600,10 @@ function hoverLabel(hit) {
 
 // ---------------------------------------------------------------- pointer on the 3D view
 let down = null;
-// No browser menu on right-click. In the shop, right-drag turns the view; a right-click puts it back.
+// No browser menu on right-click, and right-click does nothing else (the side view never turns).
 window.addEventListener('contextmenu', (e) => { if (!typing()) e.preventDefault(); });
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button === 2) { turn = { x: e.clientX, moved: false }; canvas.setPointerCapture(e.pointerId); return; }
+  if (e.button === 2) return;
   down = { x: e.clientX, y: e.clientY };
   // Shelf view: tap a row to stock one item; keep holding to keep stocking.
   if (view === 'shelf' && host && !anyModal()) {
@@ -622,20 +619,6 @@ canvas.addEventListener('pointermove', (e) => {
     const dx = e.clientX - (down.px ?? down.x); down.px = e.clientX;
     world.panEdit(-dx);
   }
-});
-let turn = null;
-canvas.addEventListener('pointermove', (e) => {
-  if (!turn) return;
-  const dx = e.clientX - turn.x;
-  if (Math.abs(dx) > 2) turn.moved = true;
-  if (view === 'world') world.turnBy(dx * 0.006);
-  turn.x = e.clientX;
-  if (turn.moved) canvas.style.cursor = 'ew-resize';
-});
-canvas.addEventListener('pointerup', (e) => {
-  if (!turn || e.button !== 2) return;
-  if (!turn.moved && view === 'world') world.resetView();
-  turn = null; canvas.style.cursor = '';
 });
 const touches = new Map();
 canvas.addEventListener('pointerdown', (e) => { touches.set(e.pointerId, [e.clientX, e.clientY]); });
@@ -1194,7 +1177,7 @@ function renderEditBar(s) {
   if (edit.armed) {
     const def = defOf(edit.armed.kind, edit.armed.type), g = edit.ghost;
     html = `${itemIcon(edit.armed.kind, def)}<div class="bar-txt"><b>${def.name}</b><small>${money(def.cost)}${s.money < def.cost ? ' · not enough money' : ''}</small></div>
-      <button class="pill-btn blue small" data-a="turn" title="Turn (R)">⟳ Turn</button>
+      
       ${g && edit.touch ? `<button class="pill-btn green small" data-a="confirm" ${g.ok ? '' : 'disabled'}>✓ Place here</button>` : ''}
       <button class="pill-btn grey small" data-a="cancel">✕ Cancel</button>`;
   } else if (edit.sel) {
@@ -1206,7 +1189,7 @@ function renderEditBar(s) {
       if (edit.moving) {
         const g = edit.ghost;
         html = `${itemIcon(edit.sel.kind, def)}<div class="bar-txt"><b>Moving ${def.name}</b><small>Free to move</small></div>
-          <button class="pill-btn blue small" data-a="turn" title="Turn (R)">⟳ Turn</button>
+          
           ${g && edit.touch ? `<button class="pill-btn green small" data-a="confirm" ${g.ok ? '' : 'disabled'}>✓ Put here</button>` : ''}
           <button class="pill-btn grey small" data-a="cancel">✕ Cancel</button>`;
       } else if (edit.confirmSell) {
@@ -1224,7 +1207,7 @@ function renderEditBar(s) {
         html = `${itemIcon(edit.sel.kind, def)}<div class="bar-txt"><b>${o.name ? `${o.name} · ` : ''}${def.name}</b><small>${edit.sel.kind === 'fixture' ? `${o.rows.length} rows · ${items} items` : `+${def.cozy} cozy`}</small></div>
           ${edit.sel.kind === 'fixture' ? `<button class="pill-btn yellow small" data-a="rename">🏷️ Sign: ${o.name || D.CATS[def.cats[0]].name}</button>` : ''}
           <button class="pill-btn blue small" data-a="move">✥ Move</button>
-          <button class="pill-btn blue small" data-a="turn" title="Turn (R)">⟳ Turn</button>
+          
           <button class="pill-btn red small" data-a="asksell">${o.fresh ? '↶ Undo · full refund' : `Sell · +${money(back)}`}</button>
           <button class="pill-btn grey small" data-a="desel">✕</button>`;
       }
@@ -1263,7 +1246,6 @@ $('#edit-sel').addEventListener('click', (e) => {
   if (a === 'confirm') return placeGhost();
   if (a === 'cancel') { if (edit.moving) { edit.moving = false; edit.ghost = null; } else cancelEdit(); }
   if (a === 'move') { edit.moving = true; edit.rot = objOf(S(), edit.sel)?.rot || 0; edit.ghost = null; }
-  if (a === 'turn') return turnEdit(1);
   if (a === 'rename') { edit.renaming = true; requestAnimationFrame(() => { const i = $('#sel-name'); if (i) { i.focus(); i.select(); } }); }
   if (a === 'idea') { const i = $('#sel-name'); if (i) { i.value = b.dataset.n; i.focus(); } return; }
   if (a === 'savename') return saveShelfName($('#sel-name') ? $('#sel-name').value : '');
@@ -1296,7 +1278,10 @@ function ghostTarget(cx, cy, kind, type) {
   const f = world.floorAt(cx, cy);
   if (!f) return null;
   const w = defOf(kind, type).w;
-  return (edit.rot || 0) & 1 ? { x: Math.floor(f.x), y: Math.round(f.y - w / 2) } : { x: Math.round(f.x - w / 2), y: Math.floor(f.y) };
+  // shelves stand against the back wall or (low ones) in the front row: snap to whichever is nearer
+  const def = defOf(kind, type), front = f.y > (D.BACK_ROW + D.FRONT_ROW + 1) / 2 && (kind === 'decor' || def.low);
+  const walkOn = kind === 'decor' && def.walk;
+  return { x: Math.round(f.x - w / 2), y: walkOn ? Math.floor(f.y) : front ? D.FRONT_ROW : D.BACK_ROW };
 }
 function updateGhost(cx, cy) {
   const s = S();
@@ -1313,13 +1298,6 @@ function updateGhost(cx, cy) {
   const rot = edit.rot || 0;
   const chk = canPlace(s, kind, type, t.x, t.y, ignore, rot, myFloor());
   edit.ghost = { kind, type, x: t.x, y: t.y, rot, ok: chk.ok, why: chk.why, ignore };
-}
-function turnEdit(dir = 1) {
-  if (edit.armed || edit.moving) {
-    edit.rot = ((edit.rot || 0) + (dir < 0 ? 3 : 1)) % 4;
-    if (edit.ghost) { const g = edit.ghost, chk = canPlace(S(), g.kind, g.type, g.x, g.y, g.ignore, edit.rot, myFloor()); Object.assign(g, { rot: edit.rot, ok: chk.ok, why: chk.why }); }
-  } else if (edit.sel) host.send({ c: 'rotate', kind: edit.sel.kind, id: edit.sel.id, dir });
-  SFX.click && SFX.click(); editSig = ''; $('#edit-sel').dataset.html = '';
 }
 function placeGhost() {
   const g = edit.ghost;
@@ -1735,14 +1713,14 @@ function coachStep(s) {
   const tillHelp = () => {
     if (!t || t.stage === 'idle' || t.stage === 'belt') return { text: 'Waiting for the next customer… they put their basket on the belt.' };
     if (t.stage === 'scan') {
-      const k = t.belt.findIndex(b => !b.sc), sp = world.tills[viewArg].items[k];
-      return { text: 'Tap each item on the belt. <i>Beep!</i> It hops straight into the bag. Heavy things first, fragile last.', world: sp ? [sp.position.x, sp.position.y, sp.position.z] : null };
+      const k = t.belt.findIndex(b => !b.sc);
+      return { text: 'Tap each item on the belt. <i>Beep!</i> It hops straight into the bag. Heavy things first, fragile last.', world: world.beltPoint(viewArg, k) };
     }
     if (t.stage === 'bag') {
       const left = t.belt.map((b, k) => [b, k]).filter(([b]) => !b.bg).sort((a, b) => P(b[0].p).wt - P(a[0].p).wt);
       return { text: 'Pack the bag: <b>heavy</b> things first, <b>fragile</b> things on top so nothing gets squished.', el: left.length ? `#till-panel [data-a=bag][data-k="${left[0][1]}"]` : null };
     }
-    const hp = world.tills[viewArg] && world.tills[viewArg].hand, hw = hp && hp.visible ? [hp.position.x, hp.position.y, hp.position.z] : null;
+    const hw = world.handPoint(viewArg);
     if (t.stage === 'pay' && t.method === 'card') return { text: 'They’re paying by card. Tap their card to swipe it on the reader.', world: hw };
     if (t.stage === 'pay') return { text: 'They’re paying with cash. Tap their money to put it in the register.', world: hw };
     if (t.stage === 'change') {
@@ -1871,8 +1849,6 @@ function frame(now) {
     const s = S();
     const paused = host.solo && anyModal() && !isOpen('summary');
     if (view === 'world' && !anyModal()) {
-      if (keys.has('KeyQ')) world.turnBy(-dt * 1.2);
-      if (keys.has('KeyE')) world.turnBy(dt * 1.2);
       let kx = 0, ky = 0;
       for (const k of keys) if (MOVE_KEYS[k]) { kx += MOVE_KEYS[k][0]; ky += MOVE_KEYS[k][1]; }
       if (kx || ky) {
