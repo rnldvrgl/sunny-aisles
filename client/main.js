@@ -1467,52 +1467,47 @@ function jobStep() {
 $('#jg-skip').onclick = () => { if (jg) host.send({ c: 'eveJob', k: jg.k, skip: true }); jg = null; $('#job-game').classList.add('hidden'); };
 $('#jg-stage').addEventListener('pointerdown', (e) => jobHit(e.target));
 $('#jg-stage').addEventListener('pointermove', (e) => { if (e.buttons && jg && jg.k === 'sweep') jobHit(document.elementFromPoint(e.clientX, e.clientY)); });
-// Count the till: drag (or tap, then tap a slot) each piece into its matching slot.
-let tDrag = null;
+// Count the till: tap a note or coin and it hops into its slot; keep your finger down and swipe across the
+// pile to sort everything you touch; tap a slot to pull in every piece of that value.
 function tillPlace(el, slot) {
-  if (!jg || !el || !slot) return false;
-  if (slot.dataset.v !== el.dataset.v) {                       // wrong slot: wobble and slide back
-    el.style.transition = 'transform .35s cubic-bezier(.34,1.56,.64,1)'; el.style.transform = '';
-    el.classList.remove('picked'); el.classList.add('nope'); setTimeout(() => el.classList.remove('nope'), 400);
-    SFX.squish && SFX.squish();
-    return false;
-  }
-  const into = slot.querySelector('.jg-in'), n = into.children.length;
-  el.className = 'jg-placed ' + (Number(el.dataset.v) >= 20 ? 'n' : 'c');
-  el.removeAttribute('style'); el.style.setProperty('--k', n);
-  into.appendChild(el);
-  slot.classList.remove('hit'); void slot.offsetWidth; slot.classList.add('hit');
-  jg.sum = Math.round((jg.sum + Number(el.dataset.v)) * 100) / 100;
-  const s = $('#jg-sum'); s.textContent = money(jg.sum); s.classList.remove('bump'); void s.offsetWidth; s.classList.add('bump');
-  SFX.coin(); jobStep();
+  if (!jg || !el || !slot || el.classList.contains('flying')) return false;
+  el.classList.add('flying');
+  const into = slot.querySelector('.jg-in'), a = el.getBoundingClientRect(), b = into.getBoundingClientRect();
+  el.style.transition = 'transform .28s cubic-bezier(.3,.7,.4,1), opacity .28s';
+  el.style.zIndex = 99;
+  el.style.transform = `translate(${b.left + b.width / 2 - (a.left + a.width / 2)}px, ${b.top + b.height / 2 - (a.top + a.height / 2)}px) rotate(0deg) scale(.7)`;
+  setTimeout(() => {
+    if (!jg) return;
+    const n = into.children.length;
+    el.className = 'jg-placed ' + (Number(el.dataset.v) >= 20 ? 'n' : 'c');
+    el.removeAttribute('style'); el.style.setProperty('--k', n);
+    into.appendChild(el);
+    slot.classList.remove('hit'); void slot.offsetWidth; slot.classList.add('hit');
+    jg.sum = Math.round((jg.sum + Number(el.dataset.v)) * 100) / 100;
+    const s = $('#jg-sum'); s.textContent = money(jg.sum); s.classList.remove('bump'); void s.offsetWidth; s.classList.add('bump');
+    SFX.coin(); jobStep();
+  }, 280);
   return true;
+}
+const tillSlotFor = (el) => $(`#jg-stage .jg-tslot[data-v="${el.dataset.v}"]`);
+let tSwipe = false;
+function tillTouch(t) {
+  const el = t && t.closest && t.closest('.jg-money:not(.flying)');
+  if (el) tillPlace(el, tillSlotFor(el));
 }
 $('#jg-stage').addEventListener('pointerdown', (e) => {
   if (!jg || jg.k !== 'till') return;
-  const el = e.target.closest('.jg-money'), slot = e.target.closest('.jg-tslot');
-  const picked = $('#jg-stage .jg-money.picked');
-  if (!el && slot && picked) { tillPlace(picked, slot); return; }
-  if (!el) return;
   e.preventDefault();
-  if (picked && picked !== el) picked.classList.remove('picked');
-  tDrag = { el, x: e.clientX, y: e.clientY, moved: false };
-  el.style.transition = 'none'; el.style.zIndex = 99; el.classList.add('drag');
-  el.setPointerCapture(e.pointerId);
+  const slot = e.target.closest('.jg-tslot');
+  if (slot) {                                                   // a slot gathers all of its kind
+    [...$('#jg-stage').querySelectorAll(`.jg-money[data-v="${slot.dataset.v}"]:not(.flying)`)].forEach((el, i) => setTimeout(() => tillPlace(el, slot), i * 70));
+    return;
+  }
+  tSwipe = true; tillTouch(e.target);
+  try { e.target.releasePointerCapture && e.target.releasePointerCapture(e.pointerId); } catch { /* touch keeps no capture */ }
 });
-$('#jg-stage').addEventListener('pointermove', (e) => {
-  if (!tDrag) return;
-  const dx = e.clientX - tDrag.x, dy = e.clientY - tDrag.y;
-  if (Math.hypot(dx, dy) > 8) tDrag.moved = true;
-  tDrag.el.style.transform = `translate(${dx}px, ${dy}px) rotate(0deg) scale(1.08)`;
-});
-$('#jg-stage').addEventListener('pointerup', (e) => {
-  if (!tDrag) return;
-  const { el, moved } = tDrag; tDrag = null;
-  el.classList.remove('drag');
-  if (!moved) { el.style.transform = ''; el.classList.toggle('picked'); return; }   // a tap picks it up
-  const under = document.elementsFromPoint(e.clientX, e.clientY).find(n => n.classList && n.classList.contains('jg-tslot'));
-  if (!under || !tillPlace(el, under)) { el.style.transition = 'transform .35s cubic-bezier(.34,1.56,.64,1)'; el.style.transform = ''; }
-});
+$('#jg-stage').addEventListener('pointermove', (e) => { if (tSwipe && jg && jg.k === 'till') tillTouch(document.elementFromPoint(e.clientX, e.clientY)); });
+for (const n of ['pointerup', 'pointercancel', 'pointerleave']) $('#jg-stage').addEventListener(n, () => { tSwipe = false; });
 function jobHit(t) {
   if (!jg || !t || jg.k === 'till') return;
   const slot = t.closest && t.closest('.jg-slot:not(.empty)'), basket = t.closest && t.closest('.jg-basket:not(.gone)'), dust = t.closest && t.closest('.jg-dust:not(.gone)');

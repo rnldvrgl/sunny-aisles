@@ -317,7 +317,7 @@ export const DENOMS = [1000, 500, 200, 100, 50, 20, 10, 5, 1, 0.25];
 // Little jobs after closing time: each is a short tap game with a tip.
 export interface EveJob { k: string; name: string; icon: string; how: string; tip: number }
 export const EVE_JOBS: EveJob[] = [
-  { k: 'till', name: 'Count the till', icon: '🧾', how: 'Drag each note and coin to its place in the tray (or tap it, then tap the slot)', tip: 1.6 },
+  { k: 'till', name: 'Count the till', icon: '🧾', how: 'Tap or swipe across the money to sort it into the tray. Tap a slot to gather all of that kind.', tip: 1.6 },
   { k: 'baskets', name: 'Tidy the baskets', icon: '🧺', how: 'Tap the baskets to stack them by the door', tip: 1.4 },
   { k: 'sweep', name: 'Sweep the floor', icon: '🧹', how: 'Swipe or tap the dust bunnies away', tip: 1.2 },
 ];
