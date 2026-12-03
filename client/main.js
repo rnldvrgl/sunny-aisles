@@ -1,6 +1,6 @@
 import * as D from '../shared/data.ts';
 import {
-  createGame, restoreGame, addPlayer, removePlayer, command, step, movePlayer, serialize, round2, playerSpeed,
+  createGame, restoreGame, addPlayer, removePlayer, command, step, movePlayer, canWalkStraight, serialize, round2, playerSpeed,
   buyChance, grid, bfs, walkable, canPlace, fixtureCenter, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages, WEATHER,
   floorView, floorsOf,
 } from '../shared/sim.ts';
@@ -524,6 +524,7 @@ function tapWorld(cx, cy) {
 
 // ---------------------------------------------------------------- keyboard
 const keys = new Set();
+// On a keyboard, WASD / arrow keys slide the camera around the shop (you walk by clicking or tapping).
 const MOVE_KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 const canvas = $('#game');
 const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT';
@@ -559,9 +560,12 @@ window.addEventListener('keydown', (e) => {
     if (k === 'KeyR') shelfTake();
     return;
   }
-  // Walk with WASD / arrow keys on a keyboard, or click / tap the floor.
+  // Walk by clicking / tapping the floor. Keys move the camera: WASD / arrows pan, + / - zoom, C centres on you.
   if (view !== 'world') return;
-  if (MOVE_KEYS[k]) { e.preventDefault(); keys.add(k); walk = null; world.follow(); return; }
+  if (MOVE_KEYS[k]) { e.preventDefault(); keys.add(k); return; }
+  if (k === 'Equal' || k === 'NumpadAdd') return world.zoomBy(0.88);
+  if (k === 'Minus' || k === 'NumpadSubtract') return world.zoomBy(1.14);
+  if (k === 'KeyC' || k === 'Home') return world.resetView();
   const em = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(k);
   if (em >= 0) return host.send({ c: 'emote', e: D.EMOTES[em] });
 });
@@ -1851,15 +1855,13 @@ function frame(now) {
     if (view === 'world' && !anyModal()) {
       let kx = 0, ky = 0;
       for (const k of keys) if (MOVE_KEYS[k]) { kx += MOVE_KEYS[k][0]; ky += MOVE_KEYS[k][1]; }
-      if (kx || ky) {
-        // "up" is up on screen, also when the view is turned
-        const l = Math.hypot(kx, ky), c = Math.cos(world.yaw || 0), n = Math.sin(world.yaw || 0);
-        movePlayer(s, host.self, (kx * c + ky * n) / l, (-kx * n + ky * c) / l, dt, playerSpeed(s));
-      }
-      else if (walk) {
+      if (kx || ky) world.panWorld(-kx * 900 * dt, -ky * 900 * dt);   // slide the camera
+      if (walk) {
         const me = host.self;
         if (!walk.path.length) { const fn = walk.fn; walk = null; if (fn) fn(); }
         else {
+          // cut corners: head straight for a later tile when nothing is in the way
+          while (walk.path.length > 1 && canWalkStraight(s, me, walk.path[1][0] + 0.5, walk.path[1][1] + 0.5)) walk.path.shift();
           const [tx, ty] = walk.path[0];
           const dx = tx + 0.5 - me.x, dy = ty + 0.5 - me.y, d = Math.hypot(dx, dy);
           if (d < 0.12) walk.path.shift();

@@ -292,12 +292,27 @@ class Char {
     if (inst) { this.px = o.x; this.py = o.y; } else { const k = 1 - Math.exp(-dt * 14); this.px += (o.x - this.px) * k; this.py += (o.y - this.py) * k; }
     this.f = o.f;
     const mx = inst ? 0 : this.px - ox, my = inst ? 0 : this.py - oy;
-    const moving = Math.hypot(mx, my) > 0.0015 || !!o.climbing;
-    // facing: walking sideways shows the side view; standing, the way the sim faces (back = at a shelf)
+    // speed, smoothed over a few frames so a tiny wobble in the path doesn't count as walking
+    const k0 = Math.min(1, dt * 12), sp = dt > 0 ? Math.hypot(mx, my) / dt : 0;
+    this.spd = (this.spd || 0) + (sp - (this.spd || 0)) * k0;
+    const moving = this.spd > 0.35 || !!o.climbing;
+    this.still = moving || Math.hypot(mx, my) > 1e-4 ? 0 : (this.still || 0) + dt;   // any stir at all: not standing
+    // Facing (side view, like a dollhouse): walking always shows the side view, also stepping between lanes.
+    // Turn round only after really travelling the other way for a bit, never for a one-frame jiggle.
     let view = this.view, dir = this.dir;
-    if (o.climbing) { view = 'side'; dir = o.climbing; }
-    else if (moving) { if (Math.abs(mx) >= Math.abs(my) * 0.5) { view = 'side'; dir = mx > 0 ? 1 : -1; } else view = my < 0 ? 'back' : 'front'; }
-    else if (o.fx != null) { if (Math.abs(o.fx) > Math.abs(o.fy) + 0.01) { view = 'side'; dir = o.fx > 0 ? 1 : -1; } else view = o.fy < 0 ? 'back' : 'front'; }
+    if (mx * dir < 0) this.back = (this.back || 0) + Math.abs(mx); else if (mx * dir > 0) this.back = 0;
+    if (o.climbing) { view = 'side'; dir = o.climbing; this.back = 0; }
+    else if (moving) {
+      // setting off from a front / back pose: face the way the sim is heading, no turn-round
+      if (this.view !== 'side') { if (o.fx) dir = o.fx > 0 ? 1 : -1; else if (Math.abs(mx) > 1e-4) dir = mx > 0 ? 1 : -1; this.back = 0; }
+      else if (this.back > 0.08) { dir = -dir; this.back = 0; }
+      view = 'side';
+    }
+    else if (this.still > 0.25 && o.fx != null) {
+      // standing still for a moment: face the way the sim says (back = at a shelf, front = at us)
+      if (Math.abs(o.fx) > Math.abs(o.fy) + 0.01) { view = 'side'; dir = o.fx > 0 ? 1 : -1; } else if (o.fy) view = o.fy < 0 ? 'back' : 'front';
+      this.back = 0;
+    }
     if (o.view) view = o.view;
     if (view === 'side' && this.view === 'side' && dir !== this.dir && this.flip <= 0) this.flip = FLIP;
     this.view = view; this.dir = dir;

@@ -340,6 +340,19 @@ export function movePlayer(s: S, p: Player, dx: number, dy: number, dt: number, 
   return true;
 }
 
+// Can the player walk in a straight line from where they stand to (tx, ty)? Used to cut corners off a tile path,
+// so clicking somewhere doesn't first send them sideways to the middle of a tile and then back the other way.
+export function canWalkStraight(s: S, p: Player, tx: number, ty: number): boolean {
+  const g = grid(s, fl(p)), r = PLAYER_R;
+  const blocked = (x: number, y: number) => x < 1 || !walkable(g, Math.floor(x), Math.floor(y));
+  const d = Math.hypot(tx - p.x, ty - p.y), n = Math.max(1, Math.ceil(d / 0.1));
+  for (let i = 1; i <= n; i++) {
+    const x = p.x + (tx - p.x) * i / n, y = p.y + (ty - p.y) * i / n;
+    if (blocked(x - r, y - r) || blocked(x + r, y - r) || blocked(x - r, y + r) || blocked(x + r, y + r)) return false;
+  }
+  return true;
+}
+
 // ---------------------------------------------------------------- stockroom helpers
 
 export const stockCount = (s: S, p: string): number => s.stock.reduce((a, b) => a + (b.p === p ? b.n : 0), 0);
