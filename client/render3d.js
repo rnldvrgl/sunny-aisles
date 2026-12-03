@@ -631,6 +631,8 @@ function facingView(angle, camPos, camLook) {
   return right > 0 ? 'right' : 'left';
 }
 
+// The shortest turn from one heading to another, in (-π, π]. (No while loops: an infinite angle hung the page, #39.)
+const turnTo = (to, from) => { const d = to - from; return Number.isFinite(d) ? d - Math.PI * 2 * Math.round(d / (Math.PI * 2)) : 0; };
 // Which of 8 views to show: 0 front, then clockwise as seen on screen (front-right, right, back-right, back, ...).
 const VIEW8 = ['front', 'fr', 'right', 'br', 'back', 'bl', 'left', 'fl'];
 function facingView8(angle, camPos, camLook) {
@@ -1664,10 +1666,8 @@ export class World {
     const cox = C.root.position.x, coz = C.root.position.z;
     this.smoothPos(C.root, cat.x, cat.y, dt, solo);
     const moving = Math.hypot(C.root.position.x - cox, C.root.position.z - coz) > 0.001;
-    let da = Math.atan2(cat.fx, cat.fy) - C.angle;
-    while (da > Math.PI) da -= Math.PI * 2;
-    while (da < -Math.PI) da += Math.PI * 2;
-    C.angle += da * Math.min(1, dt * 8);
+    if (!Number.isFinite(C.angle)) C.angle = 0;
+    C.angle += turnTo(Math.atan2(cat.fx, cat.fy), C.angle) * Math.min(1, dt * 8);
     const cv = facingView(C.angle, this.camPos, this.camLook);
     const pose = moving ? 'walk' : cat.state === 'nap' ? 'nap' : 'sit';
     const ctex = catTex(pose, pose === 'walk' ? cv === 'left' : false);
@@ -2162,10 +2162,8 @@ export class World {
     const moved = ox != null && Math.hypot(ch.root.userData.px - ox, ch.root.userData.py - oy) > 0.002;
     ch.walk = moved ? (ch.walk || 0) + dt * 9 : 0;
     ch.frame = moved ? [1, 0, 2, 0][Math.floor(ch.walk) % 4] : 0;
-    let da = angle - ch.angle;
-    while (da > Math.PI) da -= Math.PI * 2;
-    while (da < -Math.PI) da += Math.PI * 2;
-    ch.angle += da * (1 - Math.exp(-dt * 14));
+    if (!Number.isFinite(ch.angle)) ch.angle = 0;
+    ch.angle += turnTo(angle, ch.angle) * (1 - Math.exp(-Math.max(0, dt) * 14));
     ch.view = facingView(ch.angle, this.camPos, this.camLook);
     ch.view8 = facingView8(ch.angle, this.camPos, this.camLook);
   }

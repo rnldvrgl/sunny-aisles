@@ -1825,7 +1825,8 @@ let last = performance.now();
 const debug = new URLSearchParams(location.search).has('debug') ? createDebugOverlay() : null;
 function frame(now) {
   const interval = now - last, t0 = performance.now();
-  const dt = Math.min(0.05, interval / 1000);
+  // never negative: the first frame's timestamp can be older than `last` when the page loaded slowly (#39)
+  const dt = Math.max(0, Math.min(0.05, interval / 1000));
   last = now;
   if (host && host.state && host.self) {
     const s = S();
