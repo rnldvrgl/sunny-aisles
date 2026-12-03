@@ -41,7 +41,7 @@ for (const seed of [11, 12, 13]) {
     for (const role of ['janitor', 'porter', 'stocker']) cmd(s, 'me', { c: 'hire', role });
     // the Toys floor, with a labelled toy shelf the stocker keeps full
     cmd(s, 'me', { c: 'buyFloor' });
-    cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'toyshelf', x: 6, y: 3, f: 1 });
+    cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'toyshelf', x: 6, y: 1, f: 1 });
     const toys = s.fixtures.find(f => f.type === 'toyshelf');
     assert.ok(toys && s.floors === 2, 'the Toys floor is set up');
     s.stock.push({ p: 'teddy', n: 6 }, { p: 'rubber_duck', n: 12 }, { p: 'toy_car', n: 6 });

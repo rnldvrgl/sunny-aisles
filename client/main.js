@@ -477,14 +477,14 @@ function nearestInteract(full, me) {
   if (floor) return best;   // the rest are all downstairs
   s.tills.forEach((t, i) => {
     if (!t.open) return;
-    const ty = D.TILLS[i].y + 1;
-    const d = Math.min(Math.hypot(me.x - 1.5, me.y - ty), Math.hypot(me.x - 3.2, me.y - ty) + 0.3);
-    if (d < 1.7) consider(d, { label: `Work till ${i + 1}`, act: () => openTill(i), x: 2.5, y: ty, h: 2.0 });
+    const c = D.tillCashier(D.TILLS[i]), [qx, qy] = D.TILLS[i].queue[0];
+    const d = Math.min(Math.hypot(me.x - c.x, me.y - c.y), Math.hypot(me.x - qx - 0.5, me.y - qy - 0.5) + 0.3);
+    if (d < 1.7) consider(d, { label: `Work till ${i + 1}`, act: () => openTill(i), x: D.TILLS[i].x + 0.5, y: 2, h: 2.0 });
   });
   const pl = D.PALLET;
   if (s.pallet.length) { const d = Math.hypot(me.x - pl.x - 0.5, me.y - pl.y - 0.5); if (d < 1.8) consider(d, { label: `Bring ${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} into the stockroom`, act: unload, x: pl.x + 0.5, y: pl.y + 0.5, h: 1.9 }); }
   const sd = D.STOCKROOM_DOOR;
-  { const d = Math.hypot(me.x - sd.x - 0.3, me.y - sd.y - 0.5); if (d < 1.4) consider(d, { label: 'Look in the stockroom', act: () => openModal('stockroom'), x: 1.1, y: sd.y + 0.5, h: 2.6 }); }
+  { const d = Math.hypot(me.x - sd.x - 0.3, me.y - sd.y - 0.5); if (d < 1.4) consider(d, { label: 'Look in the stockroom', act: () => openModal('stockroom'), x: sd.x + 0.5, y: sd.y, h: 2.6 }); }
   { const d = Math.hypot(me.x - s.cat.x, me.y - s.cat.y); if (d < 1.4) consider(d - 0.2, { label: `Pet ${D.CAT_NAME}`, act: () => host.send({ c: 'pet' }), x: s.cat.x, y: s.cat.y, h: 0.9 }); }
   const B = D.CAT_BOWL;
   if (!s.cat.fed) { const d = Math.hypot(me.x - B.x - 0.5, me.y - B.y - 0.5); if (d < 1.5) consider(d - 0.3, { label: `Feed ${D.CAT_NAME} (${money(D.CAT_FOOD_COST)})`, act: () => host.send({ c: 'feed' }), x: B.x + 0.5, y: B.y + 0.5, h: 0.8 }); }
@@ -504,7 +504,7 @@ function tapWorld(cx, cy) {
     if (f) walkThen(new Set(accessTiles(f).map(([x, y]) => key(x, y))), () => openShelf(f.id));
   } else if (hit.kind === 'till') openTill(hit.i);
   else if (hit.kind === 'stairs') walkThen(around(D.STAIRS.x, D.STAIRS.y, 1), () => host.send({ c: 'stairs', to: stairsTo(s, myFloor()) }));
-  else if (hit.kind === 'pallet') { if (s.pallet.length) walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); else toast('Nothing at the door. Order from the wholesaler!'); }
+  else if (hit.kind === 'pallet') { if (s.pallet.length) walkThen(around(D.PALLET_SPOT.x, D.PALLET_SPOT.y), unload); else toast('Nothing at the door. Order from the wholesaler!'); }
   else if (hit.kind === 'stockroom') walkThen(around(D.STOCKROOM_DOOR.x, D.STOCKROOM_DOOR.y, 0), () => openModal('stockroom'));
   else if (hit.kind === 'cat') walkThen(around(Math.floor(s.cat.x), Math.floor(s.cat.y)), () => host.send({ c: s.cat.fed ? 'pet' : 'feed' }));
   else if (hit.kind === 'bowl') walkThen(around(D.CAT_BOWL_SPOT.x, D.CAT_BOWL_SPOT.y, 0), () => host.send({ c: 'feed' }));
@@ -685,7 +685,7 @@ function openModal(m) {
 function closeModals() { MODALS.forEach(m => $('#' + m).classList.add('hidden')); curModal = ''; }
 bindActions({ send: (cmd) => host && host.send(cmd), openModal, closeModals, sound: (k) => SFX[k] && SFX[k](),
   orderItem: (p) => { cart[p] = Math.max(cart[p] || 0, 1); openModal('whole'); },
-  unloadDoor: () => walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload) });
+  unloadDoor: () => walkThen(around(D.PALLET_SPOT.x, D.PALLET_SPOT.y), unload) });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModals));
 document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'summary') closeModals(); }));
 const sigs = {};
@@ -709,8 +709,8 @@ $('#btn-staff').onclick = () => openModal('staff');
 $('#hud-stock').onclick = () => openModal('stockroom');
 $('#btn-edit').onclick = () => openEdit();
 $('#btn-till').onclick = () => openTill(bestTill());
-$('#door-chip').onclick = () => { if (S().pallet.length) walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); };
-$('#delivery-banner').onclick = () => { if (S().pallet.length) walkThen(around(D.PALLET.x, D.PALLET.y + 1), unload); };
+$('#door-chip').onclick = () => { if (S().pallet.length) walkThen(around(D.PALLET_SPOT.x, D.PALLET_SPOT.y), unload); };
+$('#delivery-banner').onclick = () => { if (S().pallet.length) walkThen(around(D.PALLET_SPOT.x, D.PALLET_SPOT.y), unload); };
 $('#btn-day').onclick = () => { const ph = S().phase; if (ph === 'closed') host.send({ c: 'open' }); else if (ph === 'after') host.send({ c: 'endDay' }); };
 $('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
 function renderMute() {

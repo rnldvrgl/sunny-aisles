@@ -16,7 +16,7 @@ function toyShop(seed = 5): GameState {
   s.money += 500000; s.level = Math.max(8, TOYS.lvl);
   cmd(s, 'me', { c: 'buyFloor' });
   assert.equal(s.floors, 2, 'the Toys floor was bought');
-  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'toyshelf', x: 6, y: 3, f: 1 });
+  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'toyshelf', x: 6, y: 1, f: 1 });
   const shelf = s.fixtures.find(f => f.type === 'toyshelf')!;
   assert.ok(shelf, 'the toy shelf went up');
   cmd(s, 'me', { c: 'order', items: { teddy: 2, toy_car: 2, rubber_duck: 2 } });
@@ -66,7 +66,7 @@ test('a floor is bought once the level and the money allow it, and the stairs sp
 test('fixtures go on the floor that sells what they hold; decor goes anywhere', () => {
   const s = newShop(2);
   s.money = 1e7; s.level = 10;
-  const place = (type: string, f: number, kind = 'fixture') => { const n = s.fixtures.length + s.decor.length; cmd(s, 'me', { c: 'place', kind, type, x: 6, y: 4, f }); return s.fixtures.length + s.decor.length > n; };
+  const place = (type: string, f: number, kind = 'fixture') => { const n = s.fixtures.length + s.decor.length; cmd(s, 'me', { c: 'place', kind, type, x: 6, y: 1, f }); return s.fixtures.length + s.decor.length > n; };
   assert.equal(place('toyshelf', 1), false, 'no Toys floor yet');
   cmd(s, 'me', { c: 'buyFloor' });
   assert.equal(place('toyshelf', 0), false, 'toys are sold upstairs');
@@ -77,7 +77,7 @@ test('fixtures go on the floor that sells what they hold; decor goes anywhere', 
   // the same tile on the ground floor is still free
   assert.equal(place('wood', 0), true);
   assert.equal(s.fixtures.at(-1)!.f, undefined, 'ground-floor things leave f out');
-  cmd(s, 'me', { c: 'place', kind: 'decor', type: 'plant', x: 9, y: 6, f: 1 });
+  cmd(s, 'me', { c: 'place', kind: 'decor', type: 'plant', x: 9, y: 4, f: 1 });
   assert.equal(s.decor.at(-1)!.f, 1);
 });
 
@@ -128,7 +128,7 @@ test('a stocker goes upstairs to refill the toy shelf', () => {
 
 test('a save remembers which floor everything is on', () => {
   const s = toyShop(7);
-  cmd(s, 'me', { c: 'place', kind: 'decor', type: 'plant', x: 9, y: 6, f: 1 });
+  cmd(s, 'me', { c: 'place', kind: 'decor', type: 'plant', x: 9, y: 4, f: 1 });
   const loaded = restoreGame(JSON.parse(serialize(s, { players: {}, customers: [], events: [] })));
   assert.equal(loaded.floors, 2);
   assert.equal(loaded.fixtures.find(f => f.type === 'toyshelf')!.f, 1);

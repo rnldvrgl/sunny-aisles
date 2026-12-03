@@ -114,7 +114,7 @@ test('phone order: pack the crate and send it (React panel)', async ({ page }) =
   await page.evaluate(() => {
     const h = window.__game.host!, s = h.state;
     s.money = 1e5; s.level = 4;
-    h.send({ c: 'place', kind: 'fixture', type: 'wood', x: 4, y: 2 });
+    h.send({ c: 'place', kind: 'fixture', type: 'wood', x: 12, y: 1 });
     for (const f of s.fixtures) f.rows = f.rows.map((_, i) => ({ p: ['pasta', 'rice', 'pasta'][i], n: 12 }));
     s.lights = true;   // the shop opens only with the lights on
     h.send({ c: 'open' });

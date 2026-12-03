@@ -3,7 +3,7 @@
 import { BASKET_SPOT,
   W, H, DAY_LEN, START_MONEY, CALM_BUSY, rushAt, isMarketDay, MARKET, WEATHER_WANTS, PLANNED_VISITS, PHONE, THRIFT, COZY_PAY, COZY_PAY_MAX, repPay, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
   SKILL_SPEED, SKILL_MAX, SKILLS, skillCost, staffWage, STAFF_NAMES, STAFF_TRAITS, PESO, PAY_NOTES, peso, EVE_JOBS, rowCap,
-  TILLS, tillCounter, tillCashier, RESERVED, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
+  TILLS, tillCounter, tillCashier, RESERVED, ENTRY, PALLET_SPOT, BACK_ROW, FRONT_ROW, rowRot, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
   CATS, PRODUCTS, PRODUCT_BY_ID, FIXTURES, DECOR, SELL_BACK, UPGRADES, upVal, STAFF, RENT, FIXTURE_UPKEEP,
   NEIGHBORS, MESS, EMOTES, xpFor, starGoals, starBonus, unlocksAt,
   isKey, STAIRS, FLOORS, CLIMB_TIME, floorOfCat,
@@ -57,7 +57,7 @@ const newLife = (): Life => ({ served: 0, sold: 0, revenue: 0, days: 0, orders: 
 const emptyRows = (type: FixtureType) => Array.from({ length: FIXTURES[type].rows }, () => ({ p: null, n: 0 }));
 const newTill = (open: boolean): Till => ({ open, staff: false, op: null, line: [], cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0 });
 
-export const SAVE_V = 7;
+export const SAVE_V = 8;
 
 // A new game. Pass { seed } for a reproducible game (tests, replays); otherwise a random seed is picked.
 export function createGame(opts: { seed?: number } = {}): S {
@@ -81,7 +81,7 @@ export function createGame(opts: { seed?: number } = {}): S {
     stats: newStats(), life: newLife(),
     events: [],
   };
-  spawnMess(s, 'litter', 6, 5);
+  spawnMess(s, 'litter', 7, 3);
   s.daily = makeDaily(s);
   return s;
 }
@@ -102,6 +102,9 @@ const MIGRATIONS: Record<number, (d: SaveData) => void> = {
     old.cashier = { name: 'Nena', trait: 'Counts change in her sleep', skills: { speed: Math.min(SKILL_MAX, old.cashierLvl || 1), focus: 1, charm: 1 } };
     delete old.cashierLvl;
   },
+  // v8: the shop is seen side-on, a few rows deep (docs/PLAN.md). Old positions mean nothing in the new
+  // layout, so restoreGame sets everything up again (relayout).
+  7: (d) => { (d as SaveData & { relayout?: boolean }).relayout = true; },
 };
 // Returns an upgraded copy of a saved game. Throws if the save is from a newer version.
 export function migrate(saved: SaveData): SaveData & { v: number } {
@@ -132,7 +135,35 @@ export function restoreGame(raw: SaveData): S {
   for (const w of workers(s)) { const h = STAFF[w.role].home; if (h) { w.x = h[0] + 0.5; w.y = h[1] + 0.5; } delete w.f; delete w._via; w.task = null; w.carry = null; }
   if (s.phase === 'open' || s.phase === 'closing') s.phase = 'after';
   pruneUnknown(s);
+  if ((s as S & { relayout?: boolean }).relayout) relayout(s);
   return s;
+}
+
+// A save from the old 13-row layout: put every fixture and decor back on its floor in the first spot it
+// fits (back row first, low displays and decor may use the front row). Anything that no longer fits is
+// sold back at full price, and what was on its shelves goes to the stockroom.
+function relayout(s: S): void {
+  delete (s as S & { relayout?: boolean }).relayout;
+  const fixtures = [...s.fixtures].sort((a, b) => a.id - b.id), decor = [...s.decor].sort((a, b) => a.id - b.id);
+  s.fixtures = []; s.decor = []; s.mess = [];
+  Object.assign(s.cat, { x: CAT_BED.x + 0.5, y: CAT_BED.y + 0.5, state: 'nap', _path: [] });
+  let refund = 0;
+  const spot = (kind: 'fixture' | 'decor', type: string, floor: number): XY | null => {
+    for (const y of [BACK_ROW, FRONT_ROW]) for (let x = 1; x < W - 1; x++) if (canPlace(s, kind, type, x, y, undefined, 0, floor).ok) return [x, y];
+    return null;
+  };
+  for (const f of fixtures) {
+    const at = spot('fixture', f.type, fl(f));
+    if (at) { const rot = rowRot(at[1]); delete f.rot; s.fixtures.push(Object.assign(f, { x: at[0], y: at[1] }, rot ? { rot } : {})); continue; }
+    refund += FIXTURES[f.type].cost;
+    for (const r of f.rows) if (r.p && r.n > 0) addStock(s, r.p, r.n);
+  }
+  for (const d of decor) {
+    const at = spot('decor', d.type, fl(d));
+    if (at) { delete d.rot; s.decor.push(Object.assign(d, { x: at[0], y: at[1] })); continue; }
+    refund += DECOR[d.type].cost;
+  }
+  if (refund) { s.money += refund; emit(s, { type: 'toast', text: `🏗️ The shop was rebuilt side-on: what didn't fit was sold back for ${peso(refund)}` }); }
 }
 
 // Content changes between versions: a product, fixture or decor type can be renamed or retired. A save
@@ -178,7 +209,7 @@ export function cleanLook(raw: unknown): Look | null {
 }
 export function addPlayer(s: S, id: string, name: unknown, color: string, look: unknown): Player {
   const n = Object.keys(s.players).length;
-  s.players[id] = { id, name: String(name || 'Shopkeeper').slice(0, 14), color, look: cleanLook(look), x: 6.5 + n, y: 5.5, fx: 0, fy: 1, ax: 0, ay: 1, emote: null, emoteT: 0 };
+  s.players[id] = { id, name: String(name || 'Shopkeeper').slice(0, 14), color, look: cleanLook(look), x: 6.5 + n, y: 3.5, fx: 0, fy: 1, ax: 0, ay: 1, emote: null, emoteT: 0 };
   return s.players[id];
 }
 export function removePlayer(s: S, id: string): void {
@@ -205,7 +236,6 @@ export const fixtureTiles = (f: Footprint & { kind?: 'fixture' | 'decor' }, def:
 export const accessTiles = (f: FixtureSpot): XY[] => { const [dx, dy] = ROT_DIR[f.rot || 0]; return tilesAt(FIXTURES[f.type].w, f.x, f.y, f.rot || 0).map(([x, y]): XY => [x + dx, y + dy]); };
 export const objCenter = (f: { x: number; y: number; rot?: number }, w: number): { x: number; y: number } => ((f.rot || 0) & 1 ? { x: f.x + 0.5, y: f.y + w / 2 } : { x: f.x + w / 2, y: f.y + 0.5 });
 export const fixtureCenter = (f: FixtureSpot) => objCenter(f, FIXTURES[f.type].w);
-const normRot = (r: unknown): number => (((Number(r) | 0) % 4) + 4) % 4;
 
 // 0 = walkable, 1 = blocked. Cached per layout.
 export function grid(s: S, floor = 0): Grid {
@@ -244,12 +274,17 @@ export function canPlace(s: S, kind: 'fixture' | 'decor', type: string, x: numbe
     const home = FLOORS[floorOfCat(def.cats[0])];
     return { ok: false, why: `This goes on the ${home.name} floor ${home.icon}` };
   }
-  const rot = normRot(rotIn);
+  void rotIn;   // side-on, a fixture's facing comes from its row (rowRot)
+  if (x < 1 || x > W - 2) return { ok: false, why: 'Out of bounds' };
+  if (kind === 'fixture' ? !(y === BACK_ROW || (y === FRONT_ROW && 'low' in def && def.low)) : !(y === BACK_ROW || y === FRONT_ROW || ('walk' in def && def.walk && y > 0 && y < H - 1))) {
+    return { ok: false, why: kind === 'fixture' && y === FRONT_ROW ? 'Only low displays fit in the front row' : kind === 'fixture' ? 'Shelves stand against the back wall' : 'Put it by the back wall or in the front row' };
+  }
+  const rot = kind === 'fixture' ? rowRot(y) : 0;
   const tiles = tilesAt(def.w, x, y, rot);
   const others = [...s.fixtures.map(f => ({ ...f, kind: 'fixture' as const })), ...s.decor.map(d => ({ ...d, kind: 'decor' as const }))].filter(o => o.id !== ignoreId && fl(o) === floor);
   const taken = new Set(others.flatMap(o => fixtureTiles(o)).map(([a, b]) => key(a, b)));
   for (const [tx, ty] of tiles) {
-    if (tx < 1 || ty < 1 || tx > W - 2 || ty > H - 3) return { ok: false, why: 'Out of bounds' };
+    if (tx < 1 || ty < 1 || tx > W - 2 || ty > H - 2) return { ok: false, why: 'Out of bounds' };
     if (tx > buildMaxX(s.zone)) return { ok: false, why: 'Expand the shop to build here 🏗️' };
     if (RESERVED.has(key(tx, ty))) return { ok: false, why: 'Keep this spot clear' };
     if (taken.has(key(tx, ty))) return { ok: false, why: 'Something is already here' };
@@ -259,9 +294,9 @@ export function canPlace(s: S, kind: 'fixture' | 'decor', type: string, x: numbe
   if (kind === 'decor') decor.push({ type: type as DecorType, x, y, rot }); else fixtures.push({ type: type as FixtureType, x, y, rot });
   const g = buildGrid(fixtures, decor, s.zone, floor);
   // upstairs everything must be reachable from the stairs; downstairs from the door (and the stairs, once there are some)
-  const reach = floor ? flood(g, STAIRS.x, STAIRS.y) : flood(g, DOOR[0][0], 1);
+  const reach = floor ? flood(g, STAIRS.x, STAIRS.y) : flood(g, ENTRY.x, ENTRY.y);
   const stairs: XY[] = floorsOf(s) > 1 ? [[STAIRS.x, STAIRS.y]] : [];
-  const must: XY[] = floor ? [] : [[PALLET.x, PALLET.y + 1], [STOCKROOM_DOOR.x, STOCKROOM_DOOR.y], [CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y], ...TILLS.flatMap(t => t.queue), ...stairs];
+  const must: XY[] = floor ? [] : [[PALLET_SPOT.x, PALLET_SPOT.y], [STOCKROOM_DOOR.x, STOCKROOM_DOOR.y], [CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y], ...TILLS.flatMap(t => t.queue), ...stairs];
   for (const [mx, my] of must) if (!reach.has(key(mx, my))) return { ok: false, why: 'That would block the way' };
   for (const f of fixtures) if (!accessTiles(f).some(([ax, ay]) => reach.has(key(ax, ay)))) return { ok: false, why: 'Customers could not reach a shelf' };
   return { ok: true };
@@ -289,8 +324,8 @@ export function movePlayer(s: S, p: Player, dx: number, dy: number, dt: number, 
   if (len < 0.05) return false;
   dx /= Math.max(1, len); dy /= Math.max(1, len);
   const g = grid(s, fl(p));
-  // the shop front's glass runs along y = 1: the door tiles beyond it are for customers coming and going
-  const blocked = (x: number, y: number) => y < 1 || !walkable(g, Math.floor(x), Math.floor(y));
+  // the street door is for customers coming and going: shopkeepers stay inside (x >= 1)
+  const blocked = (x: number, y: number) => x < 1 || !walkable(g, Math.floor(x), Math.floor(y));
   const r = PLAYER_R;
   const box = (x: number, y: number) => blocked(x - r, y - r) || blocked(x + r, y - r) || blocked(x - r, y + r) || blocked(x + r, y + r);
   // If something was built on top of you, you can always walk out.
@@ -617,7 +652,7 @@ export function command(s: S, pid: string, raw: unknown): void {
       if (!def) return;
       if (s.level < def.lvl) return toast(s, pid, `Reach level ${def.lvl} first`);
       if (def.license && !s.licenses[def.license]) return toast(s, pid, `Needs the ${CATS[def.license].name} license`);
-      const x = Math.floor(num(cmd.x)), y = Math.floor(num(cmd.y)), rot = normRot(cmd.rot), floor = Math.floor(num(cmd.f) || 0);
+      const x = Math.floor(num(cmd.x)), y = Math.floor(num(cmd.y)), rot = kind === 'fixture' ? rowRot(y) : 0, floor = Math.floor(num(cmd.f) || 0);
       const ok = canPlace(s, kind, type, x, y, undefined, rot, floor);
       if (!ok.ok) return toast(s, pid, ok.why ?? '');
       if (!spend(s, pid, def.cost)) return;
@@ -633,19 +668,15 @@ export function command(s: S, pid: string, raw: unknown): void {
       const kind = cmd.kind === 'decor' ? 'decor' : 'fixture';
       const o = (kind === 'decor' ? s.decor : s.fixtures as (Fixture | Decor)[]).find(o => o.id === Number(cmd.id));
       if (!o) return;
-      const rot = normRot((o.rot || 0) + (cmd.dir === -1 ? 3 : 1));
-      const ok = canPlace(s, kind, o.type, o.x, o.y, o.id, rot, fl(o));
-      if (!ok.ok) return toast(s, pid, ok.why === 'Something is already here' || ok.why === 'Out of bounds' ? 'No room to turn it here. Move it first' : ok.why ?? '');
-      if (rot) o.rot = rot; else delete o.rot;
-      emit(s, { type: 'rotate', player: pid, kind, id: o.id });
-      break;
+      // side-on, everything faces the aisle: a shelf's facing comes from its row, so there's nothing to turn
+      return toast(s, pid, 'Shelves always face the aisle');
     }
     case 'move': {
       if (!isEdit(s)) return;
       const kind = cmd.kind === 'decor' ? 'decor' : 'fixture';
       const o = (kind === 'decor' ? s.decor : s.fixtures as (Fixture | Decor)[]).find(o => o.id === Number(cmd.id));
       if (!o) return;
-      const x = Math.floor(num(cmd.x)), y = Math.floor(num(cmd.y)), rot = cmd.rot == null ? (o.rot || 0) : normRot(cmd.rot);
+      const x = Math.floor(num(cmd.x)), y = Math.floor(num(cmd.y)), rot = kind === 'fixture' ? rowRot(y) : 0;
       const ok = canPlace(s, kind, o.type, x, y, o.id, rot, fl(o));
       if (!ok.ok) return toast(s, pid, ok.why ?? '');
       o.x = x; o.y = y; if (rot) o.rot = rot; else delete o.rot;
@@ -675,7 +706,7 @@ export function command(s: S, pid: string, raw: unknown): void {
       const n = floorsOf(s), def = FLOORS[n];
       if (!def || !isEdit(s)) return;
       if (s.level < def.lvl) return toast(s, pid, `Reach level ${def.lvl} first`);
-      if (!flood(grid(s, 0), DOOR[0][0], 1).has(key(STAIRS.x, STAIRS.y))) return toast(s, pid, 'Clear the spot by the back wall where the stairs go first');
+      if (!flood(grid(s, 0), ENTRY.x, ENTRY.y).has(key(STAIRS.x, STAIRS.y))) return toast(s, pid, 'Clear the spot by the back wall where the stairs go first');
       if (!spend(s, pid, def.cost)) return;
       s.floors = n + 1;
       emit(s, { type: 'unlock', text: `${def.icon} The ${def.name} floor is open upstairs!` });
@@ -846,7 +877,7 @@ export function queueSpot(s: S, i: number, pos: number): XY {
     const [x, y] = q[k];
     for (const [dx, dy] of DIRS) {
       const nx = x + dx, ny = y + dy, kk = key(nx, ny);
-      if (seen.has(kk) || !walkable(g, nx, ny) || ny < 2) continue;   // not in the doorway row
+      if (seen.has(kk) || !walkable(g, nx, ny) || nx < 2 || ny < 2) continue;   // not in the doorway or the back row
       seen.add(kk); q.push([nx, ny]);
       if (!marked.has(kk)) extra.push([nx, ny]);
     }
@@ -941,7 +972,7 @@ function spawnCustomer(s: S, planned?: NonNullable<S['today']>['visits'][number]
   const [dx, dy] = pick(s, DOOR);
   const cz = cozy(s);
   s.customers.push({
-    id: s.nextId++, x: dx + 0.5, y: dy + 0.5, fx: 0, fy: 1,
+    id: s.nextId++, x: dx + 0.5, y: dy + 0.5, fx: 1, fy: 0,
     look: reg ? reg.hue : randInt(s, 360), hat: reg ? 1 + (reg.hue % 3) : randInt(s, 4),
     reg: reg ? reg.name : null,
     list, idx: 0, basket: [], mood: Math.min(100, 75 + cz + (reg ? 5 : 0)), state: 'decide', timer: 0, wait: 0, till: -1,
@@ -1318,7 +1349,7 @@ const WORKERS: Record<WorkerRole, (s: S, w: Worker, dt: number, sp: number) => v
   },
   porter(s, w, dt, sp) {
     if (!w.task) {
-      if (s.pallet.length) return sendWorker(s, w, { k: 'pick' }, goalsNear(s, PALLET.x, PALLET.y + 1));
+      if (s.pallet.length) return sendWorker(s, w, { k: 'pick' }, goalsNear(s, PALLET_SPOT.x, PALLET_SPOT.y));
       return goHome(s, w);
     }
     if (!moveAlong(w, dt, 2 * sp)) return;
@@ -1414,8 +1445,8 @@ const WORKERS: Record<WorkerRole, (s: S, w: Worker, dt: number, sp: number) => v
   bagger(s, w) {
     // Stands next to whichever till a player is working.
     const i = s.tills.findIndex(t => t.op);
-    const ty = TILLS[Math.max(0, i)].y;
-    w.x = 1.5; w.y = ty + 0.25; w.fx = 1; w.fy = 0;
+    const tx = TILLS[Math.max(0, i)].x;
+    w.x = tx - 0.5; w.y = 1.3; w.fx = 1; w.fy = 0;
   },
 };
 

@@ -52,7 +52,7 @@ test('janitor focus scrubs harder: a spill takes fewer swipes', () => {
     const s = richShop();
     cmd(s, 'me', { c: 'hire', role: 'janitor' });
     s.staff.janitor!.skills.focus = focus;
-    s.mess = [{ id: 999, type: 'spill', x: 7, y: 9, hp: 3 }];
+    s.mess = [{ id: 999, type: 'spill', x: 7, y: 3, hp: 3 }];
     const scrubs = run(s, 30).filter(e => e.type === 'scrub').length;
     assert.equal(s.mess.length, 0, 'the spill is gone');
     return scrubs;

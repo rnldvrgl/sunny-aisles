@@ -63,3 +63,22 @@ test('migrate does not modify its input and rejects saves from the future', () =
   assert.equal(JSON.stringify(V5), copy);
   assert.throws(() => migrate({ ...V5, v: SAVE_V + 1 }), /newer version/);
 });
+
+test('a save from the old deep layout is set up again side-on, keeping its shelves and their stock', async () => {
+  const { BACK_ROW, FRONT_ROW } = await import('../shared/data.ts');
+  const { canPlace } = await import('../shared/sim.ts');
+  const old = JSON.parse(JSON.stringify(V5));
+  // a second shelf and some decor where the old layout had room for them
+  old.fixtures.push({ id: 50, type: 'wood', x: 6, y: 9, rows: [{ p: 'rice', n: 4 }, { p: null, n: 0 }, { p: null, n: 0 }] });
+  const s = restoreGame(old);
+  assert.equal(s.fixtures.length, 2, 'both shelves are still there');
+  for (const f of s.fixtures) {
+    assert.equal(f.y, BACK_ROW, 'shelves stand against the back wall');
+    assert.ok(canPlace(s, 'fixture', f.type, f.x, f.y, f.id).ok, `shelf ${f.id} sits somewhere valid`);
+  }
+  assert.deepEqual(s.fixtures.find(f => f.id === 50)?.rows[0], { p: 'rice', n: 4 }, 'with its stock');
+  for (const d of s.decor) assert.ok([BACK_ROW, FRONT_ROW].includes(d.y) && canPlace(s, 'decor', d.type, d.x, d.y, d.id).ok);
+  assert.equal(s.decor.length, 1);
+  assert.equal(s.money, V5.money, 'nothing needed selling back');
+  assert.equal((s as unknown as { relayout?: boolean }).relayout, undefined);
+});

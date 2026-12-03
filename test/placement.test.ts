@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newShop, cmd } from './helpers.ts';
 import { canPlace, grid, bfs, accessTiles, createGame, queueSpot, walkable } from '../shared/sim.ts';
-import { DOOR, TILLS, PALLET, STOCKROOM_DOOR, CAT_BOWL_SPOT, FIXTURES, DECOR, W, H, EXPANSIONS } from '../shared/data.ts';
+import { DOOR, TILLS, PALLET_SPOT, STOCKROOM_DOOR, CAT_BOWL_SPOT, FIXTURES, DECOR, W, H, EXPANSIONS, BACK_ROW, FRONT_ROW, tillCounter } from '../shared/data.ts';
 import { randInt, pick } from '../shared/rng.ts';
 import type { XY } from '../shared/data.ts';
 import type { GameState } from '../shared/types.ts';
@@ -12,17 +12,23 @@ const reachable = (s: GameState, tiles: XY[]) => bfs(grid(s), DOOR[0][0], DOOR[0
 
 test('placement rules: bounds, reserved tiles, expansions, overlap', () => {
   const s = newShop(1);
-  assert.equal(canPlace(s, 'fixture', 'wood', 0, 4).why, 'Out of bounds');
-  assert.equal(canPlace(s, 'fixture', 'wood', 5, H - 2).why, 'Out of bounds');
-  assert.equal(canPlace(s, 'fixture', 'wood', DOOR[0][0], 1).why, 'Keep this spot clear');
-  assert.equal(canPlace(s, 'fixture', 'wood', 2, TILLS[0].y).why, 'Keep this spot clear');
-  assert.match(canPlace(s, 'fixture', 'wood', EXPANSIONS[0].x0, 4).why ?? '', /Expand/);
-  assert.ok(canPlace(s, 'fixture', 'wood', 5, 4).ok);
-  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'wood', x: 5, y: 4 });
+  assert.equal(canPlace(s, 'fixture', 'wood', 0, BACK_ROW).why, 'Out of bounds');
+  assert.equal(canPlace(s, 'fixture', 'wood', 12, 2).why, 'Shelves stand against the back wall');
+  assert.equal(canPlace(s, 'fixture', 'wood', 12, FRONT_ROW).why, 'Only low displays fit in the front row');
+  assert.equal(canPlace(s, 'decor', 'plant', 12, 3).why, 'Put it by the back wall or in the front row');
+  assert.equal(canPlace(s, 'fixture', 'wood', DOOR[0][0] + 1, BACK_ROW).why, 'Keep this spot clear');
+  assert.equal(canPlace(s, 'fixture', 'wood', tillCounter(TILLS[0])[0][0], BACK_ROW).why, 'Keep this spot clear');
+  assert.match(canPlace(s, 'fixture', 'wood', EXPANSIONS[0].x0, BACK_ROW).why ?? '', /Expand/);
+  assert.ok(canPlace(s, 'fixture', 'wood', 12, BACK_ROW).ok);
+  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'wood', x: 12, y: BACK_ROW });
   assert.equal(s.fixtures.length, 1);
-  assert.equal(canPlace(s, 'fixture', 'wood', 6, 4).why, 'Something is already here');
-  assert.equal(canPlace(s, 'decor', 'plant', 6, 4).why, 'Something is already here');
-  assert.ok(canPlace(s, 'fixture', 'wood', 5, 4, s.fixtures[0].id).ok, 'an item never blocks its own move');
+  assert.equal(s.fixtures[0].rot, undefined, 'a back-row shelf faces us');
+  assert.equal(canPlace(s, 'fixture', 'wood', 13, BACK_ROW).why, 'Something is already here');
+  assert.equal(canPlace(s, 'decor', 'plant', 13, BACK_ROW).why, 'Something is already here');
+  assert.ok(canPlace(s, 'fixture', 'wood', 12, BACK_ROW, s.fixtures[0].id).ok, 'an item never blocks its own move');
+  Object.assign(s, { level: 20, money: 1e9 }); s.licenses.sweets = true;
+  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'candy', x: 12, y: FRONT_ROW });
+  assert.equal(s.fixtures[1]?.rot, 2, 'a low display in the front row faces the aisle behind it');
 });
 
 test('a long line at the till never puts two customers on one tile', () => {
@@ -41,29 +47,27 @@ test('a long line at the till never puts two customers on one tile', () => {
   }
 });
 
-test('shelves cannot be placed so that a shelf front is walled in', () => {
+test('nothing can be built in the aisle or the walking lane', () => {
   const s = newShop(1);
   Object.assign(s, { level: 20, money: 1e9, zone: EXPANSIONS.length });
-  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'wood', x: 5, y: 5 });
-  // Directly in front of it would cover its access tiles.
-  const r = canPlace(s, 'fixture', 'wood', 5, 6);
-  assert.equal(r.ok, false);
-  assert.equal(r.why, 'Customers could not reach a shelf');
+  for (const k of Object.keys(s.licenses) as (keyof typeof s.licenses)[]) s.licenses[k] = true;
+  for (const type of Object.keys(FIXTURES)) for (const y of [2, 3]) assert.equal(canPlace(s, 'fixture', type, 22, y).ok, false, type + ' at y ' + y);
+  for (const type of Object.keys(DECOR)) if (!DECOR[type as keyof typeof DECOR].walk) for (const y of [2, 3]) assert.equal(canPlace(s, 'decor', type, 22, y).ok, false, type + ' at y ' + y);
 });
 
 test('placing is only allowed while the shop is closed, and costs money', () => {
   const s = newShop(1);
   const money = s.money;
-  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'wood', x: 5, y: 4 });
+  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'wood', x: 12, y: BACK_ROW });
   assert.equal(s.money, money - FIXTURES.wood.cost);
   cmd(s, 'me', { c: 'lights' });
   cmd(s, 'me', { c: 'open' });
-  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'wood', x: 5, y: 7 });
+  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'wood', x: 15, y: BACK_ROW });
   assert.equal(s.fixtures.length, 1);
 });
 
 test('random builds always keep the door, tills, pallet, stockroom, cat bowl and every shelf reachable', () => {
-  const must: XY[] = [[PALLET.x, PALLET.y + 1], [STOCKROOM_DOOR.x, STOCKROOM_DOOR.y], [CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y], ...TILLS.flatMap(t => t.queue)];
+  const must: XY[] = [[PALLET_SPOT.x, PALLET_SPOT.y], [STOCKROOM_DOOR.x, STOCKROOM_DOOR.y], [CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y], ...TILLS.flatMap(t => t.queue)];
   const why: Record<string, number> = {};
   for (let seed = 1; seed <= 25; seed++) {
     const s = newShop(seed);
@@ -73,7 +77,7 @@ test('random builds always keep the door, tills, pallet, stockroom, cat bowl and
     for (let i = 0; i < 80; i++) {
       const decor = randInt(r, 4) === 0;
       const type = pick(r, Object.keys(decor ? DECOR : FIXTURES));
-      const x = 1 + randInt(r, W - 2), y = 1 + randInt(r, H - 3);
+      const x = 1 + randInt(r, W - 2), y = 1 + randInt(r, H - 2);
       const res = canPlace(s, decor ? 'decor' : 'fixture', type, x, y);
       if (!res.ok) { const w = res.why ?? '?'; why[w] = (why[w] || 0) + 1; continue; }
       cmd(s, 'me', { c: 'place', kind: decor ? 'decor' : 'fixture', type, x, y });
@@ -82,17 +86,17 @@ test('random builds always keep the door, tills, pallet, stockroom, cat bowl and
     }
     assert.ok(s.fixtures.length >= 3, `seed ${seed}: the builder placed things (${s.fixtures.length})`);
   }
-  // The path checks must actually have fired, or this test proves nothing.
-  assert.ok((why['That would block the way'] || 0) + (why['Customers could not reach a shelf'] || 0) > 0, JSON.stringify(why));
+  // Fixtures only go in the back and front rows and the two lanes between always stay open, so nothing can
+  // be walled in any more; the reachability asserts above still guard it.
 });
 
-test('players stop at the shop-front glass; the door tiles beyond are only for customers', async () => {
+test('players stop inside the street door; the door tiles are only for customers', async () => {
   const { newShop } = await import('./helpers.ts');
   const { movePlayer } = await import('../shared/sim.ts');
   const { DOOR } = await import('../shared/data.ts');
   const s = newShop(4);
   const p = s.players.me;
-  p.x = DOOR[0][0] + 0.5; p.y = 2.5;
-  for (let i = 0; i < 200; i++) movePlayer(s, p, 0, -1, 1 / 30);   // walk straight at the door
-  assert.ok(p.y >= 1, `stopped inside (y = ${p.y.toFixed(2)})`);
+  p.x = DOOR[0][0] + 2.5; p.y = DOOR[0][1] + 0.5;
+  for (let i = 0; i < 200; i++) movePlayer(s, p, -1, 0, 1 / 30);   // walk straight at the door
+  assert.ok(p.x >= 1, `stopped inside (x = ${p.x.toFixed(2)})`);
 });

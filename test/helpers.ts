@@ -42,7 +42,7 @@ export function runUntil(s: S, pred: (s: S) => boolean, maxSecs: number, each?: 
 // A tiny day-one shop: one wooden shelf, lights on, cat fed, floor clean.
 // `rows` are the products for the shelf's 3 rows (day one only has the pantry; pretzels need Snacks).
 export function readyShop(s: S, pid = 'me', rows: string[] = ['pasta', 'rice', 'pasta']) {
-  cmd(s, pid, { c: 'place', kind: 'fixture', type: 'wood', x: 5, y: 3 });
+  cmd(s, pid, { c: 'place', kind: 'fixture', type: 'wood', x: 12, y: 1 });
   cmd(s, pid, { c: 'order', items: Object.fromEntries(rows.map(p => [p, 2])) });
   runUntil(s, (s) => s.deliveries.length === 0, 60);
   cmd(s, pid, { c: 'unload' });

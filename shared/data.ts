@@ -62,39 +62,49 @@ export function peso(v: number, decimals = true): string {
 export const START_MONEY = k(220);
 
 // ---- Store layout -------------------------------------------------------------
-// Map space: x to the right, y towards the camera. Walls: y = 0 (back, with the door),
-// x = 0 (left) and the right wall, which moves out each time the shop is extended
-// (see wallX). The front (y = H-1) is open towards the camera. W is the widest the shop gets.
-export const W = 30;
-export const H = 13;
-export const DOOR: XY[] = [[8, 0], [9, 0]];          // customers come in and leave here
-export const BASKET_SPOT: Spot = { x: 9, y: 1 };      // customers stand here to take / return a basket (the stack is just right of it)
-export const PALLET: Spot = { x: 11, y: 1 };          // deliveries are dropped here
-export const STOCKROOM_DOOR: Spot = { x: 1, y: 6 };   // tile in front of the stockroom door (left wall)
-export const CAT_BED: Spot = { x: 1, y: 10 };
-export const CAT_BOWL: Spot = { x: 2, y: 10 };
-export const CAT_BOWL_SPOT: Spot = { x: 2, y: 11 };     // where you stand to fill the bowl
-export const LIGHT_SWITCH: Spot = { x: 7, y: 1 };     // on the back wall, left of the door
-export const STAIRS: Spot = { x: 4, y: 1 };           // the foot of the stairs, on every floor (by the back wall)
+// Every floor is a shallow strip seen side-on from the street (docs/PLAN.md): x runs left to right along
+// the shop, y is depth, from the back wall (y = 0) towards the camera. The rows inside:
+//   y = 1        the back row: shelves stand against the back wall (facing us), the stairs, the tills
+//   y = 2, 3     the aisle in front of the shelves and the walking lane
+//   y = H - 2    the low front row: low displays (facing back) and decor that people pass behind
+//   y = H - 1    the cut-away front of the building (never walkable)
+// Walls: x = 0 on the left (with the street door) and the right wall, which moves out each time the
+// shop is extended (see wallX). W is the widest the shop gets.
+export const W = 44;
+export const H = 6;
+export const BACK_ROW = 1, FRONT_ROW = H - 2;
+export const DOOR: XY[] = [[0, 2], [0, 3]];          // the street door in the left wall: customers come in and leave here
+export const ENTRY: Spot = { x: 1, y: 2 };            // the first tile inside the door
+export const BASKET_SPOT: Spot = { x: 2, y: 3 };      // customers stand here to take / return a basket (the stack is in front of it)
+export const BASKET_STACK: Spot = { x: 2, y: 4 };
+export const PALLET: Spot = { x: 1, y: 4 };           // deliveries are dropped here, by the door
+export const PALLET_SPOT: Spot = { x: 1, y: 3 };      // where you stand to pick boxes up
+export const STOCKROOM_DOOR: Spot = { x: 1, y: 1 };   // tile in front of the stockroom door (back wall)
+export const LIGHT_SWITCH: Spot = { x: 2, y: 1 };     // on the back wall, beside the stockroom door
+export const CAT_BED: Spot = { x: 3, y: 4 };
+export const CAT_BOWL: Spot = { x: 4, y: 4 };
+export const CAT_BOWL_SPOT: Spot = { x: 4, y: 3 };    // where you stand to fill the bowl
+export const STAIRS: Spot = { x: 17, y: 1 };          // the foot of the stairs, on every floor (by the back wall)
 export const CAT_NAME = 'Mochi';
 export const CAT_FOOD_COST = k(1);
 
-// Tills: a two-tile counter, the cashier stands behind it (wall side), customers queue in front.
-export interface TillDef { y: number; cost: number; lvl: number; queue: XY[] }
+// Tills, side-on: the cashier stands on the left (x - 1), the counter runs from the back wall into the
+// aisle (x, rows 1 and 2), and customers queue to the right of it along the aisle.
+export interface TillDef { x: number; cost: number; lvl: number; queue: XY[] }
 export const TILLS: TillDef[] = [
-  { y: 3, cost: 0, lvl: 1, queue: [[3, 3], [3, 4], [3, 5], [3, 6], [3, 7]] },
-  { y: 8, cost: k(400), lvl: 5, queue: [[3, 8], [3, 9], [3, 10], [4, 10], [5, 10]] },
+  { x: 4, cost: 0, lvl: 1, queue: [[5, 2], [6, 2], [7, 2], [8, 2]] },
+  { x: 10, cost: k(400), lvl: 5, queue: [[11, 2], [12, 2], [13, 2], [14, 2]] },
 ];
-export const tillCounter = (t: TillDef): XY[] => [[2, t.y], [2, t.y + 1]];
-export const tillCashier = (t: TillDef): Spot => ({ x: 1.5, y: t.y + 1 });
+export const tillCounter = (t: TillDef): XY[] => [[t.x, 1], [t.x, 2]];
+export const tillCashier = (t: TillDef): Spot => ({ x: t.x - 0.5, y: 2 });
 
 // The shop starts small and grows sideways: each expansion pushes the right wall out
 // and adds a new stretch of floor and shop window (x ranges, inclusive).
 export interface Expansion { name: string; icon: string; x0: number; x1: number; cost: number; lvl: number }
 export const EXPANSIONS: Expansion[] = [
-  { name: 'East wing',   icon: '🏗️', x0: 13, x1: 17, cost: k(350), lvl: 3 },
-  { name: 'Snack hall',  icon: '🏗️', x0: 18, x1: 22, cost: k(900), lvl: 6 },
-  { name: 'Grand aisle', icon: '🏗️', x0: 23, x1: 28, cost: k(1800), lvl: 9 },
+  { name: 'East wing',   icon: '🏗️', x0: 19, x1: 24, cost: k(350), lvl: 3 },
+  { name: 'Snack hall',  icon: '🏗️', x0: 25, x1: 32, cost: k(900), lvl: 6 },
+  { name: 'Grand aisle', icon: '🏗️', x0: 33, x1: 42, cost: k(1800), lvl: 9 },
 ];
 export const wallX = (zone: number): number => (zone >= EXPANSIONS.length ? W - 1 : EXPANSIONS[zone].x0);   // the right wall's tile
 export const buildMaxX = (zone: number): number => wallX(zone) - 1;
@@ -103,20 +113,20 @@ export const buildMaxX = (zone: number): number => wallX(zone) - 1;
 export const RESERVED = new Set<string>();
 {
   const r = (x: number, y: number) => RESERVED.add(x + ',' + y);
-  for (const [x, y] of DOOR) { r(x, y); r(x, y + 1); r(x, y + 2); }
-  r(PALLET.x, PALLET.y); r(PALLET.x, PALLET.y + 1);
+  for (let y = 1; y < H - 1; y++) r(1, y);   // the doorway column: stockroom door, way in, pallet
+  r(PALLET.x, PALLET.y); r(PALLET_SPOT.x, PALLET_SPOT.y); r(BASKET_STACK.x, BASKET_STACK.y);
   r(STOCKROOM_DOOR.x, STOCKROOM_DOOR.y);
   r(CAT_BED.x, CAT_BED.y); r(CAT_BOWL.x, CAT_BOWL.y); r(CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y);
-  r(STOCKROOM_DOOR.x, STOCKROOM_DOOR.y - 1); r(STOCKROOM_DOOR.x, STOCKROOM_DOOR.y + 1);
   r(LIGHT_SWITCH.x, LIGHT_SWITCH.y);
-  r(STAIRS.x, STAIRS.y);
+  r(STAIRS.x, STAIRS.y); r(STAIRS.x + 1, STAIRS.y);   // the flight of stairs rises along the back wall
   for (const t of TILLS) {
     for (const [x, y] of tillCounter(t)) r(x, y);
-    r(1, t.y); r(1, t.y + 1);
+    r(t.x - 1, 1); r(t.x - 1, 2);   // where the cashier stands
     for (const [x, y] of t.queue) r(x, y);
   }
-  for (let x = 1; x < W - 1; x++) r(x, H - 2);   // keep the front walkway free
 }
+// Fixtures stand in the back row facing us (rot 0), or, if they're low, in the front row facing back (rot 2).
+export const rowRot = (y: number): number => (y === FRONT_ROW ? 2 : 0);
 
 // ---- Products -----------------------------------------------------------------
 // Only the pantry is open at the start; everything else is a license you earn.
@@ -209,17 +219,17 @@ export const WT_NAME: Record<Weight, string> = { 3: 'heavy', 2: 'normal', 1: 'fr
 
 // ---- Fixtures & decor (placed in Edit mode) -----------------------------------------
 // w = width in tiles; every fixture is 1 tile deep and faces the camera (+y).
-export interface FixtureDef { name: string; w: number; rows: number; cap: number; cats: CatId[]; cost: number; lvl: number; license?: CatId }
+export interface FixtureDef { name: string; w: number; rows: number; cap: number; cats: CatId[]; cost: number; lvl: number; license?: CatId; low?: boolean }
 export interface DecorDef { name: string; icon: string; w: number; cozy: number; cost: number; lvl: number; walk?: boolean; license?: CatId }
 const FIXTURE_DEFS = {
   wood:    { name: 'Wooden shelf',  w: 2, rows: 3, cap: 12, cats: ['pantry', 'snacks'], cost: 120, lvl: 1 },
-  candy:   { name: 'Candy stand',   w: 2, rows: 2, cap: 16, cats: ['sweets'], cost: 160, lvl: 3, license: 'sweets' },
+  candy:   { name: 'Candy stand',   w: 2, rows: 2, cap: 16, cats: ['sweets'], cost: 160, lvl: 3, license: 'sweets', low: true },
   wide:    { name: 'Wide shelf',    w: 3, rows: 3, cap: 14, cats: ['pantry', 'snacks', 'sweets'], cost: 260, lvl: 4 },
   cooler:  { name: 'Drinks cooler', w: 2, rows: 3, cap: 12, cats: ['drinks'], cost: 300, lvl: 4, license: 'drinks' },
   fridge:  { name: 'Dairy fridge',  w: 2, rows: 3, cap: 12, cats: ['dairy'], cost: 420, lvl: 5, license: 'dairy' },
-  produce: { name: 'Produce stand', w: 2, rows: 2, cap: 16, cats: ['produce'], cost: 480, lvl: 6, license: 'produce' },
+  produce: { name: 'Produce stand', w: 2, rows: 2, cap: 16, cats: ['produce'], cost: 480, lvl: 6, license: 'produce', low: true },
   bread:   { name: 'Bread rack',    w: 2, rows: 3, cap: 10, cats: ['bakery'], cost: 360, lvl: 8, license: 'bakery' },
-  freezer: { name: 'Chest freezer', w: 2, rows: 2, cap: 14, cats: ['frozen'], cost: 500, lvl: 10, license: 'frozen' },
+  freezer: { name: 'Chest freezer', w: 2, rows: 2, cap: 14, cats: ['frozen'], cost: 500, lvl: 10, license: 'frozen', low: true },
   toyshelf: { name: 'Toy shelf',    w: 2, rows: 3, cap: 8,  cats: ['toys'], cost: 380, lvl: 7 },
 } satisfies Record<string, FixtureDef>;
 export type FixtureType = keyof typeof FIXTURE_DEFS;
@@ -286,17 +296,17 @@ export interface StaffDef {
 }
 const CHAT = 'Chats with shoppers they pass: a small mood lift';
 const STAFF_DEFS = {
-  janitor: { name: 'Janitor', icon: '🧹', color: '#7ec4cf', desc: 'Mops up spills and litter all day', cost: 220, wage: 8, lvl: 3, home: [7, 9],
+  janitor: { name: 'Janitor', icon: '🧹', color: '#7ec4cf', desc: 'Mops up spills and litter all day', cost: 220, wage: 8, lvl: 3, home: [9, 3],
     skills: { speed: 'Walks and mops faster', focus: 'Scrubs harder: messes need fewer swipes', charm: CHAT } },
-  porter:  { name: 'Porter', icon: '📦', color: '#f4a261', desc: 'Carries deliveries from the door into the stockroom', cost: 260, wage: 10, lvl: 4, home: [12, 3],
+  porter:  { name: 'Porter', icon: '📦', color: '#f4a261', desc: 'Carries deliveries from the door into the stockroom', cost: 260, wage: 10, lvl: 4, home: [2, 2],
     skills: { speed: 'Walks faster between the door and the stockroom', focus: 'Carries one more box each trip per level', charm: CHAT } },
-  bagger:  { name: 'Till helper', icon: '🛍️', color: '#ff8fab', desc: 'Scans items with you at the till', cost: 280, wage: 10, lvl: 4, home: [1, 3],
+  bagger:  { name: 'Till helper', icon: '🛍️', color: '#ff8fab', desc: 'Scans items with you at the till', cost: 280, wage: 10, lvl: 4, home: [3, 3],
     skills: { speed: 'Scans faster alongside you', focus: 'Scans heavy things first more often: more perfect bags', charm: 'Shoppers at your till leave happier' } },
-  opener:  { name: 'Morning helper', icon: '☀️', color: '#ffd166', desc: `Turns on the lights and feeds ${'Mochi'} every morning`, cost: 300, wage: 8, lvl: 5, home: [6, 2],
+  opener:  { name: 'Morning helper', icon: '☀️', color: '#ffd166', desc: `Turns on the lights and feeds ${'Mochi'} every morning`, cost: 300, wage: 8, lvl: 5, home: [6, 3],
     skills: { speed: 'Gets the morning jobs done sooner', focus: 'Also wipes up one mess each morning per level above 1', charm: `${'Mochi'} adores them: the shop feels cozier` } },
-  stocker: { name: 'Stocker', icon: '🧺', color: '#95d5b2', desc: 'Refills shelves from the stockroom', cost: 450, wage: 15, lvl: 6, home: [6, 6],
+  stocker: { name: 'Stocker', icon: '🧺', color: '#95d5b2', desc: 'Refills shelves from the stockroom', cost: 450, wage: 15, lvl: 6, home: [12, 3],
     skills: { speed: 'Fills shelves faster', focus: 'Tops rows up before they run low', charm: CHAT } },
-  buyer:   { name: 'Buyer', icon: '📋', color: '#b39cd0', desc: 'Re-orders stock before it runs out (always keeps ₱3,000 in the till)', cost: 500, wage: 18, lvl: 7, home: [10, 7],
+  buyer:   { name: 'Buyer', icon: '📋', color: '#b39cd0', desc: 'Re-orders stock before it runs out (always keeps ₱3,000 in the till)', cost: 500, wage: 18, lvl: 7, home: [15, 3],
     skills: { speed: 'Checks the stockroom more often', focus: 'Keeps more boxes in reserve', charm: 'Haggles with the wholesaler: 3% off per level above 1' } },
   cashier: { name: 'Cashier', icon: '🧑‍💼', color: '#5fb3e6', desc: 'Runs a till on their own (one per till)', cost: 500, wage: 20, lvl: 7,
     skills: { speed: 'Rings customers up faster', focus: 'Offers a treat at the till: sometimes sells one more item', charm: 'Customers leave happier, so they tip more' } },
