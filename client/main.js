@@ -550,6 +550,8 @@ window.addEventListener('keydown', (e) => {
   // Walk with WASD / arrow keys on a keyboard, or click / tap the floor.
   if (view !== 'world') return;
   if (MOVE_KEYS[k]) { e.preventDefault(); keys.add(k); walk = null; world.follow(); return; }
+  if (k === 'KeyQ' || k === 'KeyE') { keys.add(k); return; }   // hold to turn the view (see the loop)
+  if (k === 'KeyC') return world.resetView();
   const em = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(k);
   if (em >= 0) return host.send({ c: 'emote', e: D.EMOTES[em] });
 });
@@ -588,7 +590,10 @@ function hoverLabel(hit) {
 
 // ---------------------------------------------------------------- pointer on the 3D view
 let down = null;
+// No browser menu on right-click. In the shop, right-drag turns the view; a right-click puts it back.
+window.addEventListener('contextmenu', (e) => { if (!typing()) e.preventDefault(); });
 canvas.addEventListener('pointerdown', (e) => {
+  if (e.button === 2) { turn = { x: e.clientX, moved: false }; canvas.setPointerCapture(e.pointerId); return; }
   down = { x: e.clientX, y: e.clientY };
   // Shelf view: tap a row to stock one item; keep holding to keep stocking.
   if (view === 'shelf' && host && !anyModal()) {
@@ -604,6 +609,20 @@ canvas.addEventListener('pointermove', (e) => {
     const dx = e.clientX - (down.px ?? down.x); down.px = e.clientX;
     world.panEdit(-dx);
   }
+});
+let turn = null;
+canvas.addEventListener('pointermove', (e) => {
+  if (!turn) return;
+  const dx = e.clientX - turn.x;
+  if (Math.abs(dx) > 2) turn.moved = true;
+  if (view === 'world') world.turnBy(dx * 0.006);
+  turn.x = e.clientX;
+  if (turn.moved) canvas.style.cursor = 'ew-resize';
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (!turn || e.button !== 2) return;
+  if (!turn.moved && view === 'world') world.resetView();
+  turn = null; canvas.style.cursor = '';
 });
 const touches = new Map();
 canvas.addEventListener('pointerdown', (e) => { touches.set(e.pointerId, [e.clientX, e.clientY]); });
@@ -1832,9 +1851,15 @@ function frame(now) {
     const s = S();
     const paused = host.solo && anyModal() && !isOpen('summary');
     if (view === 'world' && !anyModal()) {
+      if (keys.has('KeyQ')) world.turnBy(-dt * 1.2);
+      if (keys.has('KeyE')) world.turnBy(dt * 1.2);
       let kx = 0, ky = 0;
       for (const k of keys) if (MOVE_KEYS[k]) { kx += MOVE_KEYS[k][0]; ky += MOVE_KEYS[k][1]; }
-      if (kx || ky) { const l = Math.hypot(kx, ky); movePlayer(s, host.self, kx / l, ky / l, dt, playerSpeed(s)); }
+      if (kx || ky) {
+        // "up" is up on screen, also when the view is turned
+        const l = Math.hypot(kx, ky), c = Math.cos(world.yaw || 0), n = Math.sin(world.yaw || 0);
+        movePlayer(s, host.self, (kx * c + ky * n) / l, (-kx * n + ky * c) / l, dt, playerSpeed(s));
+      }
       else if (walk) {
         const me = host.self;
         if (!walk.path.length) { const fn = walk.fn; walk = null; if (fn) fn(); }

@@ -633,6 +633,7 @@ function facingView(angle, camPos, camLook) {
 
 // The shortest turn from one heading to another, in (-π, π]. (No while loops: an infinite angle hung the page, #39.)
 const turnTo = (to, from) => { const d = to - from; return Number.isFinite(d) ? d - Math.PI * 2 * Math.round(d / (Math.PI * 2)) : 0; };
+const YAW_MAX = 0.5;   // how far the shop view turns either way (radians)
 // Which of 8 views to show: 0 front, then clockwise as seen on screen (front-right, right, back-right, back, ...).
 const VIEW8 = ['front', 'fr', 'right', 'br', 'back', 'bl', 'left', 'fl'];
 function facingView8(angle, camPos, camLook) {
@@ -1478,7 +1479,8 @@ export class World {
     const zMax = H - 4.5 - Math.max(0, (this.zoom || 1) - 1) * 6;
     this.free && (this.free.x = Math.min(R - halfW, Math.max(halfW, this.free.x)), this.free.z = Math.min(zMax, Math.max(2.4, this.free.z)));
     const look = v3(Math.min(R - halfW, Math.max(halfW, fx)), 0.9, Math.min(zMax, Math.max(2.4, fz)));
-    return { look, pos: look.clone().add(v3(0, 5.0 * zoom, 8.6 * zoom)) };
+    // right-drag (or Q / E) turns the view a little either way; the shop's walls frame every angle
+    return { look, pos: look.clone().add(v3(0, 5.0 * zoom, 8.6 * zoom).applyAxisAngle(v3(0, 1, 0), this.yaw || 0)) };
   }
 
   // ---------------- per-frame sync
@@ -2033,9 +2035,12 @@ export class World {
   panWorld(dx, dy, s, selfPos) {
     if (!this.free) this.free = { x: this.camLook.x, z: this.camLook.z };
     const k = (8 * (this.zoom || 1)) / Math.max(1, this.canvas.clientWidth) * 1.6;
-    this.free.x -= dx * k; this.free.z -= dy * k * 1.4;
+    const c = Math.cos(this.yaw || 0), n = Math.sin(this.yaw || 0), ex = dx * k, ez = dy * k * 1.4;   // screen drag, turned with the view
+    this.free.x -= ex * c + ez * n; this.free.z -= -ex * n + ez * c;
   }
   follow() { this.free = null; }
+  turnBy(a) { this.yaw = Math.min(YAW_MAX, Math.max(-YAW_MAX, (this.yaw || 0) + a)); }
+  resetView() { this.yaw = 0; this.free = null; }
   zoomBy(f) { this.zoom = Math.min(1.2, Math.max(0.7, (this.zoom || 1) * f)); }   // capped so you never see past the walls
   panEdit(px) { if (this.editX != null) this.editX += px * (this.editW || 18) / Math.max(1, this.canvas.clientWidth); }
   // A point on a shelf row, for the guide's pointing hand.
