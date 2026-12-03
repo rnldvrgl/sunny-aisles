@@ -11,13 +11,19 @@ the 2nd floor. 31 of them already have painted art; the other 152 are below. Upd
 | 2 | `fixtures_1.png` | grocery fixtures seen straight on, checkout, stockroom | 16 |
 | 3 | `fixtures_2.png` | deli and sushi counters, toy and home-floor fixtures | 8 |
 | 4 | `side_keepers.png` | boy and girl: side walk, carry, reach | 10 |
-| 5–6 | `side_cust1.png`, `side_cust2.png` | 6 customers × side, walk ×2, front, back | 30 |
-| 7–8 | `side_staff1.png`, `side_staff2.png` | 8 staff × the same 5 views | 40 |
-| 9 | `extras.png` | cat frames, hand props, ₱10 coin, decor | 10 |
-| 10 | `icons2.png` | UI icons still drawn in code, floor icons | 12 |
+| 5–10 | `side_grandma.png` … `side_raincoat.png` | 6 customers, one sheet each: side, walk ×2, front, back | 30 |
+| 11–18 | `side_staff_cashier.png` … `side_staff_courier.png` | 8 staff, one sheet each, the same 5 views | 40 |
+| 19 | `side_extras.png` | cat frames, hand props, ₱10 coin, decor | 10 |
+| 20 | `icons2.png` | UI icons still drawn in code, floor icons | 12 |
 | P1–P10 | `products_01.png` … `products_10.png` | 152 products, 16 a sheet | 152 |
 
 ## Using Gemini
+
+Claude can run these for you in the Gemini app with your own account: `scripts/art/gemini-jobs.ts` turns this file
+into jobs, `scripts/art/gemini-browser-jobs.cjs` into browser scripts (one fresh chat per sheet, in image mode,
+references attached, image downloaded to `art-src/raw/`), and `scripts/art/slice-sheets.ts` cuts them into
+sprites (names in `art-src/slices.json`) packed on `client/public/art/atlas2d_*.webp`. By hand:
+
 
 - **One sheet per chat**, and attach the reference image named in each prompt (from `art-src/raw/`) so the
   style and the characters match what's in the game.
@@ -28,14 +34,14 @@ the 2nd floor. 31 of them already have painted art; the other 152 are below. Upd
 - Save each result as `art-src/raw/<sheet name>` and tell Claude. The art tool clears the white
   background from the edges (the brown outline stops it), cuts the grid, and adds the sprites.
 
-## Style block (start prompts 1–10 with it)
+## Style block (start prompts 1–20 with it)
 
 > Sprite sheet for a cozy 2D supermarket game seen side-on, hand-painted picture-book style like the
 > attached reference. Warm dark-brown outlines (#5A3D2E), 3–4 px thick, never black. Soft cel shading with
 > gentle gradients, warm pastel palette (cream #FFF7EE, peach #F6A98C, coral #E8775A, apron green #3F7D5A,
 > butter yellow #F5C85B, sky blue #6AAFE6, lavender #9B8EC4). Characters are chibi, about 2.5 heads tall.
 > Pure flat white #FFFFFF background everywhere: no checkerboard, no floor, no cast shadows, no text,
-> labels or numbers. Drawings on an invisible grid of equal cells with wide white gaps (at least 120 px)
+> labels or numbers, and no grid lines, borders or boxes around or between the drawings. Drawings on an invisible grid of equal cells with wide white gaps (at least 120 px)
 > between them, none touching a cell edge, centred in their cells, characters all at the same scale with
 > their feet on the same baseline. "Side" means a true profile facing right.
 
@@ -47,11 +53,12 @@ the 2nd floor. 31 of them already have painted art; the other 152 are below. Upd
 > shelf, filling about 70% of its cell, all products at a consistent scale (a jar smaller than a cereal
 > box). Packaging has no words or brand names: use a simple picture or colour band on the label instead.
 > Pure flat white #FFFFFF background: no checkerboard, no shelf, no cast shadows, no text, labels or
-> numbers. Equal cells with wide white gaps (at least 100 px) between products, none touching a cell edge.
+> numbers, and no grid lines, borders or boxes around or between the products. Draw exactly the number of
+> products listed, each once. Equal cells with wide white gaps (at least 100 px) between products, none touching a cell edge.
 
 Attach `art-src/raw/sheet.jpg` or `extras.jpg` (current painted products) as the reference.
 
-## Prompts 1–10
+## Prompts 1–20
 
 **1. `building.png`** (4 columns × 4 rows). Attach `fixtures.jpg`.
 
@@ -94,36 +101,65 @@ Attach `art-src/raw/sheet.jpg` or `extras.jpg` (current painted products) as the
 > forward; (3) side standing, holding a closed cardboard box in both arms; (4) side walking with the box,
 > left foot forward; (5) seen from behind, reaching up to put an item on a high shelf.
 
-**5. `side_cust1.png`** (5 columns × 3 rows). Attach `sheet.jpg`.
+Characters come one per sheet, with a reference cropped to just that character: with several characters, or a whole old sheet, as the reference, Gemini mixes them up and copies faces between them.
 
-> [style block] Three shoppers, one per row, hands empty: grandma (grey bun, round glasses, beige
-> cardigan, brown skirt), the teen in a beanie (brown beanie, olive jacket over a cream hoodie, jeans), the
-> mum (dark shoulder-length hair, pink top, jeans). Each row: (1) side standing; (2) side walking, left
-> foot forward; (3) side walking, right foot forward; (4) front, standing; (5) back, standing, looking at a
-> shelf.
+**5. `side_grandma.png`** (5 columns × 1 row). Attach `refs/cust_grandma.png`.
 
-**6. `side_cust2.png`** (5 columns × 3 rows). Attach `sheet.jpg`.
+> [style block] Grandma (grey hair in a bun, round glasses, beige cardigan, brown skirt), with no shopping cart, the same character as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
 
-> [style block] Three shoppers, one per row, hands empty: a small kid (dark hair, cream T-shirt, blue
-> shorts, navy backpack), an office worker (white shirt, blue tie, grey trousers), a shopper in a yellow
-> raincoat with yellow wellies. Same five poses per row: side standing; side walking, left foot forward;
-> side walking, right foot forward; front standing; back standing, looking at a shelf.
+**6. `side_beanie.png`** (5 columns × 1 row). Attach `refs/cust_beanie.png`.
 
-**7. `side_staff1.png`** (5 columns × 4 rows). Attach `staff.jpg`.
+> [style block] The teen in a beanie (brown beanie, olive jacket over a cream hoodie, jeans), the same character as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
 
-> [style block] Four shop helpers, one per row, hands empty: cashier (brown pigtails, olive long sleeves,
-> pink apron), janitor (teal cap, cream long sleeves, teal apron), porter (orange cap, cream long sleeves,
-> orange apron), stocker (auburn ponytail, peach sleeves, mint apron). Same five poses per row: side
-> standing; side walking, left foot forward; side walking, right foot forward; front standing; back
-> standing, facing a shelf.
+**7. `side_mum.png`** (5 columns × 1 row). Attach `refs/cust_mum.png`.
 
-**8. `side_staff2.png`** (5 columns × 4 rows). Attach `staff.jpg`.
+> [style block] The mum (dark shoulder-length hair, pink top, jeans), with no basket, the same character as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
 
-> [style block] Four shop helpers, one per row, hands empty: buyer (long brown hair, lavender apron),
-> opener (auburn hair, pink sleeves, yellow apron), bagger (long auburn hair, pink sleeves, rose apron),
-> courier (orange cap, cream long sleeves, orange vest). Same five poses per row as prompt 7.
+**8. `side_kid.png`** (5 columns × 1 row). Attach `refs/cust_kid.png`.
 
-**9. `extras.png`** (5 columns × 2 rows). Attach `cats.jpg` and `props.jpg`.
+> [style block] The small kid (dark hair, cream T-shirt, blue shorts, navy backpack), the same character as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
+
+**9. `side_office.png`** (5 columns × 1 row). Attach `refs/cust_office.png`.
+
+> [style block] The office worker (dark hair, white shirt, blue tie, grey trousers), with no phone, the same character as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
+
+**10. `side_raincoat.png`** (5 columns × 1 row). Attach `refs/cust_raincoat.png`.
+
+> [style block] The shopper in a yellow raincoat and yellow wellies (keep the raincoat on in every pose), with no umbrella, the same character as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
+
+**11. `side_staff_cashier.png`** (5 columns × 1 row). Attach `refs/staff_cashier.png`.
+
+> [style block] The cashier (brown pigtails, olive long sleeves, pink apron), the same shop helper as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
+
+**12. `side_staff_janitor.png`** (5 columns × 1 row). Attach `refs/staff_janitor.png`.
+
+> [style block] The janitor (teal cap, cream long sleeves, teal apron), with no mop, the same shop helper as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
+
+**13. `side_staff_porter.png`** (5 columns × 1 row). Attach `refs/staff_porter.png`.
+
+> [style block] The porter (orange cap, cream long sleeves, orange apron), with no box, the same shop helper as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
+
+**14. `side_staff_stocker.png`** (5 columns × 1 row). Attach `refs/staff_stocker.png`.
+
+> [style block] The stocker (auburn ponytail, peach sleeves, mint apron), with nothing in hand, the same shop helper as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
+
+**15. `side_staff_buyer.png`** (5 columns × 1 row). Attach `refs/staff_buyer.png`.
+
+> [style block] The buyer (long brown hair, lavender apron), with no clipboard, the same shop helper as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
+
+**16. `side_staff_opener.png`** (5 columns × 1 row). Attach `refs/staff_opener.png`.
+
+> [style block] The opener (auburn hair, pink sleeves, yellow apron), with no light bulb, the same shop helper as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
+
+**17. `side_staff_bagger.png`** (5 columns × 1 row). Attach `refs/staff_bagger.png`.
+
+> [style block] The bagger (long auburn hair, pink sleeves, rose apron), with no bag, the same shop helper as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
+
+**18. `side_staff_courier.png`** (5 columns × 1 row). Attach `refs/staff_courier.png`.
+
+> [style block] The courier (orange cap, cream long sleeves, orange vest), with no boxes, the same shop helper as in the reference. Five poses in one row, left to right: (1) side view standing, a true profile facing right; (2) side view walking, left foot forward, right arm forward; (3) side view walking, right foot forward, left arm forward; (4) front view standing; (5) back view standing. Hands empty. Exactly the same clothes and colours in all five poses. Only this one character, five times; nothing else in the picture: no lines, borders, grid or ground line.
+
+**19. `side_extras.png`** (5 columns × 2 rows). Attach `cats.jpg` and `props.jpg`.
 
 > [style block] Row 1: (1) Mochi, the round orange tabby cat with a cream belly from the reference, side
 > walking, the other paw forward from the reference walk; (2) Mochi sitting, seen from behind, looking up;
@@ -134,7 +170,7 @@ Attach `art-src/raw/sheet.jpg` or `extras.jpg` (current painted products) as the
 > (3) a round terracotta and cream rug seen from the front at floor level; (4) a red gumball machine; (5) a
 > retro wooden jukebox with pastel lights.
 
-**10. `icons2.png`** (4 columns × 3 rows). Attach `icons.jpg`.
+**20. `icons2.png`** (4 columns × 3 rows). Attach `icons.jpg`.
 
 > [style block] Game UI icons, each one bold object on its own, no tile or frame: row 1 a pair of shop
 > helpers, a gold peso coin, a yellow star, a round wall clock; row 2 a person (customers), a pause

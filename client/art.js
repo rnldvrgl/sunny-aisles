@@ -6,9 +6,10 @@ import { hasSpr, sprCanvas, sprURL } from './sheet.js';
 const INK = '#5a3d2e';
 // Products waiting for their painting (docs/ART_REQUESTS.md): they show a plain packet with their emoji.
 // The content test checks every other product has art, and that these don't yet (so the list shrinks).
-export const ART_PENDING = ['teddy', 'toy_car', 'blocks', 'beach_ball', 'rubber_duck', 'puzzle'];
+export const ART_PENDING = [];
 // Products and icons that have a painting on the sprite sheet (the rest keep their drawn art).
-const PROD_SPR = { rice: 'p_sack', flour: 'p_flourbag', soup: 'p_can', coffee: 'p_coffee', oil: 'p_oil', honey: 'p_honey', pretzel: 'p_pretzel', peanuts: 'p_peanuts',
+const PROD_SPR = { teddy: 'p_teddy', toy_car: 'p_toy_car', blocks: 'p_blocks', beach_ball: 'p_beach_ball', rubber_duck: 'p_rubber_duck', puzzle: 'p_puzzle',
+  rice: 'p_sack', flour: 'p_flourbag', soup: 'p_can', coffee: 'p_coffee', oil: 'p_oil', honey: 'p_honey', pretzel: 'p_pretzel', peanuts: 'p_peanuts',
   lolly: 'p_lolly', choc: 'p_choc', candy: 'p_candy', soda: 'p_soda', boba: 'p_bubbletea', milk: 'p_milk', cheese: 'p_cheese', eggs: 'p_eggs', apple: 'p_apple',
   banana: 'p_banana', carrot: 'p_carrot', tomato: 'p_tomato', baguette: 'p_baguette', bagel: 'p_bagel', icecream: 'p_icecream', pizza: 'p_pizza', dumpling: 'p_dumplings',
   pasta: 'p_pasta', popcorn: 'p_popcorn', cracker: 'p_cracker', cookie: 'p_cookie', juice: 'p_juice', fizz: 'p_fizz', butter: 'p_butter', avocado: 'p_avocado', bread: 'p_bread', croissant: 'p_croissant' };
