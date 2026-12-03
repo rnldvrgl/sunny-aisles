@@ -1,4 +1,4 @@
-// Soak: several shops play many days with helpers, phone orders and a till that serves itself, while the
+// Soak: several shops play many days with helpers, phone orders, a Toys floor upstairs and a till that serves itself, while the
 // game's invariants are checked as it runs. Catches the slow bugs (NaN money, overfull shelves, stuck
 // customers, tills in impossible states) that short tests miss.
 import { test } from 'node:test';
@@ -18,7 +18,7 @@ function check(s: GameState, where: string): void {
   }
   for (const b of [...s.stock, ...s.pallet]) assert.ok(b.n > 0 && PRODUCT_BY_ID[b.p], `${where}: bad box ${JSON.stringify(b)}`);
   assert.ok(s.customers.length <= 40, `${where}: ${s.customers.length} customers piled up`);
-  for (const c of s.customers) { fin(c.x, 'customer x'); fin(c.y, 'customer y'); assert.ok(c.mood > -200 && c.mood <= 100, `${where}: mood ${c.mood}`); }
+  for (const c of s.customers) { fin(c.x, 'customer x'); fin(c.y, 'customer y'); assert.ok(!c.f || c.f < (s.floors || 1), `${where}: customer on floor ${c.f}`); assert.ok(c.mood > -200 && c.mood <= 100, `${where}: mood ${c.mood}`); }
   for (const t of s.tills) {
     fin(t.total, 'till total');
     if (t.stage !== 'idle') assert.ok(t.cust == null || s.customers.some(c => c.id === t.cust), `${where}: till serving a customer who left`);
@@ -39,11 +39,19 @@ for (const seed of [11, 12, 13]) {
     readyShop(s);
     s.money += 200000; s.level = 8;
     for (const role of ['janitor', 'porter', 'stocker']) cmd(s, 'me', { c: 'hire', role });
+    // the Toys floor, with a labelled toy shelf the stocker keeps full
+    cmd(s, 'me', { c: 'buyFloor' });
+    cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'toyshelf', x: 6, y: 3, f: 1 });
+    const toys = s.fixtures.find(f => f.type === 'toyshelf');
+    assert.ok(toys && s.floors === 2, 'the Toys floor is set up');
+    s.stock.push({ p: 'teddy', n: 6 }, { p: 'rubber_duck', n: 12 }, { p: 'toy_car', n: 6 });
+    ['teddy', 'rubber_duck', 'toy_car'].forEach((p, r) => cmd(s, 'me', { c: 'fill', f: toys.id, r, p }));
     cmd(s, 'me', { c: 'tillJoin', i: 0 });
+    let upstairs = 0;
     let served = 0;
     for (let day = 1; day <= 15; day++) {
       // the morning delivery (stands in for ordering from the wholesaler each day)
-      while (s.stock.length < 8) s.stock.push({ p: s.stock.length % 2 ? 'rice' : 'pasta', n: 12 });
+      while (s.stock.length < 10) s.stock.push({ p: ['rice', 'pasta', 'teddy', 'rubber_duck', 'toy_car'][s.stock.length % 5], n: 12 });
       s.lights = true;
       cmd(s, 'me', { c: 'open' });
       assert.equal(s.phase, 'open', `day ${day} opened`);
@@ -51,6 +59,7 @@ for (const seed of [11, 12, 13]) {
         step(s, DT);
         serveTill(s);
         if (k % 40 === 0) { restock(s); check(s, `seed ${seed} day ${day} t=${tt.toFixed(0)}`); }
+        upstairs += s.customers.filter(c => c.f === 1).length;
         const o = s.phone?.find(x => x.state === 'open');
         if (o && k % 97 === 0) { for (const i of o.items) for (let q = 0; q < i.q; q++) cmd(s, 'me', { c: 'pack', id: o.id, p: i.p }); cmd(s, 'me', { c: 'sendOrder', id: o.id }); }
         assert.ok(tt < DAY_LEN * 3, `day ${day} never ended`);
@@ -62,5 +71,6 @@ for (const seed of [11, 12, 13]) {
       s.events.length = 0;
     }
     assert.ok(served > 50, `customers were served (${served})`);
+    assert.ok(upstairs > 0, 'shoppers went up to the toys');
   });
 }

@@ -75,6 +75,7 @@ export const CAT_BED: Spot = { x: 1, y: 10 };
 export const CAT_BOWL: Spot = { x: 2, y: 10 };
 export const CAT_BOWL_SPOT: Spot = { x: 2, y: 11 };     // where you stand to fill the bowl
 export const LIGHT_SWITCH: Spot = { x: 7, y: 1 };     // on the back wall, left of the door
+export const STAIRS: Spot = { x: 4, y: 1 };           // the foot of the stairs, on every floor (by the back wall)
 export const CAT_NAME = 'Mochi';
 export const CAT_FOOD_COST = k(1);
 
@@ -108,6 +109,7 @@ export const RESERVED = new Set<string>();
   r(CAT_BED.x, CAT_BED.y); r(CAT_BOWL.x, CAT_BOWL.y); r(CAT_BOWL_SPOT.x, CAT_BOWL_SPOT.y);
   r(STOCKROOM_DOOR.x, STOCKROOM_DOOR.y - 1); r(STOCKROOM_DOOR.x, STOCKROOM_DOOR.y + 1);
   r(LIGHT_SWITCH.x, LIGHT_SWITCH.y);
+  r(STAIRS.x, STAIRS.y);
   for (const t of TILLS) {
     for (const [x, y] of tillCounter(t)) r(x, y);
     r(1, t.y); r(1, t.y + 1);
@@ -128,6 +130,7 @@ const CAT_DEFS = {
   produce: { name: 'Produce', icon: '🍎', license: { lvl: 6, cost: 280 } },
   bakery:  { name: 'Bakery',  icon: '🍞', license: { lvl: 8, cost: 350 } },
   frozen:  { name: 'Frozen',  icon: '🍨', license: { lvl: 10, cost: 480 } },
+  toys:    { name: 'Toys',    icon: '🧸', license: null },   // sold upstairs: the Toys floor is the licence (FLOORS)
 } satisfies Record<string, Category>;
 export type CatId = keyof typeof CAT_DEFS;
 export const CATS: Record<CatId, Category> = CAT_DEFS;
@@ -178,6 +181,12 @@ export const PRODUCTS = [
   P('icecream', 'Ice cream', '🍨', 'frozen', 2.0, 4.5, 12, 1, 2),
   P('pizza', 'Frozen pizza', '🍕', 'frozen', 3.0, 6.5, 6, 1, 3),
   P('dumpling', 'Dumplings', '🥟', 'frozen', 2.2, 4.8, 12, 11, 2),
+  P('teddy', 'Teddy bear', '🧸', 'toys', 4.0, 9.0, 6, 7, 2),
+  P('toy_car', 'Toy car', '🚗', 'toys', 2.2, 5.0, 6, 7, 2),
+  P('blocks', 'Building blocks', '🧱', 'toys', 3.0, 6.5, 6, 7, 3),
+  P('beach_ball', 'Beach ball', '🏐', 'toys', 1.2, 2.8, 12, 7, 1),
+  P('rubber_duck', 'Rubber duck', '🦆', 'toys', 0.6, 1.5, 12, 7, 1),
+  P('puzzle', 'Jigsaw puzzle', '🧩', 'toys', 2.5, 5.5, 6, 8, 2),
 ];
 export const PRODUCT_BY_ID: Record<string, Product> = Object.fromEntries(PRODUCTS.map(p => [p.id, p]));
 // How big each product is on a shelf: small things pack in (more per row, 3 deep),
@@ -191,6 +200,7 @@ export const SIZES: Record<'s' | 'm' | 'l', Size> = {
 const SIZE_OF: Record<string, 's' | 'l'> = {
   lolly: 's', candy: 's', choc: 's', soda: 's', juice: 's', apple: 's', tomato: 's', carrot: 's', avocado: 's', peanuts: 's', butter: 's', bagel: 's', croissant: 's',
   rice: 'l', flour: 'l', bread: 'l', baguette: 'l', pizza: 'l', popcorn: 'l',
+  rubber_duck: 's', teddy: 'l', blocks: 'l',
 };
 export const sizeOf = (id: string): Size => SIZES[SIZE_OF[id] || 'm'];
 // How many of a product fit on one row of a fixture.
@@ -210,6 +220,7 @@ const FIXTURE_DEFS = {
   produce: { name: 'Produce stand', w: 2, rows: 2, cap: 16, cats: ['produce'], cost: 480, lvl: 6, license: 'produce' },
   bread:   { name: 'Bread rack',    w: 2, rows: 3, cap: 10, cats: ['bakery'], cost: 360, lvl: 8, license: 'bakery' },
   freezer: { name: 'Chest freezer', w: 2, rows: 2, cap: 14, cats: ['frozen'], cost: 500, lvl: 10, license: 'frozen' },
+  toyshelf: { name: 'Toy shelf',    w: 2, rows: 3, cap: 8,  cats: ['toys'], cost: 380, lvl: 7 },
 } satisfies Record<string, FixtureDef>;
 export type FixtureType = keyof typeof FIXTURE_DEFS;
 export const FIXTURES: Record<FixtureType, FixtureDef> = FIXTURE_DEFS;
@@ -228,6 +239,18 @@ export const DECOR: Record<DecorType, DecorDef> = DECOR_DEFS;
 for (const f of Object.values(FIXTURES)) f.cost = k(f.cost);
 for (const d of Object.values(DECOR)) d.cost = k(d.cost);
 export const SELL_BACK = 0.5;
+
+// ---- Floors ---------------------------------------------------------------------------
+// The shop grows upwards too: each floor is bought once and sells its own categories. Fixtures go on
+// the floor that sells what they hold; the stairs (STAIRS, the same spot on every floor) join them, and
+// everyone pays at the tills on the ground floor. The floor list follows art-src/items.csv.
+export interface FloorDef { name: string; icon: string; cats: CatId[]; lvl: number; cost: number }
+export const FLOORS: FloorDef[] = [
+  { name: 'Grocery', icon: '🛒', cats: ['pantry', 'snacks', 'sweets', 'drinks', 'dairy', 'produce', 'bakery', 'frozen'], lvl: 1, cost: 0 },
+  { name: 'Toys', icon: '🧸', cats: ['toys'], lvl: 7, cost: k(1500) },
+];
+export const CLIMB_TIME = 1.2;   // seconds to go up or down a floor
+export const floorOfCat = (c: CatId): number => Math.max(0, FLOORS.findIndex(f => f.cats.includes(c)));
 
 // ---- Upgrades, staff, money ---------------------------------------------------------
 // levels[i] = value at tier i, costs[i] = price of tier i -> i+1, need[i] = player level for that step.

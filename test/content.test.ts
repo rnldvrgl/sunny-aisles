@@ -99,8 +99,13 @@ test('every product has art, and painted product sprites exist on a sheet', asyn
   const drawnBlock = art.slice(art.indexOf('const PRODUCTS_ART = {'));
   const drawn = new Set([...drawnBlock.slice(0, drawnBlock.indexOf('\n};')).matchAll(/^ {2}(\w+)\(g\)/gm)].map(m => m[1]));
   const sprites = new Set([...sheet.matchAll(/^ {2}(\w+): \[/gm)].map(m => m[1]));
-  const missing = PRODUCTS.filter(p => !prodSpr[p.id] && !drawn.has(p.id)).map(p => p.id);
-  assert.deepEqual(missing, [], 'products with no art yet (they show a plain packet with their emoji): add a sprite to PROD_SPR or a drawing to PRODUCTS_ART');
+  const pending = JSON.parse(art.match(/export const ART_PENDING = (\[[^\]]*\]);/)![1].replace(/'/g, '"')) as string[];
+  const missing = PRODUCTS.filter(p => !prodSpr[p.id] && !drawn.has(p.id) && !pending.includes(p.id)).map(p => p.id);
+  assert.deepEqual(missing, [], 'products with no art: add a sprite to PROD_SPR, a drawing to PRODUCTS_ART, or (while it is being painted) the id to ART_PENDING');
+  for (const id of pending) {
+    assert.ok(PRODUCT_BY_ID[id], `ART_PENDING names an unknown product ${id}`);
+    assert.ok(!prodSpr[id] && !drawn.has(id), `${id} has art now: take it off ART_PENDING`);
+  }
   for (const [id, sn] of Object.entries(prodSpr)) {
     assert.ok(PRODUCT_BY_ID[id], `PROD_SPR names an unknown product ${id}`);
     assert.ok(sprites.has(sn), `PROD_SPR: ${id} uses sprite ${sn}, which isn't in sheet.js`);

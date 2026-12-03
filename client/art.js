@@ -4,6 +4,9 @@
 import { hasSpr, sprCanvas, sprURL } from './sheet.js';
 
 const INK = '#5a3d2e';
+// Products waiting for their painting (docs/ART_REQUESTS.md): they show a plain packet with their emoji.
+// The content test checks every other product has art, and that these don't yet (so the list shrinks).
+export const ART_PENDING = ['teddy', 'toy_car', 'blocks', 'beach_ball', 'rubber_duck', 'puzzle'];
 // Products and icons that have a painting on the sprite sheet (the rest keep their drawn art).
 const PROD_SPR = { rice: 'p_sack', flour: 'p_flourbag', soup: 'p_can', coffee: 'p_coffee', oil: 'p_oil', honey: 'p_honey', pretzel: 'p_pretzel', peanuts: 'p_peanuts',
   lolly: 'p_lolly', choc: 'p_choc', candy: 'p_candy', soda: 'p_soda', boba: 'p_bubbletea', milk: 'p_milk', cheese: 'p_cheese', eggs: 'p_eggs', apple: 'p_apple',

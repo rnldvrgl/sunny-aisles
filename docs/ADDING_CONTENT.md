@@ -36,6 +36,18 @@ dropped (`pruneUnknown` in `shared/sim.ts`).
 Add it to `CAT_DEFS` (`name`, `icon`, `license: { lvl, cost }` or `null` for free). Give at least one fixture
 the category in its `cats`, and add products for it.
 
+## A floor
+
+Add it to `FLOORS` in `shared/data.ts` (`name`, `icon`, the `cats` it sells, `lvl`, `cost`), with its
+categories in `CAT_DEFS` (usually `license: null`: buying the floor is the licence), products, and a fixture
+whose `cats` are on that floor. Floors are bought in order; fixtures can only go on the floor that sells
+what they hold, and the stairs (`STAIRS`) join every floor.
+
+## A product still being painted
+
+Put its id in `ART_PENDING` in `client/art.js`: it shows a plain packet with its emoji, and the content
+test stops asking for it. Take it off when its sprite is in `PROD_SPR`.
+
 ## A fixture or decor piece
 
 - **Fixture:** `FIXTURE_DEFS` (`w` tiles wide, `rows`, `cap` per row, `cats` it holds, `cost`, `lvl`,

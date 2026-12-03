@@ -10,19 +10,24 @@ export interface Box { p: string; n: number }
 export interface Delivery extends Box { t: number }   // t: seconds until it reaches the pallet
 export interface Row { p: string | null; n: number }
 
-export interface Fixture { id: number; type: FixtureType; x: number; y: number; rows: Row[]; fresh?: boolean; rot?: number; name?: string }
-export interface Decor { id: number; type: DecorType; x: number; y: number; fresh?: boolean; rot?: number }
-export interface Mess { id: number; type: MessType; x: number; y: number; hp: number }
+// f is the floor (0 = ground, left out when 0); x, y are tiles on that floor.
+export interface Fixture { id: number; type: FixtureType; x: number; y: number; f?: number; rows: Row[]; fresh?: boolean; rot?: number; name?: string }
+export interface Decor { id: number; type: DecorType; x: number; y: number; f?: number; fresh?: boolean; rot?: number }
+export interface Mess { id: number; type: MessType; x: number; y: number; f?: number; hp: number }
 
-// Anything that walks tile to tile with bfs() paths.
-export interface Walker { x: number; y: number; fx: number; fy: number; _path?: XY[] }
+// Anything that walks tile to tile with bfs() paths. A trip to another floor walks to the stairs first
+// (_via holds the rest of the way), climbs for CLIMB_TIME, then carries on.
+export interface Walker {
+  x: number; y: number; fx: number; fy: number; f?: number; _path?: XY[];
+  _via?: { f: number; path: XY[] }; _climb?: number;
+}
 
 export type Accessory = 'none' | 'clip' | 'bow' | 'cap' | 'glasses';
 export interface Look { body?: 'girl' | 'boy'; skin?: number; hair?: number; hairColor?: string; eye?: string; apron?: string; shirt?: string; acc?: Accessory }
 
 export interface Player {
   id: string; name: string; color: string; look: Look | null;
-  x: number; y: number; fx: number; fy: number; ax: number; ay: number;
+  x: number; y: number; fx: number; fy: number; ax: number; ay: number; f?: number;
   emote: string | null; emoteT: number;
 }
 
@@ -85,6 +90,7 @@ export interface GameState {
   v: number; shopName: string;
   money: number; rep: number; day: number; time: number; phase: Phase; level: number; xp: number; record: number;
   prices: Record<string, number>; licenses: Record<CatId, boolean>; zone: number; lights: boolean;
+  floors?: number;   // how many floors the shop has (1 = just the ground floor)
   weather: Weather; eve: Record<string, 'done' | 'skip'>; basketsOut?: number;
   rush?: string;   // the rush hour going on right now ('' when calm)
   today?: { visits: PlannedVisit[] };   // the regulars who said they'd drop by today
@@ -103,7 +109,7 @@ export interface GameState {
   story: number; daily: DailyGoal[]; ach: Record<string, boolean>;
   stats: Stats; life: Life;
   events: GameEvent[];
-  _grid?: Uint8Array; _gridSig?: string; _missionT?: number;
+  _grids?: Record<number, { sig: string; g: Uint8Array }>; _missionT?: number;
 }
 
 // A saved game as found in storage: possibly an older version, so every field is optional.
