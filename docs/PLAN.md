@@ -56,15 +56,15 @@ Nothing from step 2 on deletes the 3D view until the 2D one covers the same thin
 
 ## Open questions
 
-1. **The item list.** The spreadsheet link
-   (`docs.google.com/spreadsheets/d/1KuxUP-4YJfbaMdX8U_rqL0jZ5h8i9GZkO2KvlS0oqDs`) needs sign-in, so it
-   can't be read yet. Share it as "Anyone with the link can view", or download the tab as CSV into
-   `art-src/items.csv`. It decides which floors come after Toys, and their order and prices.
+1. **The item list** is in: `art-src/items.csv`, from the user's spreadsheet (167 items in 18 categories),
+   plus 16 toys for the 2nd floor. Proposed floors: **1 Grocery** (pantry, snacks, drinks, cold drinks,
+   sweets, breakfast, dairy, ready meals, sauces, canned goods, fruits, vegetables, bakery, frozen, deli,
+   sushi), **2 Toys**, **3 Home & Care** (cleaning, personal care). Categories unlock with level and
+   licences on their floor, as aisles do today. The `floor` column in the CSV can be changed freely.
 2. **Renderer.** Recommended: keep **three.js** (already a dependency) with an orthographic camera and flat
    sprite layers: no new dependency, GPU drawing that stays fast on phones, and the sprite and texture code
    carries over. The alternative is plain Canvas 2D (simpler, but slower on phones with many sprites).
-3. **Floor order after Toys**, and whether a floor can sell several categories (for example Home & Kitchen
-   plus Stationery).
+3. **Floors:** is the proposed split (Grocery, Toys, Home & Care) right?
 
 ## Superseded
 
