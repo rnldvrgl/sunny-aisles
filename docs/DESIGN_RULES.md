@@ -5,8 +5,8 @@ All 2.5D world rendering, character sprites, props, UI, and HUD changes in **Sun
 ---
 
 ## 1. Visual Identity & Color Tokens
-- **Mood:** Warm, tactile, picture-book 2.5D cozy supermarket (HD-2D / Paper Mario / Unpacking aesthetic: illustrated `#5A3D2E`-outlined 2D characters and items standing inside a warm pastel isometric 3D shop).
-- **Primary Outline / Ink Color:** `#5A3D2E` (Warm Dark Brown). All 2D character sprites, items, currency, icons, and UI card borders use warm brown ink (`3–4 px` at `256 px` sprite scale)—never pure black (`#000000`).
+- **Mood:** Warm, tactile, picture-book 2.5D cozy supermarket (HD-2D / Paper Mario / Unpacking aesthetic: soft clay / vinyl-toy characters, pre-rendered as sprites, and `#5A3D2E`-outlined painted items, standing inside a warm pastel isometric 3D shop).
+- **Primary Outline / Ink Color:** `#5A3D2E` (Warm Dark Brown). Painted items, currency, icons, and UI card borders use warm brown ink (characters are clay renders with no outline; see §2.D) (`3–4 px` at `256 px` sprite scale)—never pure black (`#000000`).
 - **Surface & Card Palette:**
   - Primary Panel / Modal Card: `#FFF7EE` (Warm Cream) with `2px solid #E6D5C3` border
   - Secondary / Recessed Slot: `#F3E6D8` (Soft Oat)
@@ -48,11 +48,12 @@ Never rely on raw 2-frame texture swaps or instant `scale.x = -1` snaps—layer 
 ### C. Upright Cylindrical Billboarding & Grounding
 - **Cylindrical Y-Axis Lock:** Rotate sprite quads around the **Y-axis only** (`mesh.rotation.y = camera.rotation.y`) so sprites never tilt backward toward the floor.
 - **Contact Shadow Blob:** Render a soft dark-sepia oval shadow (`rgba(90, 61, 46, 0.22)`) flat on the floor (`y = 0.005`) directly beneath every character and floor prop.
-- **Crisp Edges:** Use `alphaTest: 0.5` and disable mipmaps (`generateMipmaps = false`, `minFilter = THREE.LinearFilter`) on high-res character textures so `#5A3D2E` outlines stay crisp without white halos.
+- **Crisp Edges:** Use `alphaTest: 0.5` and disable mipmaps (`generateMipmaps = false`, `minFilter = THREE.LinearFilter`) on high-res character textures so edges stay crisp without white halos.
 
 ### D. 3D Architecture vs. 2D Sprites
 - **3D Structural Shell:** Floors, walls, glass doors, shelves, fridges, checkout counters, and outdoor fixtures remain low-poly soft-matte 3D geometry.
-- **2D Surface & UI Assets:** All characters (players, customers, staff, shop cat), loose products on shelves/belts/bags, Philippine currency (`₱1000`–`25¢`), and UI/Build catalogue thumbnails use the `#5A3D2E`-outlined 2D sprite atlas.
+- **Characters: pre-rendered 3D sprites.** Players, customers, staff and the shop cat are soft clay / vinyl-toy figures rendered to sprite frames with **no outlines** (matte, soft studio light from the upper left, no cast shadow in the frame), sliced into the atlas and shown as upright Y-locked billboards with the rig above. Not real-time skeletal meshes, and not flat outlined drawings. Held props that a character carries (box, basket, mop, scanner, clipboard, bulb, bag) are clay too.
+- **2D Surface & UI Assets:** Loose products on shelves/belts/bags, Philippine currency (`₱1000`–`25¢`), and UI/Build catalogue thumbnails use the `#5A3D2E`-outlined painted sprite atlas.
 
 ---
 
