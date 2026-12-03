@@ -1367,6 +1367,14 @@ function layoutHUD() {
   const gap = innerHeight < 561 ? 8 : 14;
   { const dr = $('#dock-right').getBoundingClientRect(), jb = $('#jobs'); const b = Math.round(innerHeight - dr.top + gap); if (jb.dataset.bottom !== String(b)) { jb.dataset.bottom = b; jb.style.bottom = b + 'px'; } }
   const place = (el, top) => { top = Math.round(top); if (el.dataset.top !== String(top)) { el.dataset.top = top; el.style.top = top + 'px'; } };
+  { // on a narrow screen the goal card drops below the day bar instead of hiding under it
+    const g = $('#goal-card'), c = $('#hud-center').getBoundingClientRect(), key = `${innerWidth}x${innerHeight}:${Math.round(c.bottom)}:${g.offsetWidth}`;
+    if (g.dataset.fit !== key) {               // only re-measured when the screen or the bar changes
+      g.dataset.fit = key; g.style.top = ''; g.dataset.top = '';
+      const r = g.getBoundingClientRect();
+      if (r.width && r.left < c.right && r.right > c.left && r.top < c.bottom + gap) place(g, c.bottom + gap);
+    }
+  }
   const goal = $('#goal-card').getBoundingClientRect();
   const db = $('#delivery-banner');
   if (!db.classList.contains('hidden')) {
