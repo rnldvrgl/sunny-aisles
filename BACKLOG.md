@@ -4,6 +4,10 @@ Mirrors the open GitHub issues (P1 next, P2 soon, P3 later). Ideas from referenc
 
 ## Plan
 
+**2026-12-03: the game goes 2D, side-on, with floors.** The steps, decisions and open questions are in
+[docs/PLAN.md](docs/PLAN.md); the visual rules in [docs/DESIGN_RULES.md](docs/DESIGN_RULES.md); the art still
+needed in [docs/ART_REQUESTS.md](docs/ART_REQUESTS.md). The 3D items below (#7, #8, #20) are superseded by it.
+
 - **M0 foundations:** seeded sim, tests, CI (PR #25).
 - **M1 visuals:** soft 3D chibis and pastel sets (#7), React + shadcn UI (#19, draft PR #26).
 - **Gameplay polish:** merged to main on 2026-12-02 (PR #27): truck + delivery person, tap-to-stock, scan into a 3D bag, card terminal and register drawer, drag-the-money till count, jobs, product sizes, growing shop, turnable shelves, editable shelf names, basket pick-up and return, mop cleaning, 3D spills/footprints/trash, stockroom racks, painted product and character art (3D-rendered girl and staff). Draft PR #26 (React) now needs to be rebased onto main; PR #25 (M0) is still open.

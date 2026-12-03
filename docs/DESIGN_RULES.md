@@ -1,12 +1,14 @@
-# Sunny Aisles — 2.5D Visual, Animation & UI Design Rules
+# Sunny Aisles — 2D Visual, Animation & UI Design Rules
 
-All 2.5D world rendering, character sprites, props, UI, and HUD changes in **Sunny Aisles** must strictly follow this design system. Never introduce generic SaaS/Tailwind aesthetics, harsh drop shadows, sharp corners, or ungrounded paper-flipping cutouts.
+All world rendering, character sprites, props, UI, and HUD changes in **Sunny Aisles** must follow this design system. Never introduce generic SaaS/Tailwind aesthetics, harsh drop shadows, sharp corners, or 3D geometry in the world.
+
+Decided 2026-12-03: the game is **2D**. The shop is seen side-on, like a dollhouse cut open, and the camera only pans and zooms. The plan for getting there is `docs/PLAN.md`.
 
 ---
 
 ## 1. Visual Identity & Color Tokens
-- **Mood:** Warm, tactile, picture-book 2.5D cozy supermarket (HD-2D / Paper Mario / Unpacking aesthetic: soft clay / vinyl-toy characters, pre-rendered as sprites, and `#5A3D2E`-outlined painted items, standing inside a warm pastel isometric 3D shop).
-- **Primary Outline / Ink Color:** `#5A3D2E` (Warm Dark Brown). Painted items, currency, icons, and UI card borders use warm brown ink (characters are clay renders with no outline; see §2.D) (`3–4 px` at `256 px` sprite scale)—never pure black (`#000000`).
+- **Mood:** Warm, tactile, picture-book cozy supermarket: hand-painted 2D characters, shelves and products in a pastel shop seen from the side, floor above floor.
+- **Primary Outline / Ink Color:** `#5A3D2E` (Warm Dark Brown). Characters, items, currency, icons, shop furniture and UI card borders use warm brown ink (`3–4 px` at `256 px` sprite scale), never pure black (`#000000`).
 - **Surface & Card Palette:**
   - Primary Panel / Modal Card: `#FFF7EE` (Warm Cream) with `2px solid #E6D5C3` border
   - Secondary / Recessed Slot: `#F3E6D8` (Soft Oat)
@@ -22,38 +24,35 @@ All 2.5D world rendering, character sprites, props, UI, and HUD changes in **Sun
 
 ---
 
-## 2. 2.5D World & Character Rendering Rules (HD-2D Billboard System)
+## 2. The World: a Side-On 2D Shop
 
-### A. 4-Diagonal Screen-Space Facing
-Because the supermarket camera is angled isometrically, movement travels along screen diagonals. Characters must support **4 diagonal facings** (`bottom-right`, `bottom-left`, `top-right`, `top-left`) resolved relative to the camera:
-- **Base Drawn Angles:**
-  - `front_right` (3/4 front facing right) → **Bottom-Right** (`forwardDot <= 0, rightDot >= 0`).
-  - `front_left` → horizontal mirror (`scale.x = -1`) of `front_right` → **Bottom-Left** (`forwardDot <= 0, rightDot < 0`).
-  - `back_right` (3/4 back facing right) → **Top-Right** (`forwardDot > 0, rightDot >= 0`).
-  - `back_left` → horizontal mirror (`scale.x = -1`) of `back_right` → **Top-Left** (`forwardDot > 0, rightDot < 0`).
-- **Camera-Relative Projection:** Project `(facingX, facingZ)` onto the camera's horizontal `camForward` and `camRight` vectors so camera rotation/panning keeps facings accurate.
-- **Facing Hysteresis:** Apply a deadzone (`dotThreshold = 0.08`) before switching facings so characters moving near a diagonal boundary never flicker.
+### A. Layout
+- **Side view, no perspective.** The shop is a cross-section: we look straight at it from the street, with the front wall cut away. There is no camera tilt, no turning and no isometric angle. Everything is flat painted layers.
+- **Floors stack upwards.** Each floor is a horizontal strip with a floor line people walk along, a back wall where shelves stand, and a ceiling. Floors are joined by stairs (and later a small lift). The ground floor holds the entrance, the checkouts and groceries; upper floors are bought as upgrades and each sells its own range (the 2nd floor is **Toys**). Floor list: `docs/PLAN.md`.
+- **The shop grows sideways.** Buying an extension pushes the right wall out; every floor gets wider together.
+- **Depth inside a floor** comes from layers, not 3D: back wall, shelves against it, the walking lane, and an optional low front row (baskets, crates, displays) that people pass behind. Characters are sorted by their lane, so nobody stands "inside" a shelf.
+- **Outside:** a street strip at the bottom (pavement, delivery truck, passers-by) and sky and rooftops behind the top floor, with a gentle parallax.
 
-### B. Anti-Flipping Motion Pipeline (Decoupled Sprite FPS vs. 60 FPS Rig)
-Never rely on raw 2-frame texture swaps or instant `scale.x = -1` snaps—layer 60 FPS procedural spring motion over low-FPS sprite frames:
-1. **4-Step Walk Sequence (Using 3 Drawings):** Run sprite texture frames at **8–10 FPS** (`stepDuration = 0.11s`, scaled to walk speed) in a 4-step passing loop: `walk_a` → `idle` (passing pose) → `walk_b` → `idle` (passing pose).
-2. **Fixed-Canvas Pivot Alignment:** Pad every frame of a character onto an identical fixed cell size (e.g., `256×256 px`) with the anchor pivot at bottom-center `(0.5, 0.0)` and identical shoe baseline so heads never jitter left/right across frames.
-3. **60 FPS Squash, Stretch & Arc:**
-   - **Idle Breathing:** Gentle sine wave on `scaleY` (`0.985 → 1.015`) with inverse `scaleX` (`1.01 → 0.99`).
-   - **Walk Hop & Impact:** Parabolic vertical arc (`Math.abs(Math.sin(walkPhase)) * 0.06` world units) with foot-plant squash (`scaleY = 0.94, scaleX = 1.05`) on `walk_a`/`walk_b` and apex stretch (`scaleY = 1.04, scaleX = 0.97`) on `idle`.
-   - **Forward Lean:** Ease `rotation.z` (`±0.04 rad` / `±2.5°`) into the horizontal movement direction.
-4. **Damped "Paper Turn" Flip (`0.12s`):** When flipping left/right, tween `scale.x` from `1.0 → 0.15` over `0.06s`, swap the horizontal flip at the narrowest point, and spring back `0.15 → 1.04 → 1.0` over `0.06s`.
-5. **Detached Held Props & Footstep Dust:** Render held items (boxes, baskets, scanners, mops) as child sprites slightly forward in Z (`+0.02`) with a `1–2 frame` spring bobbing lag, and emit tiny fading dust puffs at the shoes on each step impact.
+### B. Camera
+- **Pan and zoom only.** Drag to pan (horizontally along the shop, vertically between floors); pinch or mouse wheel to zoom, from one floor filling the screen to the whole building. Double-tap a floor to frame it.
+- **Follow:** the camera eases after your character when you walk off screen, and stops at the building's edges (never shows empty space past the walls or under the street).
+- **Right-click** never opens the browser menu in the game, and does nothing else.
 
-### C. Upright Cylindrical Billboarding & Grounding
-- **Cylindrical Y-Axis Lock:** Rotate sprite quads around the **Y-axis only** (`mesh.rotation.y = camera.rotation.y`) so sprites never tilt backward toward the floor.
-- **Contact Shadow Blob:** Render a soft dark-sepia oval shadow (`rgba(90, 61, 46, 0.22)`) flat on the floor (`y = 0.005`) directly beneath every character and floor prop.
-- **Crisp Edges:** Use `alphaTest: 0.5` and disable mipmaps (`generateMipmaps = false`, `minFilter = THREE.LinearFilter`) on high-res character textures so edges stay crisp without white halos.
+### C. Characters (painted 2D sprites)
+- **Views:** `side` (facing right; left is the mirror), `front` (facing us: idle, at the till, talking), `back` (facing the shelf: browsing, stocking). Walking is always `side`.
+- **Walk:** a 4-step cycle at 8–10 drawings a second (`walk_a` → `side` idle as the passing pose → `walk_b` → passing), `0.11 s` a step scaled to walking speed.
+- **60 fps rig over the drawings** (no raw two-frame flicker):
+  - **Idle breathing:** `scaleY 0.985 → 1.015` with inverse `scaleX 1.01 → 0.99`.
+  - **Walk hop:** a soft arc per step (`|sin(phase)| × 6%` of body height), squash on contact (`scaleY 0.94, scaleX 1.05`), stretch when passing (`scaleY 1.04, scaleX 0.97`).
+  - **Lean:** ease rotation `±0.04 rad` into the walking direction.
+  - **Turn:** reversing direction is a `0.12 s` damped flip (`scaleX 1 → 0.15`, swap at the narrowest, spring `0.15 → 1.04 → 1`). Turning to `front` or `back` is a quick cross-fade, not a flip.
+  - **Held props** (box, basket, scanner, mop, clipboard, bulb, bag) are separate sprites on a hand point, following the body one or two frames late. **Footstep dust** puffs at each contact.
+- **Fixed-canvas pivot:** every frame of a character sits on the same cell size with the pivot at bottom-centre and the same shoe baseline, so heads never jump between frames.
+- **Grounding:** a soft sepia contact shadow (`rgba(90, 61, 46, 0.22)`) under every character and floor prop, on the floor line.
+- **Crisp edges:** no mipmaps on character textures, alpha test `0.5`, so the brown outline stays clean with no white halo.
 
-### D. 3D Architecture vs. 2D Sprites
-- **3D Structural Shell:** Floors, walls, glass doors, shelves, fridges, checkout counters, and outdoor fixtures remain low-poly soft-matte 3D geometry.
-- **Characters: pre-rendered 3D sprites.** Players, customers, staff and the shop cat are soft clay / vinyl-toy figures rendered to sprite frames with **no outlines** (matte, soft studio light from the upper left, no cast shadow in the frame), sliced into the atlas and shown as upright Y-locked billboards with the rig above. Not real-time skeletal meshes, and not flat outlined drawings. Held props that a character carries (box, basket, mop, scanner, clipboard, bulb, bag) are clay too.
-- **2D Surface & UI Assets:** Loose products on shelves/belts/bags, Philippine currency (`₱1000`–`25¢`), and UI/Build catalogue thumbnails use the `#5A3D2E`-outlined painted sprite atlas.
+### D. Everything is painted
+- Shop structure (walls, floors, stairs, windows, doors, awnings), fixtures (shelves, fridges, freezers, checkouts, toy displays), decor, products on shelves, Philippine currency (`₱1000`–`25¢`), Build catalogue thumbnails and UI icons all come from the `#5A3D2E`-outlined painted atlas. No 3D models anywhere.
 
 ---
 
@@ -62,8 +61,11 @@ Never rely on raw 2-frame texture swaps or instant `scale.x = -1` snaps—layer 
 - **Z-Index Stack:** `z-world-label: 5` < `z-hud: 20` < `z-modal-backdrop: 40` < `z-modal: 50`.
 - **HUD Safe Zones (`12px` edge margin):**
   - **Top-Left:** Pause button + Star Level bar + `NEXT GOAL` card (`max-width: 240px`).
-  - **Top-Center:** `Day · Status` pill + primary phase button (`End the day` / `Open shop`) + customer counter bar underneath.
+  - **Top-Center:** one cream capsule holding the `Day · Status` and the primary phase button (`Open shop` coral / `End the day` lavender) as a pill inside it, with the customer counter bar (same full-pill shape) underneath.
   - **Top-Right:** Peso wallet pill + `0/20` box capacity pill stacked right-aligned.
-  - **Mid-Left Vertical Rail:** `Goals`, `Today`, `Mail` tiles (`top >= 135px`). World-space stockroom pills (`Stockroom / 20 boxes`) must stay anchored in 3D world space below `z-hud` and never collide with the left rail.
+  - **Mid-Left Vertical Rail:** `Goals`, `Today`, `Mail` tiles (`top >= 135px`).
+  - **Right edge, mid-height:** the floor switcher (one round button per floor, current floor highlighted), once a second floor exists.
   - **Bottom Docks:** `Till` & `Wholesaler` (bottom-left); `Staff`, `Notebook`, `Build` (bottom-right) with `Closing jobs` stacked above (`bottom: 96px`).
+- **World labels** (shelf names, stockroom pill, speech bubbles, name tags) stay pinned to their spot in the shop below `z-hud` and never collide with the rails.
+- **Tap targets:** 44 px or larger, mobile first.
 - **Modals:** `#FFF7EE` cream card, `3px solid #5A3D2E` border, `border-radius: 20px`, `#6AAFE6` header bar with coral `×` button, folder tabs, and a **fixed padded footer bar** so bottom status text (`11/50 goals complete`) never clips.
