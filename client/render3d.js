@@ -2,6 +2,7 @@
 // (shelf, till, edit). Everything is built from code — no model files.
 import * as THREE from 'three';
 import * as D from '../shared/data.ts';
+import { floorView } from '../shared/sim.ts';
 import { productCanvas } from './art.js';
 import { sprCanvas, hasSpr, sprScale } from './sheet.js';
 import { drawChibi, drawCat, PROPS, ART, SKIN, HAIR_COLORS, EYE_COLORS, CW, CH } from './sprites.js';
@@ -163,6 +164,7 @@ const PAL = {
   wood:    { body: '#d9a46c', trim: '#8fcfb5', board: '#f0c993' },
   wide:    { body: '#f5b8c4', trim: '#fff3f5', board: '#ffe1e7' },
   bread:   { body: '#b98557', trim: '#f3d9a6', board: '#d6a46f' },
+  toyshelf: { body: '#9fc8ef', trim: '#ffd166', board: '#e3f0fb' },
 };
 
 export function buildFixtureModel(type) {
@@ -170,7 +172,7 @@ export function buildFixtureModel(type) {
   const g = new THREE.Group();
   const rows = [];
   const xr = [-w / 2 + 0.22, w / 2 - 0.22];
-  if (type === 'wood' || type === 'wide' || type === 'bread') {
+  if (type === 'wood' || type === 'wide' || type === 'bread' || type === 'toyshelf') {
     const c = PAL[type];
     g.add(box(w - 0.04, 0.14, 0.86, c.body, 0, 0.07, 0));
     g.add(box(w - 0.04, 1.75, 0.06, c.body, 0, 0.9, -0.4));
@@ -1098,6 +1100,7 @@ export class World {
     door.userData.pick = { kind: 'stockroom' };
     S.add(door); this.pickables.push(door);
     const ssign = sprite(label('📦 Stockroom'), 0.28); ssign.position.set(1.25, 2.45, sd.y + 0.5); S.add(ssign);
+    this.groundOnly = [door, ssign];
     this.stockLabel = sprite(null, 0.24); this.stockLabel.position.set(1.3, 2.15, sd.y + 0.5); S.add(this.stockLabel);
 
     // Pallet for deliveries
@@ -1158,6 +1161,18 @@ export class World {
 
     // Tills
     this.tills = D.TILLS.map((T, i) => this.buildTill(T, i));
+    this.groundOnly.push(bed, this.bowl, this.pallet, this.palletLabel, this.lightSwitch, this.switchLabel, this.cat.root, ...this.tills.flatMap(T => [T.g, T.lab]));
+    if (this.basketStack) this.groundOnly.push(this.basketStack);
+    // The stairs by the back wall (once there's a floor above): wooden steps rising into the wall.
+    const ST = D.STAIRS, stairs = new THREE.Group();
+    for (let k = 0; k < 5; k++) stairs.add(box(0.9, 0.16 * (k + 1), 0.22, k % 2 ? '#c58f5a' : '#d9a066', 0, 0.08 * (k + 1), 0.45 - k * 0.22));
+    stairs.add(box(0.05, 1.1, 1.2, '#8a5a3b', -0.47, 0.75, 0));
+    stairs.position.set(ST.x + 0.5, 0, ST.y + 0.25);
+    stairs.userData.pick = { kind: 'stairs' };
+    stairs.visible = false;
+    S.add(stairs); this.pickables.push(stairs);
+    this.stairs = stairs;
+    this.stairsSign = sprite(null, 0.26); this.stairsSign.position.set(ST.x + 0.5, 2.0, ST.y + 0.6); this.stairsSign.visible = false; S.add(this.stairsSign);
 
     // Selected-row highlight (shelf view)
     this.rowGlow = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.36), new THREE.MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: 0.45, depthWrite: false }));
@@ -1363,7 +1378,7 @@ export class World {
         // enough spots for the smallest products; each row is laid out for whatever it holds
         const maxSlots = Math.round(D.FIXTURES[f.type].cap * 1.6) + 2;
         F.layoutKey = [];
-        const shelfLike = ['wood', 'wide', 'bread', 'cooler', 'fridge'].includes(f.type);
+        const shelfLike = ['wood', 'wide', 'bread', 'cooler', 'fridge', 'toyshelf'].includes(f.type);
         m.rows.forEach((r, i) => {
           const nx = m.rows[i + 1];
           r.clear = nx && Math.abs(nx.z - r.z) < 0.1 ? nx.y - r.y - 0.06 : shelfLike ? 0.44 : 0.56;
@@ -1534,7 +1549,21 @@ export class World {
   }
 
   // ---------------- per-frame sync
+  // Draw the floor the viewer is on (ctx.floor): only its things and people; the till, pallet, cat and the
+  // rest of the downstairs furniture hide upstairs. (The 2D side view replaces this; see docs/PLAN.md.)
   update(s, ctx, dt) {
+    const floor = ctx.floor || 0, n = s.floors || 1;
+    this.viewFloor = floor;
+    this.drawFloor(floorView(s, floor), ctx, dt);
+    for (const o of this.groundOnly) if (floor) o.visible = false;
+    if (floor) this.catBubble.visible = false;
+    this.stairs.visible = n > 1;
+    if (n > 1) {
+      const to = floor + 1 < n ? floor + 1 : 0, F = D.FLOORS[to];
+      setSprite(this.stairsSign, label(`${to > floor ? '⬆' : '⬇'} ${F.icon} ${F.name}`), 0.26);
+    } else this.stairsSign.visible = false;
+  }
+  drawFloor(s, ctx, dt) {
     this.t += dt; this._dt = dt;
     this.resize();
     const t = this.t;
@@ -2040,6 +2069,9 @@ export class World {
     const hits = this.raycaster.intersectObjects(this.pickables, true);
     for (const h of hits) {
       let o = h.object;
+      let shown = true;
+      for (let a = h.object; a; a = a.parent) if (!a.visible) { shown = false; break; }
+      if (!shown) continue;
       while (o && !o.userData.pick) o = o.parent;
       if (o) { this.lastPicked = o; return o.userData.pick; }
     }
