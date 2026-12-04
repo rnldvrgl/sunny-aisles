@@ -1,8 +1,8 @@
-# Sunny Aisles — 2.5D Visual, Animation & UI Design Rules
+# Sunny Aisles — Matte Toon 3D Visual, Animation & UI Design Rules
 
-All world rendering, character sprites, props, UI, and HUD changes in **Sunny Aisles** must follow this design system. Never introduce generic SaaS/Tailwind aesthetics, harsh drop shadows, sharp corners, or 3D models in the world (the world is painted 2D sprites in a tilted 2.5D view).
+All world rendering, character sprites, props, UI, and HUD changes in **Sunny Aisles** must follow this design system. Never introduce generic SaaS/Tailwind aesthetics, harsh drop shadows, sharp corners, or shiny / plastic 3D (the world is matte toon 3D: soft cel shading, brown outline, no specular highlights).
 
-Decided 2026-12-04: the shop is **2.5D painted**, framed like *Fresh Today: Cozy Supermarket*: a fixed camera raised in front of the shop and tilted down into it, a deep floor in perspective, painted 2D sprites standing upright on it. The camera pans and zooms but never turns. (This replaces the flat side-on view of 2026-12-03.) The plan: `docs/PLAN.md`.
+Decided 2026-12-04: the shop is **matte toon 3D**, framed like *Fresh Today: Cozy Supermarket*: a fixed camera raised in front of the shop and tilted down into it, a deep floor in perspective, chibi 3D characters and 3D fixtures with soft cel shading and a warm brown outline. The camera pans and zooms but never turns. (This replaces the flat side-on view of 2026-12-03 and the painted boards of the first tilted pass, which read as paper.) The plan: `docs/PLAN.md`.
 
 ---
 
@@ -24,7 +24,7 @@ Decided 2026-12-04: the shop is **2.5D painted**, framed like *Fresh Today: Cozy
 
 ---
 
-## 2. The World: a 2.5D Painted Shop
+## 2. The World: a Matte Toon 3D Shop
 
 ### A. Layout
 - **A tilted view into the shop.** The front wall is open; we look in from above head height, tilted down about 35°, with gentle perspective (a low field of view). The floor reads as a deep area: rows further back are higher on the screen and smaller, the back wall furthest away. No isometric angle and no turning.
@@ -39,7 +39,15 @@ Decided 2026-12-04: the shop is **2.5D painted**, framed like *Fresh Today: Cozy
 - **Close-ups** (a shelf, the till, Build mode) move the same camera in and frame the thing, as Fresh Today does.
 - **Right-click** never opens the browser menu in the game, and does nothing else.
 
-### C. Sprites in the tilted view
+### C. Matte toon 3D
+- **Shading:** `MeshToonMaterial` with a 2–3 step gradient (soft, warm shadow side, never black), one warm key light and a soft fill. **No specular, no metalness, no reflections.**
+- **Outline:** a warm brown (`#5A3D2E`) ink outline on characters and furniture (inverted hull), thin enough to read as a drawing.
+- **Shapes:** rounded, chunky, toy-like; rounded boxes over sharp edges. Pastel palette (§1).
+- **Characters:** chibi proportions (head about 40% of the height), simple rounded body and limbs, a painted face (eyes, blush, mouth) on the head; hair, skin, shirt and apron from the character creator. Animated in code: walk (limb swing, a small bob), idle breathing, browse, carry, pay.
+- **Painted art as textures:** product packs (little 3D boxes, jars and bags with the painted art on the front), signs, money, faces and the UI keep the `#5A3D2E`-outlined painted style.
+- **Grounding:** soft contact shadows on the floor under everyone and everything.
+
+### C2. (Superseded) painted boards in the tilted view
 - Fixtures, characters, products and props are **upright painted boards standing on the floor**, bottom edge on the floor, sorted by depth. Because the camera never turns, a board always shows its painted front.
 - **Contact shadows** sit flat on the floor under every board, so things look grounded, not pasted on.
 - **Fixture art** is painted at the camera's angle where we have it (tops of tables, freezers and shelves visible); until then the straight-on paintings are used.
