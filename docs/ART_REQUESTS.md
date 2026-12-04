@@ -1,6 +1,8 @@
 # Art requests: every sprite the 2D shop needs (Gemini prompts)
 
-The game is going 2D side-on with floors (`docs/PLAN.md`, `docs/DESIGN_RULES.md`). This is the full list
+**2026-12-04:** the shop is now a 2.5D painted view (a fixed camera tilted ~35° down into the shop, like Fresh Today; `docs/PLAN.md` step 5, `docs/DESIGN_RULES.md` §2). Characters and products work as they are. Fixtures, floor and walls look best repainted **at the camera's angle**: seen from the front and a little above, so table tops, freezer lids and shelf tops show. Until then the straight-on paintings below are used. Add to any fixture or building prompt: *"seen from the front and slightly above (about 35 degrees down), top surface visible, no perspective distortion"*.
+
+The game was going 2D side-on with floors (`docs/PLAN.md`, `docs/DESIGN_RULES.md`). This is the full list
 of sprite sheets still to make, in the order worth generating them, each with a ready-to-paste prompt.
 The item list behind the products is `art-src/items.csv`: the user's 167 checklist items plus 16 toys for
 the 2nd floor. 31 of them already have painted art; the other 152 are below. Updated 2026-12-03.

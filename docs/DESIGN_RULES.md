@@ -1,13 +1,13 @@
-# Sunny Aisles — 2D Visual, Animation & UI Design Rules
+# Sunny Aisles — 2.5D Visual, Animation & UI Design Rules
 
-All world rendering, character sprites, props, UI, and HUD changes in **Sunny Aisles** must follow this design system. Never introduce generic SaaS/Tailwind aesthetics, harsh drop shadows, sharp corners, or 3D geometry in the world.
+All world rendering, character sprites, props, UI, and HUD changes in **Sunny Aisles** must follow this design system. Never introduce generic SaaS/Tailwind aesthetics, harsh drop shadows, sharp corners, or 3D models in the world (the world is painted 2D sprites in a tilted 2.5D view).
 
-Decided 2026-12-03: the game is **2D**. The shop is seen side-on, like a dollhouse cut open, and the camera only pans and zooms. The plan for getting there is `docs/PLAN.md`.
+Decided 2026-12-04: the shop is **2.5D painted**, framed like *Fresh Today: Cozy Supermarket*: a fixed camera raised in front of the shop and tilted down into it, a deep floor in perspective, painted 2D sprites standing upright on it. The camera pans and zooms but never turns. (This replaces the flat side-on view of 2026-12-03.) The plan: `docs/PLAN.md`.
 
 ---
 
 ## 1. Visual Identity & Color Tokens
-- **Mood:** Warm, tactile, picture-book cozy supermarket: hand-painted 2D characters, shelves and products in a pastel shop seen from the side, floor above floor.
+- **Mood:** Warm, tactile, picture-book cozy supermarket: hand-painted 2D characters, shelves and products in a pastel shop seen from the front and a little above, like looking into a toy shop through its open front.
 - **Primary Outline / Ink Color:** `#5A3D2E` (Warm Dark Brown). Characters, items, currency, icons, shop furniture and UI card borders use warm brown ink (`3–4 px` at `256 px` sprite scale), never pure black (`#000000`).
 - **Surface & Card Palette:**
   - Primary Panel / Modal Card: `#FFF7EE` (Warm Cream) with `2px solid #E6D5C3` border
@@ -24,21 +24,27 @@ Decided 2026-12-03: the game is **2D**. The shop is seen side-on, like a dollhou
 
 ---
 
-## 2. The World: a Side-On 2D Shop
+## 2. The World: a 2.5D Painted Shop
 
 ### A. Layout
-- **Side view, no perspective.** The shop is a cross-section: we look straight at it from the street, with the front wall cut away. There is no camera tilt, no turning and no isometric angle. Everything is flat painted layers.
-- **Floors stack upwards.** Each floor is a horizontal strip with a floor line people walk along, a back wall where shelves stand, and a ceiling. Floors are joined by stairs (and later a small lift). The ground floor holds the entrance, the checkouts and groceries; upper floors are bought as upgrades and each sells its own range (the 2nd floor is **Toys**). Floor list: `docs/PLAN.md`.
-- **The shop grows sideways.** Buying an extension pushes the right wall out; every floor gets wider together.
-- **Depth inside a floor** comes from layers, not 3D: back wall, shelves against it, the walking lane, and an optional low front row (baskets, crates, displays) that people pass behind. Characters are sorted by their lane, so nobody stands "inside" a shelf.
-- **Outside:** a street strip at the bottom (pavement, delivery truck, passers-by) and sky and rooftops behind the top floor, with a gentle parallax.
+- **A tilted view into the shop.** The front wall is open; we look in from above head height, tilted down about 35°, with gentle perspective (a low field of view). The floor reads as a deep area: rows further back are higher on the screen and smaller, the back wall furthest away. No isometric angle and no turning.
+- **Rows across the depth.** Back wall (tall shelves and fridges), an aisle, an island row of shorter displays, an aisle, a low front row (displays, baskets, the cat's corner). Everything faces the camera; customers shop from the aisle in front of a fixture. Shorter fixtures in the island row keep the back wall in view.
+- **One floor in view at a time.** Each floor is its own room (Supermarket, Toy Store, Home & Kitchen, Café & Bakery), switched by tabs. The back and side walls frame it; the doorway to the stairs or lift is at the end of the floor.
+- **The shop grows sideways.** Buying an extension pushes the right wall out on every floor.
+- **Outside:** through the open front you see a strip of pavement and street at the bottom of the screen (delivery truck, passers-by).
 
 ### B. Camera
-- **Pan and zoom only.** Drag to pan (horizontally along the shop, vertically between floors); pinch or mouse wheel to zoom, from one floor filling the screen to the whole building. Double-tap a floor to frame it.
-- **Follow:** the camera eases after your character when you walk off screen, and stops at the building's edges (never shows empty space past the walls or under the street).
+- **Pan and zoom only, never turn.** Drag to pan along the shop (and a little in depth); pinch or the mouse wheel to zoom from a close look at a few shelves to the whole floor. Tapping empty floor slides the camera there. On a PC, WASD / arrows pan and `+` / `-` zoom.
+- **No walking player character**, so nothing to follow: the view starts at the door end, and stops at the room's walls (never shows empty space past them).
+- **Close-ups** (a shelf, the till, Build mode) move the same camera in and frame the thing, as Fresh Today does.
 - **Right-click** never opens the browser menu in the game, and does nothing else.
 
-### C. Characters (painted 2D sprites)
+### C. Sprites in the tilted view
+- Fixtures, characters, products and props are **upright painted boards standing on the floor**, bottom edge on the floor, sorted by depth. Because the camera never turns, a board always shows its painted front.
+- **Contact shadows** sit flat on the floor under every board, so things look grounded, not pasted on.
+- **Fixture art** is painted at the camera's angle where we have it (tops of tables, freezers and shelves visible); until then the straight-on paintings are used.
+
+### D. Characters (painted 2D sprites)
 - **Views:** `side` (facing right; left is the mirror), `front` (facing us: idle, at the till, talking), `back` (facing the shelf: browsing, stocking). Walking is always `side`.
 - **Walk:** a 4-step cycle at 8–10 drawings a second (`walk_a` → `side` idle as the passing pose → `walk_b` → passing), `0.11 s` a step scaled to walking speed.
 - **60 fps rig over the drawings** (no raw two-frame flicker):
@@ -48,10 +54,10 @@ Decided 2026-12-03: the game is **2D**. The shop is seen side-on, like a dollhou
   - **Turn:** reversing direction is a `0.12 s` damped flip (`scaleX 1 → 0.15`, swap at the narrowest, spring `0.15 → 1.04 → 1`). Turning to `front` or `back` is a quick cross-fade, not a flip.
   - **Held props** (box, basket, scanner, mop, clipboard, bulb, bag) are separate sprites on a hand point, following the body one or two frames late. **Footstep dust** puffs at each contact.
 - **Fixed-canvas pivot:** every frame of a character sits on the same cell size with the pivot at bottom-centre and the same shoe baseline, so heads never jump between frames.
-- **Grounding:** a soft sepia contact shadow (`rgba(90, 61, 46, 0.22)`) under every character and floor prop, on the floor line.
+- **Grounding:** a soft sepia contact shadow (`rgba(90, 61, 46, 0.22)`) under every character and floor prop, lying flat on the floor.
 - **Crisp edges:** no mipmaps on character textures, alpha test `0.5`, so the brown outline stays clean with no white halo.
 
-### D. Everything is painted
+### E. Everything is painted
 - Shop structure (walls, floors, stairs, windows, doors, awnings), fixtures (shelves, fridges, freezers, checkouts, toy displays), decor, products on shelves, Philippine currency (`₱1000`–`25¢`), Build catalogue thumbnails and UI icons all come from the `#5A3D2E`-outlined painted atlas. No 3D models anywhere.
 
 ---
