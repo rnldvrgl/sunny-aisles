@@ -101,20 +101,20 @@ bell_pepper,Pepper,Vegetables,1,
 onions,Onions,Vegetables,1,
 mushrooms,Mushrooms,Vegetables,1,
 eggplant,Eggplants,Vegetables,1,
-bread,Bread,Bakery,1,p_bread
-sandwich_bread,Sandwich bread,Bakery,1,
-wholewheat,Whole wheat bread,Bakery,1,
-rye,Rye bread,Bakery,1,
-garlic_bread,Garlic bread,Bakery,1,
-burger_buns,Burger buns,Bakery,1,
-brioche,Brioche buns,Bakery,1,
-baguette,Baguette,Bakery,1,p_baguette
-pita,Pita bread,Bakery,1,
-ciabatta,Ciabatta,Bakery,1,
-breadsticks,Breadsticks,Bakery,1,
-raisin_bun,Raisin bun,Bakery,1,
-bagel,Cream bagel,Bakery,1,p_bagel
-pancakes,Pancakes,Bakery,1,
+bread,Bread,Bakery,4,p_bread
+sandwich_bread,Sandwich bread,Bakery,4,
+wholewheat,Whole wheat bread,Bakery,4,
+rye,Rye bread,Bakery,4,
+garlic_bread,Garlic bread,Bakery,4,
+burger_buns,Burger buns,Bakery,4,
+brioche,Brioche buns,Bakery,4,
+baguette,Baguette,Bakery,4,p_baguette
+pita,Pita bread,Bakery,4,
+ciabatta,Ciabatta,Bakery,4,
+breadsticks,Breadsticks,Bakery,4,
+raisin_bun,Raisin bun,Bakery,4,
+bagel,Cream bagel,Bakery,4,p_bagel
+pancakes,Pancakes,Bakery,4,
 icecream,Ice creams,Frozen,1,p_icecream
 ice_lolly,Ice lollies,Frozen,1,
 fries,Fries,Frozen,1,

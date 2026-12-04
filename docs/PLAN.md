@@ -55,7 +55,16 @@ React HUD and panels, saves, tests and CI, the 2D renderer and sprites. The game
 How floors work:
 - Tabs on the HUD switch which floor you see, one floor at a time.
 - Customers go between floors by the stairs or lift at the end of the floor. They vanish there and come out on the next floor.
-- Each floor can have its own till; the first one is free. That way you don't have to switch floors to take payment for toys.
+- **Each floor sells its own categories,** and no category is sold on two floors:
+  - Supermarket: pantry, snacks, drinks, cold drinks, sweets, breakfast, dairy, ready meals, sauces, canned goods, fruit, vegetables, frozen, deli, sushi.
+  - Toy Store: toys.
+  - Home & Kitchen: cleaning, personal care.
+  - Café & Bakery: bakery, with café items to come.
+  The list is in `art-src/items.csv`.
+- **Tills:**
+  - You buy and place tills yourself in Build mode, like any fixture: up to **4 in the whole shop**.
+  - Put them all on one floor or spread them over floors as you like.
+  - Customers pay at a till on the floor they're on, or go to the nearest floor that has one.
 - A badge on a tab shows a queue or an empty shelf on that floor.
 
 **The day.**
@@ -85,7 +94,7 @@ Each step is its own small commits on `dev`, with tests, and leaves the game pla
 | **2. 2D renderer** | `client/render2d.js`: orthographic camera, painted building, sprite fixtures and characters, shelf, till and Build close-ups (from the last plan) | ✔ 2026-12-04 (steady facing: `65dad01`) |
 | **3. No walking keeper** | Tapping a thing uses it straight away (no `walkThen`, no action hint). Your shopkeeper is hidden in the shop and drawn behind the till and in the shelf close-up. Tapping empty floor slides the camera there. In co-op, a friend's name tag sits on what they're using, and a busy till or shelf can't be taken. The rules drop "where you stand"; the player keeps only the floor they're looking at. | every action works with taps only on phone and PC; browser tests pass |
 | **4. Shelf rows across the depth** | A floor about 9 rows deep: back wall (tall), lane, island row (shorter), lane, front row (low displays and tills). A `zone` per fixture says which rows it fits. Save v9 lays out old shops again. The renderer draws the rows back to front, and customers shop from the lane in front. | placement and soak tests pass; a busy day looks readable on a phone |
-| **5. Floors as rooms** | Floor tabs in the HUD, one floor in view, and the stairs/lift as a doorway at the end of each floor. A till on each floor. Floors are Supermarket → Toy Store → Home & Kitchen → Café & Bakery in `FLOORS`. | a day with two floors open plays cleanly in the soak test |
+| **5. Floors as rooms** | Floor tabs in the HUD, one floor in view, and the stairs/lift as a doorway at the end of each floor. Floors are Supermarket → Toy Store → Home & Kitchen → Café & Bakery in `FLOORS`, each with its own categories. Tills become fixtures you buy and place in Build mode, on any floor, up to 4 in total (`MAX_TILLS` in data); old saves keep the tills they had. Customers pay on their floor, or at the nearest floor with a till. | a day with two floors open plays cleanly in the soak test |
 | **6. The Fresh Today day** | Shutters in the morning (tap to open) plus the morning jobs. Evening tidy-up: add "fold the boxes"; tidy the baskets onto a rack. The clock pauses outside opening hours, and a day resumes after reload. | a whole day from shutters to summary works by tapping only |
 | **7. Stockroom cellar** | Storage bays, reorder settings per product (on/off, box count), and "send this shelf to the stockroom" | buyer and reorder tests pass |
 | **8. Growing sideways** | Extensions in the front view; the street and neighbouring buildings widen with the shop | buying an extension widens every floor |
@@ -101,12 +110,13 @@ Later, once the above is solid: café tables where customers sit, vending machin
 - **No walking player character.** Taps act directly; the shopkeeper appears at the till and in close-ups.
 - Shelves in rows across the depth; everything faces the camera.
 - Floors are separate rooms, switched by tabs. Order: Supermarket, Toy Store, Home & Kitchen, Café & Bakery.
+- Each floor sells its own categories. The bakery is on the Café & Bakery floor.
+- Tills are bought and placed by the player, up to 4 in total, on any floor or floors.
 - Painted sprites with a `#5A3D2E` outline. Right-click never opens the browser menu.
 
 ## Open questions
 
-1. **Tills upstairs.** Proposed: each floor gets its own till (one free, more bought), and a cashier can be hired per till. The alternative is that everyone comes down to pay on the ground floor.
-2. **Item list floors.** `art-src/items.csv` puts the bakery on the ground floor. Fresh Today has a Café & Bakery floor. Move the bakery up, or keep a small bakery shelf downstairs too?
+None right now.
 
 ## Superseded
 
