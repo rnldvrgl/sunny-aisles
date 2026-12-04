@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newShop, cmd } from './helpers.ts';
 import { canPlace, grid, bfs, accessTiles, createGame, queueSpot, walkable } from '../shared/sim.ts';
-import { DOOR, TILLS, PALLET_SPOT, STOCKROOM_DOOR, CAT_BOWL_SPOT, FIXTURES, DECOR, W, H, EXPANSIONS, BACK_ROW, FRONT_ROW, tillCounter } from '../shared/data.ts';
+import { DOOR, TILLS, PALLET_SPOT, STOCKROOM_DOOR, CAT_BOWL_SPOT, FIXTURES, DECOR, W, H, EXPANSIONS, BACK_ROW, ISLAND_ROW, FRONT_ROW, tillCounter } from '../shared/data.ts';
 import { randInt, pick } from '../shared/rng.ts';
 import type { XY } from '../shared/data.ts';
 import type { GameState } from '../shared/types.ts';
@@ -13,9 +13,12 @@ const reachable = (s: GameState, tiles: XY[]) => bfs(grid(s), DOOR[0][0], DOOR[0
 test('placement rules: bounds, reserved tiles, expansions, overlap', () => {
   const s = newShop(1);
   assert.equal(canPlace(s, 'fixture', 'wood', 0, BACK_ROW).why, 'Out of bounds');
-  assert.equal(canPlace(s, 'fixture', 'wood', 12, 2).why, 'Shelves stand against the back wall');
-  assert.equal(canPlace(s, 'fixture', 'wood', 12, FRONT_ROW).why, 'Only low displays fit in the front row');
-  assert.equal(canPlace(s, 'decor', 'plant', 12, 3).why, 'Put it by the back wall or in the front row');
+  assert.equal(canPlace(s, 'fixture', 'wood', 12, 2).why, 'The wooden shelf goes against the back wall');
+  assert.equal(canPlace(s, 'fixture', 'wood', 12, ISLAND_ROW).why, 'The wooden shelf goes against the back wall', 'tall shelves stay off the island row');
+  assert.equal(canPlace(s, 'fixture', 'wood', 12, FRONT_ROW).why, 'The wooden shelf goes against the back wall');
+  assert.equal(canPlace(s, 'fixture', 'table', 12, BACK_ROW).why, 'The display table goes in the island row or in the front row');
+  assert.equal(canPlace(s, 'decor', 'plant', 12, 3).why, 'Put it against the back wall, in the island row or in the front row');
+  assert.ok(canPlace(s, 'decor', 'plant', 12, ISLAND_ROW).ok, 'decor can stand in the island row');
   assert.equal(canPlace(s, 'fixture', 'wood', DOOR[0][0] + 1, BACK_ROW).why, 'Keep this spot clear');
   assert.equal(canPlace(s, 'fixture', 'wood', tillCounter(TILLS[0])[0][0], BACK_ROW).why, 'Keep this spot clear');
   assert.match(canPlace(s, 'fixture', 'wood', EXPANSIONS[0].x0, BACK_ROW).why ?? '', /Expand/);
@@ -29,6 +32,10 @@ test('placement rules: bounds, reserved tiles, expansions, overlap', () => {
   Object.assign(s, { level: 20, money: 1e9 }); s.licenses.sweets = true;
   cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'candy', x: 12, y: FRONT_ROW });
   assert.equal(s.fixtures[1]?.rot, 2, 'a low display in the front row faces the aisle behind it');
+  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'table', x: 12, y: ISLAND_ROW });
+  assert.equal(s.fixtures[2]?.y, ISLAND_ROW, 'a display table stands in the island row');
+  assert.equal(s.fixtures[2]?.rot, undefined, 'and faces us, shopped from the aisle in front of it');
+  assert.deepEqual(accessTiles(s.fixtures[2]).map(([, y]) => y), [ISLAND_ROW + 1, ISLAND_ROW + 1]);
 });
 
 test('a long line at the till never puts two customers on one tile', () => {
@@ -86,6 +93,21 @@ test('random builds always keep the door, tills, pallet, stockroom, cat bowl and
     }
     assert.ok(s.fixtures.length >= 3, `seed ${seed}: the builder placed things (${s.fixtures.length})`);
   }
-  // Fixtures only go in the back and front rows and the two lanes between always stay open, so nothing can
-  // be walled in any more; the reachability asserts above still guard it.
+  // Fixtures only go in the back, island and front rows, and the lanes between stay open (the doorway column
+  // joins them), so nothing can be walled in; the reachability asserts above still guard it.
+});
+
+test('shoppers buy from a display table in the island row', async () => {
+  const { newShop, readyShop, runUntil } = await import('./helpers.ts');
+  const { onShelf } = await import('../shared/sim.ts');
+  const s = newShop(5);
+  readyShop(s);
+  Object.assign(s, { level: 2, money: 1e6 });
+  cmd(s, 'me', { c: 'place', kind: 'fixture', type: 'table', x: 6, y: ISLAND_ROW });
+  const table = s.fixtures.find(f => f.type === 'table');
+  assert.ok(table, 'the table is placed');
+  for (const f of s.fixtures) for (const r of f.rows) { r.p = 'pasta'; r.n = f === table ? 18 : 0; }   // only the table has pasta
+  cmd(s, 'me', { c: 'open' });
+  const { ok } = runUntil(s, () => table.rows[0].n < 18, 200);
+  assert.ok(ok, `someone took pasta from the table (left: ${table.rows[0].n}, on shelves: ${onShelf(s, 'pasta')})`);
 });

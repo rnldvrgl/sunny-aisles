@@ -3,7 +3,7 @@
 import { BASKET_SPOT,
   W, H, DAY_LEN, START_MONEY, CALM_BUSY, rushAt, isMarketDay, MARKET, WEATHER_WANTS, PLANNED_VISITS, PHONE, THRIFT, COZY_PAY, COZY_PAY_MAX, repPay, DOOR, PALLET, STOCKROOM_DOOR, CAT_BED, CAT_BOWL, CAT_NAME, CAT_FOOD_COST, LIGHT_SWITCH,
   SKILL_SPEED, SKILL_MAX, SKILLS, skillCost, staffWage, STAFF_NAMES, STAFF_TRAITS, PESO, PAY_NOTES, peso, EVE_JOBS, rowCap,
-  TILLS, tillCounter, tillCashier, RESERVED, ENTRY, PALLET_SPOT, BACK_ROW, FRONT_ROW, rowRot, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
+  TILLS, tillCounter, tillCashier, RESERVED, ENTRY, PALLET_SPOT, BACK_ROW, ISLAND_ROW, FRONT_ROW, rowRot, shopRow, ROW_NAME, EXPANSIONS, buildMaxX, wallX, CAT_BOWL_SPOT,
   CATS, PRODUCTS, PRODUCT_BY_ID, FIXTURES, DECOR, SELL_BACK, UPGRADES, upVal, STAFF, RENT, FIXTURE_UPKEEP,
   NEIGHBORS, MESS, EMOTES, xpFor, starGoals, starBonus, unlocksAt,
   isKey, STAIRS, FLOORS, CLIMB_TIME, floorOfCat,
@@ -55,7 +55,7 @@ const newLife = (): Life => ({ served: 0, sold: 0, revenue: 0, days: 0, orders: 
 const emptyRows = (type: FixtureType) => Array.from({ length: FIXTURES[type].rows }, () => ({ p: null, n: 0 }));
 const newTill = (open: boolean): Till => ({ open, staff: false, op: null, line: [], cust: null, stage: 'idle', belt: [], total: 0, method: null, given: 0, gave: 0, bad: 0, t: 0 });
 
-export const SAVE_V = 8;
+export const SAVE_V = 9;
 
 // A new game. Pass { seed } for a reproducible game (tests, replays); otherwise a random seed is picked.
 export function createGame(opts: { seed?: number } = {}): S {
@@ -103,6 +103,9 @@ const MIGRATIONS: Record<number, (d: SaveData) => void> = {
   // v8: the shop is seen side-on, a few rows deep (docs/PLAN.md). Old positions mean nothing in the new
   // layout, so restoreGame sets everything up again (relayout).
   7: (d) => { (d as SaveData & { relayout?: boolean }).relayout = true; },
+  // v9: every floor is deeper, with an island row of shorter displays in the middle and the street door
+  // on the front lanes (docs/PLAN.md step 4). Lay the shop out again the same way.
+  8: (d) => { (d as SaveData & { relayout?: boolean }).relayout = true; },
 };
 // Returns an upgraded copy of a saved game. Throws if the save is from a newer version.
 export function migrate(saved: SaveData): SaveData & { v: number } {
@@ -137,8 +140,8 @@ export function restoreGame(raw: SaveData): S {
   return s;
 }
 
-// A save from the old 13-row layout: put every fixture and decor back on its floor in the first spot it
-// fits (back row first, low displays and decor may use the front row). Anything that no longer fits is
+// A save from an older layout: put every fixture and decor back on its floor in the first spot it fits
+// (back row first, then the island row, then the front row). Anything that no longer fits is
 // sold back at full price, and what was on its shelves goes to the stockroom.
 function relayout(s: S): void {
   delete (s as S & { relayout?: boolean }).relayout;
@@ -147,7 +150,7 @@ function relayout(s: S): void {
   Object.assign(s.cat, { x: CAT_BED.x + 0.5, y: CAT_BED.y + 0.5, state: 'nap', _path: [] });
   let refund = 0;
   const spot = (kind: 'fixture' | 'decor', type: string, floor: number): XY | null => {
-    for (const y of [BACK_ROW, FRONT_ROW]) for (let x = 1; x < W - 1; x++) if (canPlace(s, kind, type, x, y, undefined, 0, floor).ok) return [x, y];
+    for (const y of [BACK_ROW, ISLAND_ROW, FRONT_ROW]) for (let x = 1; x < W - 1; x++) if (canPlace(s, kind, type, x, y, undefined, 0, floor).ok) return [x, y];
     return null;
   };
   for (const f of fixtures) {
@@ -274,9 +277,11 @@ export function canPlace(s: S, kind: 'fixture' | 'decor', type: string, x: numbe
   }
   void rotIn;   // side-on, a fixture's facing comes from its row (rowRot)
   if (x < 1 || x > W - 2) return { ok: false, why: 'Out of bounds' };
-  if (kind === 'fixture' ? !(y === BACK_ROW || (y === FRONT_ROW && 'low' in def && def.low)) : !(y === BACK_ROW || y === FRONT_ROW || ('walk' in def && def.walk && y > 0 && y < H - 1))) {
-    return { ok: false, why: kind === 'fixture' && y === FRONT_ROW ? 'Only low displays fit in the front row' : kind === 'fixture' ? 'Shelves stand against the back wall' : 'Put it by the back wall or in the front row' };
-  }
+  // Rows (data.ts): fixtures only where their `fits` says; decor in any row, a rug anywhere you can walk.
+  const row = shopRow(y);
+  if (kind === 'fixture' && 'fits' in def) {
+    if (!row || !def.fits.includes(row)) return { ok: false, why: `The ${def.name.toLowerCase()} goes ${def.fits.map(r => ROW_NAME[r]).join(' or ')}` };
+  } else if (!row && !('walk' in def && def.walk && y > 0 && y < H - 1)) return { ok: false, why: 'Put it against the back wall, in the island row or in the front row' };
   const rot = kind === 'fixture' ? rowRot(y) : 0;
   const tiles = tilesAt(def.w, x, y, rot);
   const others = [...s.fixtures.map(f => ({ ...f, kind: 'fixture' as const })), ...s.decor.map(d => ({ ...d, kind: 'decor' as const }))].filter(o => o.id !== ignoreId && fl(o) === floor);

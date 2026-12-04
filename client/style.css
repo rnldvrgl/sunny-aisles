@@ -859,7 +859,7 @@ h1, h2, h3, h4, .ribbon h2, .btn, .pill-btn, .dock-btn, .day-btn, .back-btn, .ta
 @media (max-width: 760px), (max-height: 560px) {
   body:has(#edit-sel:not(.hidden)) #edit-side { display: none; }
 }
-.coach.far .coach-bubble p::after { content: ' (It’s over there: tap the floor to walk closer.)'; color: var(--ink-soft); font-size: var(--fs-sm); }
+.coach.far .coach-bubble p::after { content: ' (It’s over there: drag the shop or tap the floor to look.)'; color: var(--ink-soft); font-size: var(--fs-sm); }
 
 /* =====================================================================
    v8: bigger, easier-to-read text everywhere; till bag row; delivery chip

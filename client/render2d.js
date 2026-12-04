@@ -13,8 +13,8 @@ import { fl, fixtureCenter } from '../shared/sim.ts';
 
 const { W, H } = D;
 const EMOJI_FONT = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
-export const RISE = 0.42;          // screen height of one row of depth
-export const STOREY = 5.6;         // floor to floor
+export const RISE = 0.36;          // screen height of one row of depth
+export const STOREY = 6.2;         // floor to floor (tall shelves on the back wall clear the island row)
 const DEPTH = (H - 1) * RISE;      // the floor band, front edge to back wall
 const SLAB = 0.32;                 // the floor between storeys
 const CHAR_H = 1.5;
@@ -364,11 +364,12 @@ class Char {
 }
 
 // ---------------------------------------------------------------- fixtures
-const FX_SPR = { wood: 'fx_wood', wide: 'fx_wide', candy: 'fx_candy', cooler: 'fx_cooler', fridge: 'fx_dairy', produce: 'fx_produce', bread: 'fx_bread', freezer: 'fx_freezer', toyshelf: 'fx_toyshelf' };
+const FX_SPR = { table: 'fx_table', wood: 'fx_wood', wide: 'fx_wide', candy: 'fx_candy', cooler: 'fx_cooler', fridge: 'fx_dairy', produce: 'fx_produce', bread: 'fx_bread', freezer: 'fx_freezer', toyshelf: 'fx_toyshelf' };
 const DECOR_SPR = { plant: ['o_tree', 1.3], flowers: ['o_planter', 0.75], rug: ['o_rug', 0.3], lamp: ['o_lamp', 2.1], bench: ['o_bench', 0.9], gumball: ['o_gumball', 1.25], jukebox: ['o_jukebox', 1.75], tank: ['o_tank', 1.25] };
 const fxHeight = (type) => (D.FIXTURES[type].low ? 1.25 : 2.3);
 // Where a fixture's rows are, as fractions of its height (bottom of each shelf board), top row first.
-const rowFracs = (n, low) => (low ? (n === 1 ? [0.55] : [0.62, 0.3]) : n === 2 ? [0.62, 0.3] : [0.72, 0.47, 0.22]);
+const ROW_AT = { table: [0.74] };   // fixtures whose goods sit somewhere special (on a table top)
+const rowFracs = (n, low, type) => ROW_AT[type] || (low ? (n === 1 ? [0.55] : [0.62, 0.3]) : n === 2 ? [0.62, 0.3] : [0.72, 0.47, 0.22]);
 const fxDraw = (type) => (hasSpr(FX_SPR[type]) ? sprTex(FX_SPR[type]) : canvasTex('fxph:' + type, 128, 128, (g) => { g.fillStyle = '#d9a46c'; g.strokeStyle = '#5a3d2e'; g.lineWidth = 6; g.beginPath(); g.roundRect(6, 6, 116, 116, 10); g.fill(); g.stroke(); }));
 
 export const QUALITY = { high: { dpr: 2 }, medium: { dpr: 1.5 }, low: { dpr: 1 } };
@@ -592,10 +593,12 @@ export class World {
     }
     // the shop: drag to look around, tap the floor to slide there, pinch / wheel to zoom.
     // No walking keeper to follow: it starts at the door end, and a new floor keeps the same spot along the shop.
-    const vh = vfit(a < 1 ? 7 : 16, STOREY * 1.3) * this.zoom;
+    // the whole depth of the floor (front row to the tops of the back-wall shelves) between the HUD bars;
+    // the floor's front edge sits just above the bottom buttons, also when zoomed
+    const vh = vfit(a < 1 ? 5.5 : 16, a < 1 ? 11.5 : 10.2) * this.zoom, bot = a < 1 ? 0.12 : 0.26;
     if (this.free && this.freeFloor !== ctx.floor) this.free.y = null;
     this.freeFloor = ctx.floor;
-    const fy0 = base(ctx.floor) + STOREY * 0.42;
+    const fy0 = base(ctx.floor) - 0.2 - bot * vh + vh / 2;
     const fx = this.free ? this.free.x : HOME_X, fy = this.free && this.free.y != null ? this.free.y : fy0;
     const g = { x: fx, y: fy, h: vh };
     this.clampCam(g, R, floors);
@@ -900,7 +903,7 @@ export class World {
         if (F) this.scene.remove(F.g);
         const g = new THREE.Group(), body = board(fxDraw(f.type), 1, 1);
         body.userData.pick = { kind: 'fixture', id: f.id }; g.add(body);
-        F = { g, body, type: f.type, rows: rowFracs(def.rows, def.low), slots: [], keys: [] };
+        F = { g, body, type: f.type, rows: rowFracs(def.rows, def.low, f.type), slots: [], keys: [] };
         for (let r = 0; r < def.rows; r++) { const row = []; for (let k = 0; k < 14; k++) { const sp = board(null, 0.3, 0.3); sp.visible = false; g.add(sp); row.push(sp); } F.slots.push(row); }
         F.sign = tag(0.28); g.add(F.sign);
         this.scene.add(g); this.fixtures.set(f.id, F);
@@ -1113,13 +1116,16 @@ export class World {
   updateEdit(s, ctx, t) {
     const view = ctx.view, ghost = view === 'edit' ? ctx.ghost : null;
     if (!this.rowBands) {
-      this.rowBands = [rect('#4caf7d', 1, RISE * 0.95, 0.12), rect('#4caf7d', 1, RISE * 0.95, 0.12)];
+      this.rowBands = ['back', 'island', 'front'].map(() => rect('#4caf7d', 1, RISE * 0.95, 0.12));
       for (const b of this.rowBands) { b.visible = false; this.scene.add(b); }
     }
-    this.rowBands.forEach((b, i) => {
-      b.visible = view === 'edit' && !ctx.plan;
+    // the rows you can build in glow; with something picked, only the rows it fits
+    const gdef = ghost && ghost.kind === 'fixture' ? D.FIXTURES[ghost.type] : null;
+    ['back', 'island', 'front'].forEach((row, i) => {
+      const b = this.rowBands[i];
+      b.visible = view === 'edit' && !ctx.plan && (!gdef || gdef.fits.includes(row));
       if (!b.visible) return;
-      const y = i ? D.FRONT_ROW : D.BACK_ROW;
+      const y = D.ROW_Y[row];
       b.scale.set(D.buildMaxX(s.zone), RISE * 0.95, 1);
       b.position.set(1 + D.buildMaxX(s.zone) / 2 - 0.5 + 0.5, base(ctx.floor) + depthY(y + 1) + 0.01, zOf(y) - 0.3);
       b.material.opacity = 0.1 + 0.05 * Math.sin(t * 3);

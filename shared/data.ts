@@ -63,27 +63,33 @@ export const START_MONEY = k(220);
 
 // ---- Store layout -------------------------------------------------------------
 // Every floor is a shallow strip seen side-on from the street (docs/PLAN.md): x runs left to right along
-// the shop, y is depth, from the back wall (y = 0) towards the camera. The rows inside:
-//   y = 1        the back row: shelves stand against the back wall (facing us), the stairs, the tills
-//   y = 2, 3     the aisle in front of the shelves and the walking lane
-//   y = H - 2    the low front row: low displays (facing back) and decor that people pass behind
-//   y = H - 1    the cut-away front of the building (never walkable)
+// the shop, y is depth, from the back wall (y = 0) towards the camera. The rows inside (like Fresh Today:
+// rows of shelves across the shop, everything facing you):
+//   y = 1        the back row: tall shelves and fridges against the back wall, the stairs, the tills
+//   y = 2, 3     the aisle in front of the back row and a walking lane
+//   y = 4        the island row: shorter displays standing in the middle of the shop, facing you
+//   y = 5, 6     the aisle in front of the island row and the front walking lane (the street door opens here)
+//   y = 7        the low front row: low displays (facing back), the pallet, baskets and the cat's corner
+//   y = 8        the cut-away front of the building (never walkable)
 // Walls: x = 0 on the left (with the street door) and the right wall, which moves out each time the
 // shop is extended (see wallX). W is the widest the shop gets.
 export const W = 44;
-export const H = 6;
-export const BACK_ROW = 1, FRONT_ROW = H - 2;
-export const DOOR: XY[] = [[0, 2], [0, 3]];          // the street door in the left wall: customers come in and leave here
-export const ENTRY: Spot = { x: 1, y: 2 };            // the first tile inside the door
-export const BASKET_SPOT: Spot = { x: 2, y: 3 };      // customers stand here to take / return a basket (the stack is in front of it)
-export const BASKET_STACK: Spot = { x: 2, y: 4 };
-export const PALLET: Spot = { x: 1, y: 4 };           // deliveries are dropped here, by the door
-export const PALLET_SPOT: Spot = { x: 1, y: 3 };      // where you stand to pick boxes up
+export const H = 9;
+export const BACK_ROW = 1, ISLAND_ROW = 4, FRONT_ROW = H - 2;
+export type ShopRow = 'back' | 'island' | 'front';
+export const ROW_Y: Record<ShopRow, number> = { back: BACK_ROW, island: ISLAND_ROW, front: FRONT_ROW };
+export const ROW_NAME: Record<ShopRow, string> = { back: 'against the back wall', island: 'in the island row', front: 'in the front row' };
+export const DOOR: XY[] = [[0, 5], [0, 6]];          // the street door in the left wall, onto the front lanes: customers come in and leave here
+export const ENTRY: Spot = { x: 1, y: 5 };            // the first tile inside the door
+export const BASKET_SPOT: Spot = { x: 2, y: 6 };      // customers stand here to take / return a basket (the stack is in front of it)
+export const BASKET_STACK: Spot = { x: 2, y: 7 };
+export const PALLET: Spot = { x: 1, y: 7 };           // deliveries are dropped here, by the door
+export const PALLET_SPOT: Spot = { x: 1, y: 6 };      // where a porter stands to pick boxes up
 export const STOCKROOM_DOOR: Spot = { x: 1, y: 1 };   // tile in front of the stockroom door (back wall)
 export const LIGHT_SWITCH: Spot = { x: 2, y: 1 };     // on the back wall, beside the stockroom door
-export const CAT_BED: Spot = { x: 3, y: 4 };
-export const CAT_BOWL: Spot = { x: 4, y: 4 };
-export const CAT_BOWL_SPOT: Spot = { x: 4, y: 3 };    // where you stand to fill the bowl
+export const CAT_BED: Spot = { x: 3, y: 7 };
+export const CAT_BOWL: Spot = { x: 4, y: 7 };
+export const CAT_BOWL_SPOT: Spot = { x: 4, y: 6 };    // the tile in front of the bowl (kept clear)
 export const STAIRS: Spot = { x: 17, y: 1 };          // the foot of the stairs, on every floor (by the back wall)
 export const CAT_NAME = 'Mochi';
 export const CAT_FOOD_COST = k(1);
@@ -125,8 +131,10 @@ export const RESERVED = new Set<string>();
     for (const [x, y] of t.queue) r(x, y);
   }
 }
-// Fixtures stand in the back row facing us (rot 0), or, if they're low, in the front row facing back (rot 2).
+// Fixtures in the back and island rows face us (rot 0); the low front row faces back into the shop (rot 2).
 export const rowRot = (y: number): number => (y === FRONT_ROW ? 2 : 0);
+// Which row a tile row is, if any.
+export const shopRow = (y: number): ShopRow | null => (y === BACK_ROW ? 'back' : y === ISLAND_ROW ? 'island' : y === FRONT_ROW ? 'front' : null);
 
 // ---- Products -----------------------------------------------------------------
 // Only the pantry is open at the start; everything else is a license you earn.
@@ -219,18 +227,21 @@ export const WT_NAME: Record<Weight, string> = { 3: 'heavy', 2: 'normal', 1: 'fr
 
 // ---- Fixtures & decor (placed in Edit mode) -----------------------------------------
 // w = width in tiles; every fixture is 1 tile deep and faces the camera (+y).
-export interface FixtureDef { name: string; w: number; rows: number; cap: number; cats: CatId[]; cost: number; lvl: number; license?: CatId; low?: boolean }
+// fits: the rows it can stand in. Tall ones go against the back wall; low ones in the island or front row,
+// so the back wall stays in view over the island row.
+export interface FixtureDef { name: string; w: number; rows: number; cap: number; cats: CatId[]; cost: number; lvl: number; license?: CatId; low?: boolean; fits: ShopRow[] }
 export interface DecorDef { name: string; icon: string; w: number; cozy: number; cost: number; lvl: number; walk?: boolean; license?: CatId }
 const FIXTURE_DEFS = {
-  wood:    { name: 'Wooden shelf',  w: 2, rows: 3, cap: 12, cats: ['pantry', 'snacks'], cost: 120, lvl: 1 },
-  candy:   { name: 'Candy stand',   w: 2, rows: 2, cap: 16, cats: ['sweets'], cost: 160, lvl: 3, license: 'sweets', low: true },
-  wide:    { name: 'Wide shelf',    w: 3, rows: 3, cap: 14, cats: ['pantry', 'snacks', 'sweets'], cost: 260, lvl: 4 },
-  cooler:  { name: 'Drinks cooler', w: 2, rows: 3, cap: 12, cats: ['drinks'], cost: 300, lvl: 4, license: 'drinks' },
-  fridge:  { name: 'Dairy fridge',  w: 2, rows: 3, cap: 12, cats: ['dairy'], cost: 420, lvl: 5, license: 'dairy' },
-  produce: { name: 'Produce stand', w: 2, rows: 2, cap: 16, cats: ['produce'], cost: 480, lvl: 6, license: 'produce', low: true },
-  bread:   { name: 'Bread rack',    w: 2, rows: 3, cap: 10, cats: ['bakery'], cost: 360, lvl: 8, license: 'bakery' },
-  freezer: { name: 'Chest freezer', w: 2, rows: 2, cap: 14, cats: ['frozen'], cost: 500, lvl: 10, license: 'frozen', low: true },
-  toyshelf: { name: 'Toy shelf',    w: 2, rows: 3, cap: 8,  cats: ['toys'], cost: 380, lvl: 7 },
+  wood:    { name: 'Wooden shelf',  w: 2, rows: 3, cap: 12, cats: ['pantry', 'snacks'], cost: 120, lvl: 1, fits: ['back'] },
+  table:   { name: 'Display table', w: 2, rows: 1, cap: 18, cats: ['pantry', 'snacks'], cost: 150, lvl: 2, low: true, fits: ['island', 'front'] },
+  candy:   { name: 'Candy stand',   w: 2, rows: 2, cap: 16, cats: ['sweets'], cost: 160, lvl: 3, license: 'sweets', low: true, fits: ['island', 'front'] },
+  wide:    { name: 'Wide shelf',    w: 3, rows: 3, cap: 14, cats: ['pantry', 'snacks', 'sweets'], cost: 260, lvl: 4, fits: ['back'] },
+  cooler:  { name: 'Drinks cooler', w: 2, rows: 3, cap: 12, cats: ['drinks'], cost: 300, lvl: 4, license: 'drinks', fits: ['back'] },
+  fridge:  { name: 'Dairy fridge',  w: 2, rows: 3, cap: 12, cats: ['dairy'], cost: 420, lvl: 5, license: 'dairy', fits: ['back'] },
+  produce: { name: 'Produce stand', w: 2, rows: 2, cap: 16, cats: ['produce'], cost: 480, lvl: 6, license: 'produce', low: true, fits: ['island', 'front'] },
+  bread:   { name: 'Bread rack',    w: 2, rows: 3, cap: 10, cats: ['bakery'], cost: 360, lvl: 8, license: 'bakery', fits: ['back'] },
+  freezer: { name: 'Chest freezer', w: 2, rows: 2, cap: 14, cats: ['frozen'], cost: 500, lvl: 10, license: 'frozen', low: true, fits: ['island', 'front'] },
+  toyshelf: { name: 'Toy shelf',    w: 2, rows: 3, cap: 8,  cats: ['toys'], cost: 380, lvl: 7, fits: ['back'] },
 } satisfies Record<string, FixtureDef>;
 export type FixtureType = keyof typeof FIXTURE_DEFS;
 export const FIXTURES: Record<FixtureType, FixtureDef> = FIXTURE_DEFS;

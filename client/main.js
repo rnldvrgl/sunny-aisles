@@ -252,9 +252,10 @@ function makeDemo() {
   Object.assign(s, { money: 1e7, level: 10, zone: 2, lights: true, mess: [] });
   for (const k of Object.keys(s.licenses)) s.licenses[k] = true;
   const place = (type, x, y, rows) => { command(s, 'demo', { c: 'place', kind: 'fixture', type, x, y }); const f = s.fixtures[s.fixtures.length - 1]; if (f) rows.forEach((p, i) => { f.rows[i] = { p, n: 12 }; }); };
-  place('wood', 4, 1, ['pasta', 'rice', 'soup']); place('cooler', 12, 1, ['soda', 'juice', 'milk']); place('candy', 6, 6, ['lolly', 'choc']);
-  place('produce', 10, 6, ['apple', 'banana']); place('bread', 14, 1, ['bread', 'croissant', 'baguette']);
-  command(s, 'demo', { c: 'place', kind: 'decor', type: 'plant', x: 1, y: 1 });
+  // back wall, island row, front row (data.ts)
+  place('wood', 5, 1, ['pasta', 'rice', 'soup']); place('cooler', 7, 1, ['soda', 'juice', 'milk']); place('bread', 11, 1, ['bread', 'croissant', 'baguette']);
+  place('candy', 5, 4, ['lolly', 'choc']); place('produce', 9, 4, ['apple', 'banana']); place('table', 12, 4, ['pretzel']); place('freezer', 14, 7, ['icecream', 'pizza']);
+  command(s, 'demo', { c: 'place', kind: 'decor', type: 'plant', x: 16, y: 7 });
   removePlayer(s, 'demo');
   s.cat.fed = true;
   s.stock = ['pasta', 'rice', 'soup', 'soda', 'juice', 'milk', 'lolly', 'choc', 'apple', 'banana', 'bread', 'croissant', 'baguette'].map(p => ({ p, n: 24 }));
@@ -1235,10 +1236,11 @@ function ghostTarget(cx, cy, kind, type) {
   const f = world.floorAt(cx, cy);
   if (!f) return null;
   const w = defOf(kind, type).w;
-  // shelves stand against the back wall or (low ones) in the front row: snap to whichever is nearer
-  const def = defOf(kind, type), front = f.y > (D.BACK_ROW + D.FRONT_ROW + 1) / 2 && (kind === 'decor' || def.low);
-  const walkOn = kind === 'decor' && def.walk;
-  return { x: Math.round(f.x - w / 2), y: walkOn ? Math.floor(f.y) : front ? D.FRONT_ROW : D.BACK_ROW };
+  // things stand in rows (back wall, island, front): snap to the nearest row this one fits in
+  const def = defOf(kind, type), walkOn = kind === 'decor' && def.walk;
+  const rows = (kind === 'fixture' ? def.fits : ['back', 'island', 'front']).map(r => D.ROW_Y[r]);
+  const y = rows.reduce((a, b) => (Math.abs(b + 0.5 - f.y) < Math.abs(a + 0.5 - f.y) ? b : a));
+  return { x: Math.round(f.x - w / 2), y: walkOn ? Math.floor(f.y) : y };
 }
 function updateGhost(cx, cy) {
   const s = S();
