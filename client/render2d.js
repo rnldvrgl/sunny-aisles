@@ -1,10 +1,11 @@
-// The 2D renderer (docs/PLAN.md step 2): the shop seen side-on, like a dollhouse with its front cut away.
-// Every floor is a shallow strip (shared/data.ts: back row, two lanes, low front row) drawn in flat painted
-// layers, floors stacked upwards. The camera only pans and zooms (an orthographic camera in three.js).
+// The shop renderer (docs/PLAN.md step 5, DESIGN_RULES §2): a 2.5D painted view like Fresh Today. A fixed
+// perspective camera stands in front of the open shop front, raised and tilted down into it, so the floor
+// is a deep area with rows going back. Fixtures, characters, products and props are painted 2D boards
+// standing upright on the floor (shadows, messes and rugs lie flat). The camera pans and zooms, never turns.
 //
-// Game space -> screen space: a tile (x, depth y) on floor f sits at X = x, Y = base(f) + depthY(y) (+ height),
-// so things further back stand a little higher, and Z = y orders them (nearer draws in front).
-// The World class keeps the same interface main.js used with the 3D view (update, pick, project, floorAt, ...).
+// Game space -> world space: a tile (x, depth y) on floor f, h above the floor, is X = x, Y = base(f) + h,
+// Z = y (the back wall is at the far end, the open front nearest the camera). Only the floor you're
+// looking at is shown. The World class keeps the interface main.js uses (update, pick, project, floorAt, ...).
 import * as THREE from 'three';
 import * as D from '../shared/data.ts';
 import { productCanvas } from './art.js';
@@ -13,17 +14,18 @@ import { fl, fixtureCenter } from '../shared/sim.ts';
 
 const { W, H } = D;
 const EMOJI_FONT = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
-export const RISE = 0.36;          // screen height of one row of depth
-export const STOREY = 6.2;         // floor to floor (tall shelves on the back wall clear the island row)
-const DEPTH = (H - 1) * RISE;      // the floor band, front edge to back wall
-const SLAB = 0.32;                 // the floor between storeys
+export const STOREY = 6.2;         // floor to floor (floors stack in the scene; only the one in view is shown)
+const SLAB = 0.32;
+const WALL_H = STOREY - SLAB;      // the walls' height
+const WALL_Z = 0.9;                // the back wall's face (row 0 is the wall)
+const FRONT = H - 1;               // the open front edge of the floor (row H - 1 is outside)
 const CHAR_H = 1.5;
+const FOV = 30, PITCH = 35;        // the camera: a gentle perspective, tilted down into the shop
 const base = (f) => (f || 0) * STOREY;
-const depthY = (y) => (H - 1 - y) * RISE;
-const zOf = (y) => y * 2;
-const FRONT_Z = zOf(H) + 2;        // the cut-away edges (slabs, side walls) draw over everything inside
-const OVER_Z = FRONT_Z + 4;        // lights-off shade, then labels on top
+const depthY = () => 0;            // everything stands on the floor (kept so placements read as before)
+const zOf = (y) => y;              // depth in the scene is the tile row
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const DEG = Math.PI / 180;
 const easeOut = (u) => 1 - (1 - u) * (1 - u);
 
 // ---------------------------------------------------------------- textures
@@ -220,11 +222,13 @@ function show(m, tex, h, flip = false, wOverride) {
   m.scale.set(flip ? -w : w, h, 1);
   m.visible = true;
 }
-function rect(color, w, h, opacity = 1) {
-  const m = new THREE.Mesh(QUAD, new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: false }));
+function rect(color, w, h, opacity = 1, geo = QUAD) {
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: false, side: THREE.DoubleSide }));
   m.scale.set(w, h, 1);
   return m;
 }
+// Lay a board flat on the floor (its picture's top edge pointing away from the camera).
+function flat(m) { m.rotation.x = -Math.PI / 2; return m; }
 function tag(h) {   // a label over things: always on top, like UI
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false }));
   s.renderOrder = 20; s.userData.h = h; s.visible = false;
@@ -248,7 +252,7 @@ const SETS = {
 for (const r of ['cashier', 'janitor', 'porter', 'stocker', 'buyer', 'opener', 'bagger', 'courier']) SETS[r] = PAINTED('staff_' + r);
 export const CUSTOMER_SETS = ['beanie', 'kid', 'office', 'mum', 'grandma'];
 const STEP = 0.11, FLIP = 0.12;
-const HOME_X = 9;   // where the shop view starts: the door, the tills, the first shelves
+const HOME_X = 9, HOME_Z = 4.4;   // where the shop view starts: the door, the tills, the first shelves
 const turnWidth = (u) => {
   if (u < 0.5) return 1 - (u / 0.5) * 0.85;
   const v = (u - 0.5) / 0.5;
@@ -271,7 +275,7 @@ class Char {
     this.set = SETS[look.spr] && hasSpr(SETS[look.spr].side) ? SETS[look.spr] : null;
     this.color = look.color;
     this.root = new THREE.Group();
-    this.shadow = board(shadowTex(), 0.8, 0.22, { center: true }); this.root.add(this.shadow);
+    this.shadow = flat(board(shadowTex(), 0.8, 0.45, { center: true })); this.shadow.position.y = 0.01; this.root.add(this.shadow);
     this.body = board(null, 1, 1); this.root.add(this.body);
     this.box = hasSpr('x_box') ? board(sprTex('x_box'), 0.5, 0.5, { center: true }) : null;
     if (this.box) { this.box.visible = false; this.root.add(this.box); }
@@ -352,7 +356,7 @@ class Char {
     this.body.position.y = hop * this.amt * 0.06;
     this.lean += ((walking ? (dir > 0 ? -0.04 : 0.04) : 0) - this.lean) * Math.min(1, dt * 10);
     this.body.rotation.z = this.lean;
-    this.shadow.scale.set(0.8 * (1 - hop * this.amt * 0.15), 0.22, 1);
+    this.shadow.scale.set(0.8 * (1 - hop * this.amt * 0.15), 0.45, 1);
     // held props, a beat behind the body
     if (this.box) { this.box.visible = carry && !(S && this.frame(S.carry)); this.box.position.set(dir * 0.22, h * 0.48 + this.body.position.y * 0.7, 0.05); }
     if (this.bsk) { this.bsk.visible = !!o.basket; this.bsk.position.set(view === 'side' ? dir * 0.26 : 0.3, h * 0.36 + this.body.position.y * 0.7, 0.04); }
@@ -383,9 +387,10 @@ export class World {
     this.setQuality('high');
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#bfe3f2');
-    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
-    this.camera.position.set(9, 2.8, 500);
-    this.cam = { x: 9, y: 2.8, h: 8 };
+    this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 400);
+    this.scene.add(this.camera);   // the lights-off shade rides on it
+    this.cam = { x: 9, y: 0.5, z: 4.5, h: 10, p: PITCH };   // what it looks at, how much height it shows there, its tilt
+    this.ray = new THREE.Raycaster();
     this.zoom = 1; this.yaw = 0; this.free = null;
     this.chars = new Map(); this.fixtures = new Map(); this.decor = new Map(); this.messes = new Map();
     this.floats = []; this.anims = []; this.puffs = []; this.flyers = [];
@@ -400,31 +405,33 @@ export class World {
   // --- the parts that never move: street, neighbours, sky things
   buildFixed() {
     const S = this.scene;
-    // the street in front of the shop: pavement, kerb and road
-    const pave = new THREE.Mesh(QUAD, new THREE.MeshBasicMaterial({ map: hasSpr('b_pavement') ? repTex('b_pavement') : null, color: hasSpr('b_pavement') ? '#ffffff' : '#c9c2bd', transparent: true, depthWrite: false }));
-    pave.scale.set(W + 60, 1.1, 1); pave.position.set(W / 2, -1.1, FRONT_Z + 1); S.add(pave);
-    if (pave.material.map) pave.material.map.repeat.set((W + 60) / (1.1 * pave.material.map.userData.aspect), 1);
-    const road = rect('#8f8a93', W + 60, 40); road.position.set(W / 2, -41.1, FRONT_Z + 0.5); S.add(road);
-    const line = rect('#f3ead8', W + 60, 0.08); line.position.set(W / 2, -2.25, FRONT_Z + 0.6); S.add(line);
-    const ground = rect('#a7c98b', W + 60, 0.6); ground.position.set(W / 2, -0.02, -6); S.add(ground);   // grass behind, seen past the sides
+    // the street in front of the open shop front, lying flat: pavement, then the road
+    const paveTex = repTex('pave-flat', (g, w, h) => { g.fillStyle = '#e4d8cc'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(150,120,100,.35)'; g.lineWidth = 4; g.strokeRect(0, 0, w, h); });
+    paveTex.wrapT = THREE.RepeatWrapping; paveTex.repeat.set((W + 60) / 1.1, 2);
+    const pave = flat(new THREE.Mesh(QUAD_C, new THREE.MeshBasicMaterial({ map: paveTex, side: THREE.DoubleSide })));
+    pave.scale.set(W + 60, 2.2, 1); pave.position.set(W / 2, -0.03, FRONT + 1.1); S.add(pave);
+    const kerb = flat(rect('#b9a998', W + 60, 0.18, 1, QUAD_C)); kerb.position.set(W / 2, -0.025, FRONT + 2.25); S.add(kerb);
+    const road = flat(rect('#8f8a93', W + 60, 40, 1, QUAD_C)); road.position.set(W / 2, -0.06, FRONT + 22.2); S.add(road);
+    const line = flat(rect('#f3ead8', W + 60, 0.1, 1, QUAD_C)); line.position.set(W / 2, -0.05, FRONT + 5.2); S.add(line);
+    const ground = flat(rect('#a7c98b', W + 60, 30, 1, QUAD_C)); ground.position.set(W / 2, -0.07, WALL_Z - 15 + FRONT); S.add(ground);   // grass beside the shop
     // neighbours
     this.bakery = hasSpr('b_bakery') ? board(sprTex('b_bakery'), 1, 1) : null;
-    if (this.bakery) { show(this.bakery, sprTex('b_bakery'), 5.2); this.bakery.position.set(-7.2, 0, -4); S.add(this.bakery); }
+    if (this.bakery) { show(this.bakery, sprTex('b_bakery'), 5.2); this.bakery.position.set(-4.4, 0, WALL_Z); S.add(this.bakery); }
     this.flowers = hasSpr('b_flowershop') ? board(sprTex('b_flowershop'), 1, 1) : null;
-    if (this.flowers) { show(this.flowers, sprTex('b_flowershop'), 4.8); this.flowers.position.z = -4; S.add(this.flowers); }
+    if (this.flowers) { show(this.flowers, sprTex('b_flowershop'), 4.8); this.flowers.position.z = WALL_Z; S.add(this.flowers); }
     this.lamps = [];
-    for (const x of [-2.6, 0]) { if (!hasSpr('b_lamp')) break; const l = board(sprTex('b_lamp'), 1, 1); show(l, sprTex('b_lamp'), 3.1); l.position.set(x, -0.85, FRONT_Z + 1.5); S.add(l); this.lamps.push(l); }
+    for (const x of [-1.2, 0]) { if (!hasSpr('b_lamp')) break; const l = board(sprTex('b_lamp'), 1, 1); show(l, sprTex('b_lamp'), 3.1); l.position.set(x, 0, FRONT + 1.9); S.add(l); this.lamps.push(l); }
     // the delivery truck
     this.truck = hasSpr('o_truck') ? board(sprTex('o_truck'), 1, 1) : rect('#e8775a', 3, 1.6);
     if (this.truck.material.map) show(this.truck, sprTex('o_truck'), 2.1, true);
-    this.truck.position.set(-30, -3.1, FRONT_Z + 0.8); this.truck.visible = false; S.add(this.truck);
+    this.truck.position.set(-30, 0, FRONT + 3.4); this.truck.visible = false; S.add(this.truck);
     this.truckState = 'away'; this.truckT = 0;
     // clouds and the sun
     this.clouds = [];
-    for (let i = 0; i < 6; i++) { const c = board(hasSpr('o_cloud') ? sprTex('o_cloud') : null, 1, 1, { center: true }); show(c, c.material.map, 1 + (i % 3) * 0.35); c.position.set(-10 + i * 11, 0, -20); c.userData.speed = 0.15 + (i % 3) * 0.08; c.userData.k = i; S.add(c); this.clouds.push(c); }
+    for (let i = 0; i < 6; i++) { const c = board(hasSpr('o_cloud') ? sprTex('o_cloud') : null, 1, 1, { center: true }); show(c, c.material.map, 1 + (i % 3) * 0.35); c.position.set(-10 + i * 11, 0, -12); c.userData.speed = 0.15 + (i % 3) * 0.08; c.userData.k = i; S.add(c); this.clouds.push(c); }
     // hint arrow, walk target ring, focus glow, row glow, ghost, selection
     this.arrow = board(arrowTex(), 0.5, 0.5, { center: true, order: 19 }); this.arrow.material.depthTest = false; this.arrow.visible = false; S.add(this.arrow);
-    this.ring = board(ringTex(), 0.9, 0.34, { center: true }); this.ring.visible = false; S.add(this.ring);
+    this.ring = flat(board(ringTex(), 0.9, 0.6, { center: true })); this.ring.visible = false; S.add(this.ring);
     this.rowGlow = rect('#ffe27a', 1, 0.08, 0.5); this.rowGlow.visible = false; S.add(this.rowGlow);
     this.selBox = rect('#4caf7d', 1, 1, 0.22); this.selBox.visible = false; S.add(this.selBox);
     this.ghost = board(null, 1, 1, { opacity: 0.65 }); this.ghost.visible = false; S.add(this.ghost);
@@ -436,7 +443,8 @@ export class World {
     this.openSign = tag(0.34); S.add(this.openSign);
     this.nameSign = tag(0.55); S.add(this.nameSign);
     // the cat
-    this.cat = { root: new THREE.Group(), body: board(null, 1, 1), shadow: board(shadowTex(), 0.6, 0.16, { center: true }) };
+    this.cat = { root: new THREE.Group(), body: board(null, 1, 1), shadow: flat(board(shadowTex(), 0.6, 0.34, { center: true })) };
+    this.cat.shadow.position.y = 0.01;
     this.cat.root.add(this.cat.shadow, this.cat.body); this.cat.root.userData.pick = { kind: 'cat' }; this.cat.body.userData.pick = { kind: 'cat' };
     S.add(this.cat.root);
   }
@@ -447,56 +455,58 @@ export class World {
     if (key === this.built) return;
     this.built = key;
     for (const o of [...this.layer.children]) this.layer.remove(o);
-    const L = this.layer, R = D.wallX(zone);   // the right wall's tile: the shop runs from x = 0 to R
+    const R = D.wallX(zone);   // the right wall's tile: the shop runs from x = 0 to R
     this.R = R; this.floors = floors;
     const pickables = [];
+    const deep = FRONT - WALL_Z;   // the floor's depth, back wall to the open front
+    this.floorGroups = [];
     for (let f = 0; f < floors; f++) {
-      const b = base(f);
-      // floor band, back wall (painted, repeated), windows, the floor's sign
-      const band = new THREE.Mesh(QUAD, new THREE.MeshBasicMaterial({ map: floorTex(f) }));
-      band.material.map.repeat.set(R, 1);
-      band.scale.set(R, DEPTH, 1); band.position.set(R / 2, b, -1); L.add(band);
-      const wallName = WALL_SPR[f % WALL_SPR.length];
-      const wallH = STOREY - DEPTH - SLAB;
-      const wall = new THREE.Mesh(QUAD, new THREE.MeshBasicMaterial({ map: hasSpr(wallName) ? repTex(wallName) : null, color: hasSpr(wallName) ? '#ffffff' : '#fbeee0' }));
-      if (wall.material.map) wall.material.map.repeat.set(R / (wallH * wall.material.map.userData.aspect), 1);
-      wall.scale.set(R, wallH, 1); wall.position.set(R / 2, b + DEPTH, -3); L.add(wall);
+      const b = base(f), L = new THREE.Group();
+      this.layer.add(L); this.floorGroups.push(L);
+      // the floor: a deep plane of square tiles
+      const ft = floorTex(f); ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(R, deep); ft.needsUpdate = true;
+      const floor = flat(new THREE.Mesh(QUAD_C, new THREE.MeshBasicMaterial({ map: ft, side: THREE.DoubleSide })));
+      floor.scale.set(R, deep, 1); floor.position.set(R / 2, b, WALL_Z + deep / 2); L.add(floor);
+      // the back wall: the painted wall (wainscot, panels) along the bottom, plain plaster above
+      const wallName = WALL_SPR[f % WALL_SPR.length], paintH = 3.2;
+      const wall = new THREE.Mesh(QUAD, new THREE.MeshBasicMaterial({ map: hasSpr(wallName) ? repTex(wallName) : null, color: hasSpr(wallName) ? '#ffffff' : '#fbeee0', side: THREE.DoubleSide }));
+      if (wall.material.map) wall.material.map.repeat.set(R / (paintH * wall.material.map.userData.aspect), 1);
+      wall.scale.set(R, paintH, 1); wall.position.set(R / 2, b, WALL_Z); L.add(wall);
+      const upper = rect('#f6e7d4', R, WALL_H - paintH); upper.position.set(R / 2, b + paintH, WALL_Z); L.add(upper);
+      const trim = rect('#c9a27c', R + 0.4, 0.22); trim.position.set(R / 2, b + WALL_H - 0.22, WALL_Z + 0.01); L.add(trim);
       if (hasSpr('b_window')) for (let x = 6; x < R - 2; x += 7) {
         if (Math.abs(x + 1 - (D.STAIRS.x + 1)) < 3) continue;
-        const win = board(sprTex('b_window'), 1, 1); show(win, sprTex('b_window'), 1.7); win.position.set(x + 1, b + DEPTH + 1.3, -2.9); L.add(win);
+        const win = board(sprTex('b_window'), 1, 1); show(win, sprTex('b_window'), 1.6); win.position.set(x + 1, b + 2.75, WALL_Z + 0.02); L.add(win);
       }
       const sg = SIGN_SPR[f % SIGN_SPR.length];
-      if (hasSpr(sg)) { const sign = board(sprTex(sg), 1, 1); show(sign, sprTex(sg), 1.1); sign.position.set(f ? 4.2 : 7.2, b + STOREY - SLAB - 1.25, -2.5); L.add(sign); }
-      // the slab above this floor (the ceiling, or the roof's floor), and the side walls, cut away in front
-      const slab = rect('#c9a27c', R + 1.2, SLAB); slab.position.set(R / 2, b + STOREY - SLAB, FRONT_Z); L.add(slab);
-      const slabTop = rect('#e8c9a0', R + 1.2, 0.07); slabTop.position.set(R / 2, b + STOREY - 0.07, FRONT_Z + 0.01); L.add(slabTop);
-      const lw = rect('#e9cfae', 0.6, STOREY - SLAB); lw.position.set(-0.3, b, FRONT_Z); L.add(lw);
-      const rw = rect('#e9cfae', 0.6, STOREY - SLAB); rw.position.set(R + 0.3, b, FRONT_Z); L.add(rw);
-      // the stairs up to the next floor, and a landing spot to tap upstairs
-      if (f + 1 < floors) {
-        const st = board(hasSpr('b_stairs') ? sprTex('b_stairs') : null, 1, 1, { color: hasSpr('b_stairs') ? '#ffffff' : '#c98a4a' });
-        const sx = D.STAIRS.x - 0.4, top = base(f + 1) + depthY(D.STAIRS.y + 0.4) - (b + depthY(D.STAIRS.y + 0.6));
-        st.scale.set(2.6, top + 0.2, 1); st.position.set(sx + 1.3, b + depthY(D.STAIRS.y + 0.6), zOf(D.STAIRS.y));
-        st.userData.pick = { kind: 'stairs' }; L.add(st); pickables.push(st);
+      if (hasSpr(sg)) { const sign = board(sprTex(sg), 1, 1); show(sign, sprTex(sg), 1.1); sign.position.set(f ? 4.2 : 7.2, b + paintH + 0.5, WALL_Z + 0.03); L.add(sign); }
+      // the side walls, running from the back wall to the open front (seen at an angle, like a room)
+      for (const [x, ry] of [[0, Math.PI / 2], [R, -Math.PI / 2]]) {
+        const sw = rect('#efdcc6', deep, WALL_H, 1, QUAD_C); sw.rotation.y = ry; sw.position.set(x, b + WALL_H / 2, WALL_Z + deep / 2); L.add(sw);
+        const base0 = rect('#c9a27c', deep, 0.35, 1, QUAD_C); base0.rotation.y = ry; base0.position.set(x + (ry > 0 ? 0.01 : -0.01), b + 0.175, WALL_Z + deep / 2); L.add(base0);
+        const edge = rect('#c9a27c', 0.3, WALL_H, 1, QUAD_C); edge.position.set(x, b + WALL_H / 2, FRONT); L.add(edge);   // the cut wall's end
       }
-      if (f > 0) {
-        const land = rect('#ffffff', 1.4, 1.6, 0.001); land.position.set(D.STAIRS.x + 0.5, b + depthY(D.STAIRS.y + 0.6), zOf(D.STAIRS.y));
-        land.userData.pick = { kind: 'stairs' }; L.add(land); pickables.push(land);
-      }
+      // the stairs (to the floor above, or back down): a flight against the back wall you tap
       if (floors > 1) {
+        const st = board(hasSpr('b_stairs') ? sprTex('b_stairs') : null, 1, 1, { color: hasSpr('b_stairs') ? '#ffffff' : '#c98a4a' });
+        st.scale.set(2.6, 3.4, 1); st.position.set(D.STAIRS.x + 1, b, WALL_Z + 0.25);
+        st.userData.pick = { kind: 'stairs' }; L.add(st); pickables.push(st);
         const to = f + 1 < floors ? f + 1 : 0, F = D.FLOORS[to];
-        const t = tag(0.3); setTag(t, label(`${to > f ? '⬆' : '⬇'} ${F.icon} ${F.name}`), 0.3); t.position.set(D.STAIRS.x + 0.6, b + depthY(D.STAIRS.y) + 2.6, OVER_Z); L.add(t);
+        const t = tag(0.3); setTag(t, label(`${to > f ? '⬆' : '⬇'} ${F.icon} ${F.name}`), 0.3); t.position.set(D.STAIRS.x + 1, b + 3.8, WALL_Z + 0.3); L.add(t);
       }
     }
+    const L = this.floorGroups[0];
     // the ground floor: street door (in the left wall), stockroom door, light switch, pallet, baskets, cat corner
-    if (hasSpr('b_door')) { const door = board(sprTex('b_door'), 1, 1); show(door, sprTex('b_door'), 2.4); door.position.set(-0.35, 0.05, FRONT_Z + 0.2); L.add(door); }
-    if (hasSpr('b_awning')) { const aw = board(sprTex('b_awning'), 1, 1); show(aw, sprTex('b_awning'), 0.9, false, 2.2); aw.position.set(-0.9, 2.55, FRONT_Z + 0.3); L.add(aw); }
+    const doorZ = (D.DOOR[0][1] + D.DOOR[D.DOOR.length - 1][1] + 1) / 2;
+    if (hasSpr('b_door')) { const door = board(sprTex('b_door'), 1, 1); show(door, sprTex('b_door'), 2.4); door.rotation.y = Math.PI / 2; door.position.set(0.03, 0, doorZ); L.add(door); }
+    if (hasSpr('b_awning')) { const aw = board(sprTex('b_awning'), 1, 1); show(aw, sprTex('b_awning'), 0.7, false, 2.2); aw.rotation.y = Math.PI / 2; aw.position.set(0.05, 2.45, doorZ); L.add(aw); }
+    this.doorZ = doorZ;
     const sd = D.STOCKROOM_DOOR;
     this.stockDoor = board(hasSpr('fx_stockdoor') ? sprTex('fx_stockdoor') : null, 1, 1, { color: hasSpr('fx_stockdoor') ? '#ffffff' : '#d8c3a8' });
     show(this.stockDoor, this.stockDoor.material.map, 2.25, false, hasSpr('fx_stockdoor') ? undefined : 1);
-    this.stockDoor.position.set(sd.x + 0.45, depthY(0.25), -2.5); this.stockDoor.userData.pick = { kind: 'stockroom' }; L.add(this.stockDoor); pickables.push(this.stockDoor);
+    this.stockDoor.position.set(sd.x + 0.45, 0, WALL_Z + 0.03); this.stockDoor.userData.pick = { kind: 'stockroom' }; L.add(this.stockDoor); pickables.push(this.stockDoor);
     const ls = D.LIGHT_SWITCH;
-    this.switch = board(switchTex(false), 0.22, 0.33); this.switch.position.set(ls.x + 0.5, depthY(0) + 1.2, -2.4); this.switch.userData.pick = { kind: 'switch' }; L.add(this.switch); pickables.push(this.switch);
+    this.switch = board(switchTex(false), 0.22, 0.33); this.switch.position.set(ls.x + 0.5, 1.2, WALL_Z + 0.04); this.switch.userData.pick = { kind: 'switch' }; L.add(this.switch); pickables.push(this.switch);
     const P = D.PALLET;
     this.pallet = board(hasSpr('x_pallet') ? sprTex('x_pallet') : null, 1, 1);
     if (hasSpr('x_pallet')) show(this.pallet, sprTex('x_pallet'), 0.28, false, 0.95); else this.pallet.visible = false;
@@ -514,12 +524,9 @@ export class World {
     const bed = board(catBedTex(), 0.95, 0.42); bed.position.set(D.CAT_BED.x + 0.5, depthY(D.CAT_BED.y + 0.75), zOf(D.CAT_BED.y + 0.3)); L.add(bed);
     this.bowl = board(bowlTex(false), 0.5, 0.28); this.bowl.position.set(D.CAT_BOWL.x + 0.5, depthY(D.CAT_BOWL.y + 0.7), zOf(D.CAT_BOWL.y + 0.4));
     this.bowl.userData.pick = { kind: 'bowl' }; L.add(this.bowl); pickables.push(this.bowl);
-    // the roof over the top floor, with the shop's name
-    const top = base(floors) - SLAB;
-    if (hasSpr('b_roof')) { const roof = board(sprTex('b_roof'), 1, 1); show(roof, sprTex('b_roof'), 1.8, false, R + 2.6); roof.position.set(R / 2, top, FRONT_Z - 0.5); L.add(roof); }
-    else { const roof = rect('#c8674f', R + 2.6, 1.2); roof.position.set(R / 2, top, FRONT_Z - 0.5); L.add(roof); }
-    this.nameSign.position.set(R / 2, top + 2.3, OVER_Z);
-    if (this.flowers) this.flowers.position.set(R + 3.6, 0, -4);
+    // the shop's name along the top of the back wall
+    this.nameSign.position.set(Math.min(R / 2, 9), WALL_H - 0.75, WALL_Z + 0.1);
+    if (this.flowers) this.flowers.position.set(R + 3.2, 0, WALL_Z);
     if (this.lamps[1]) this.lamps[1].position.x = R + 1.2;
     // the tills
     this.tills = D.TILLS.map((T, i) => this.buildTill(T, i, pickables));
@@ -527,18 +534,18 @@ export class World {
   }
   buildTill(T, i, pickables) {
     const old = this.tills && this.tills[i];
-    const g = new THREE.Group(); this.layer.add(g);
-    const cx = T.x + 0.5, yb = depthY(2.95);
+    const g = new THREE.Group(); this.floorGroups[0].add(g);
+    const cx = T.x + 0.5, yb = 0;
     const counter = board(hasSpr('fx_checkout') ? sprTex('fx_checkout') : null, 1, 1, { color: hasSpr('fx_checkout') ? '#ffffff' : '#d9a46c' });
     show(counter, counter.material.map, 1.05, false, 1.75);
     counter.position.set(cx, yb, zOf(2.9)); counter.userData.pick = { kind: 'till', i }; g.add(counter); pickables.push(counter);
     const bag = board(hasSpr('x_bag') ? sprTex('x_bag') : null, 1, 1); show(bag, bag.material.map, 0.45); bag.position.set(cx - 0.58, yb + 0.72, zOf(2.9) + 0.05); bag.visible = false; g.add(bag);
-    const lock = tag(0.3); lock.position.set(cx, yb + 1.7, OVER_Z); g.add(lock);
-    const screen = tag(0.3); screen.position.set(cx + 0.2, yb + 1.55, OVER_Z); g.add(screen);
+    const lock = tag(0.3); lock.position.set(cx, yb + 1.7, 3.0); g.add(lock);
+    const screen = tag(0.3); screen.position.set(cx + 0.2, yb + 1.55, 3.0); g.add(screen);
     const hand = tag(0.32); hand.renderOrder = 21; this.scene.add(hand);
     if (old && old.hand) this.scene.remove(old.hand);
     const staff = new Char(staffLook('cashier')); staff.root.visible = false; g.add(staff.root);
-    return { g, counter, bag, lock, screen, hand, staff, items: [], cx, yb, top: yb + 0.74, ty: 2 };   // top: the belt's surface
+    return { g, counter, bag, lock, screen, hand, staff, items: [], cx, yb, top: yb + 0.74, ty: 2, z: 2.9 };   // top: the belt's surface
   }
 
   setQuality(q) {
@@ -568,105 +575,99 @@ export class World {
       if (f) {
         const w = D.FIXTURES[f.type].w, hh = fxHeight(f.type), p = this.at(f.x + w / 2, f.y + 0.6, 0, fl(f));
         const vh = vfit(w + 2.2, hh * 1.75);
-        return { x: p.X + (a > 1 ? vh * a * 0.12 : 0), y: p.Y + hh * 0.5 + (a < 1 ? vh * 0.08 : 0), h: vh };   // phone: below the row buttons
+        return { x: p.X + (a > 1 ? vh * a * 0.12 : 0), y: p.Y + hh * 0.5 + (a < 1 ? vh * 0.08 : 0), z: p.Z, h: vh, p: 12 };   // phone: below the row buttons
       }
     }
     if (view === 'till') {
       // the counter, you behind it and the customer in front, left of the till panel (below it on a phone)
       const T = D.TILLS[ctx.viewArg] || D.TILLS[0], vh = vfit(a < 1 ? 3.9 : 6.4, 3.4);
-      return { x: T.x + (a < 1 ? 1.0 : 0.6) + (a > 1.2 ? vh * a * 0.17 : 0), y: depthY(2.5) + 1.0 - (a < 1 ? vh * 0.12 : 0), h: vh };
+      return { x: T.x + (a < 1 ? 1.0 : 0.6) + (a > 1.2 ? vh * a * 0.17 : 0), y: 0.95 - (a < 1 ? vh * 0.12 : 0), z: 2.7, h: vh, p: 26 };
     }
     if (view === 'title' || view === 'creator') {
-      const vh = vfit(a < 1 ? 11 : 20, 9.5);
-      return { x: (a > 1 && view === 'creator' ? 6 : 9.5), y: 2.4 - (a < 1 ? vh * 0.22 : 0), h: vh };
+      const vh = vfit(a < 1 ? 11 : 19, 8);
+      return { x: (a > 1 && view === 'creator' ? 6 : 9.5), y: 1.0 - (a < 1 ? vh * 0.2 : 0), z: 4.6, h: vh, p: PITCH };
     }
     if (view === 'edit' && ctx.plan) {
-      const vh = vfit(R + 4, floors * STOREY + 2.5) * 1.03;
-      return { x: R / 2, y: (floors * STOREY) / 2 - 0.6, h: vh };
+      const vh = vfit(R + 3, 9) * 1.03;   // the whole floor from high above
+      return { x: R / 2, y: base(ctx.floor) - vh * 0.08, z: 4.6, h: vh, p: 62 };
     }
     if (view === 'edit') {
-      const fitW = Math.min(R + 1.5, a < 1 ? 7.5 : 18.5), vh = vfit(fitW, STOREY * 1.12), half = vh * a / 2;   // a phone pans along the shop
+      const fitW = Math.min(R + 1.5, a < 1 ? 7.5 : 18.5), vh = vfit(fitW, 8.5), half = vh * a / 2;   // a phone pans along the shop
       this.editW = vh * a;
       const lo = Math.min(half - 1, R / 2), hi = Math.max(R + 1 - half, R / 2);
       this.editX = clamp(this.editX ?? lo, lo, hi);
-      return { x: this.editX, y: base(ctx.floor) + STOREY * 0.46 - vh * (a < 1 ? 0.3 : 0.2), h: vh };   // above the catalogue
+      return { x: this.editX, y: base(ctx.floor) - vh * (a < 1 ? 0.26 : 0.17), z: 4.6, h: vh, p: 42 };   // the floor above the catalogue
     }
     // the shop: drag to look around, tap the floor to slide there, pinch / wheel to zoom.
     // No walking keeper to follow: it starts at the door end, and a new floor keeps the same spot along the shop.
-    // the whole depth of the floor (front row to the tops of the back-wall shelves) between the HUD bars;
-    // the floor's front edge sits just above the bottom buttons, also when zoomed
-    const vh = vfit(a < 1 ? 5.5 : 16, a < 1 ? 11.5 : 10.2) * this.zoom, bot = a < 1 ? 0.12 : 0.26;
-    if (this.free && this.freeFloor !== ctx.floor) this.free.y = null;
-    this.freeFloor = ctx.floor;
-    const fy0 = base(ctx.floor) - 0.2 - bot * vh + vh / 2;
-    const fx = this.free ? this.free.x : HOME_X, fy = this.free && this.free.y != null ? this.free.y : fy0;
-    const g = { x: fx, y: fy, h: vh };
-    this.clampCam(g, R, floors);
-    if (this.free) { this.free.x = g.x; this.free.y = g.y; }
+    // the whole floor, back wall to front row, between the HUD bars (the target sits low, so the floor rises
+    // clear of the bottom buttons); drag pans along the shop and a little in depth
+    const vh = vfit(a < 1 ? 6 : 17, a < 1 ? 12.5 : 11.5) * this.zoom;
+    const fx = this.free ? this.free.x : HOME_X, fz = this.free ? this.free.z : HOME_Z;
+    const g = { x: fx, y: base(ctx.floor) + 1.15 - vh * (a < 1 ? 0.02 : 0.03), z: fz, h: vh, p: PITCH };
+    this.clampCam(g, R);
+    if (this.free) { this.free.x = g.x; this.free.z = g.z; }
     return g;
   }
-  // never show much past the building: the street below, the roof above, a little either side
-  clampCam(g, R, floors) {
-    const a = this.aspect, hw = g.h * a / 2, hh = g.h / 2;
-    const x0 = -4.5, x1 = R + 4.5, y0 = -3.6, y1 = base(floors) + 2.6;
+  // never show much past the shop's side walls; depth stays between the back wall and the front row
+  clampCam(g, R) {
+    const hw = g.h * this.aspect / 2, x0 = -1.5, x1 = R + 1.5;
     g.x = x1 - x0 < hw * 2 ? (x0 + x1) / 2 : clamp(g.x, x0 + hw, x1 - hw);
-    g.y = y1 - y0 < hh * 2 ? (y0 + y1) / 2 : clamp(g.y, y0 + hh, y1 - hh);
+    g.z = clamp(g.z, 2.6, 6.2);
   }
   applyCam() {
-    const c = this.cam, a = this.aspect;
-    Object.assign(this.camera, { left: -c.h * a / 2, right: c.h * a / 2, top: c.h / 2, bottom: -c.h / 2 });
-    this.camera.position.set(c.x, c.y, 500);
+    const c = this.cam, d = c.h / (2 * Math.tan(FOV * DEG / 2)), p = c.p * DEG;
+    this.camera.aspect = this.aspect;
+    this.camera.position.set(c.x, c.y + d * Math.sin(p), c.z + d * Math.cos(p));
+    this.camera.lookAt(c.x, c.y, c.z);
     this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
   }
   panWorld(dx, dy) {
     const k = this.cam.h / Math.max(1, this.canvas.clientHeight);
-    if (!this.free) this.free = { x: this.cam.x, y: this.cam.y };
-    if (this.free.y == null) this.free.y = this.cam.y;
-    this.free.x -= dx * k; this.free.y += dy * k;
+    if (!this.free) this.free = { x: this.cam.x, z: this.cam.z };
+    this.free.x -= dx * k; this.free.z -= dy * k * 1.4;
   }
   follow() { this.free = null; }
-  // slide the camera along the shop to x (game tiles), keeping the zoom
-  lookAt(x) { this.free = { x, y: this.free ? this.free.y : null }; }
-  turnBy() {}                     // nothing turns in the side view
+  // slide the camera along the shop to x (game tiles), keeping the zoom and depth
+  lookAt(x) { this.free = { x, z: this.free ? this.free.z : HOME_Z }; }
+  turnBy() {}                     // the camera never turns
   resetView() { this.free = null; this.zoom = 1; }
   zoomBy(f) { this.zoom = clamp(this.zoom * f, 0.55, 2.4); }
   panEdit(px) { if (this.editX != null) this.editX += px * (this.editW || 18) / Math.max(1, this.canvas.clientWidth); }
 
   // --- screen <-> world
-  toWorld(cx, cy) {
-    const r = this.canvas.getBoundingClientRect(), c = this.cam, a = this.aspect;
-    return { X: c.x + ((cx - r.left) / r.width - 0.5) * c.h * a, Y: c.y - ((cy - r.top) / r.height - 0.5) * c.h };
+  // the camera's ray through a screen point
+  rayAt(cx, cy) {
+    const r = this.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -(((cy - r.top) / r.height) * 2 - 1)), this.camera);
+    return this.ray.ray;
   }
-  projectXY(X, Y) {
-    const r = this.canvas.getBoundingClientRect(), c = this.cam, a = this.aspect;
-    return { x: r.left + ((X - c.x) / (c.h * a) + 0.5) * r.width, y: r.top + (0.5 - (Y - c.y) / c.h) * r.height, behind: false };
+  // where a screen point's ray meets the upright plane Z = z (a shelf's face, the belt)
+  toPlaneZ(cx, cy, z) {
+    const p = this.rayAt(cx, cy).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -z), new THREE.Vector3());
+    return p ? { X: p.x, Y: p.y } : { X: NaN, Y: NaN };
+  }
+  projectXY(X, Y, Z = 0) {
+    const r = this.canvas.getBoundingClientRect(), v = new THREE.Vector3(X, Y, Z).project(this.camera);
+    return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, behind: v.z > 1 };
   }
   // (x, height, depth) on the floor you're looking at, like the 3D view's project(x, y, z)
-  project(x, h, y) { const p = this.at(x, y, h); return this.projectXY(p.X, p.Y); }
-  // the floor tile under a screen point: which storey, then the depth from the height within it
+  project(x, h, y) { const p = this.at(x, y, h); return this.projectXY(p.X, p.Y, p.Z); }
+  // the floor tile under a screen point (on the floor in view)
   floorAt(cx, cy) {
-    const { X, Y } = this.toWorld(cx, cy), floors = this.floors || 1;
-    const f = clamp(Math.floor((Y + 0.4) / STOREY), 0, floors - 1);
-    const y = clamp((H - 1) - (Y - base(f)) / RISE, 1.02, H - 1.02);
-    return { x: X, y, f };
+    const f = this.viewFloor || 0;
+    const p = this.rayAt(cx, cy).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -base(f)), new THREE.Vector3());
+    if (!p) return null;
+    return { x: p.x, y: clamp(p.z, 1.02, H - 1.02), f };
   }
   pick(cx, cy) {
-    const { X, Y } = this.toWorld(cx, cy);
     this.lastPicked = null;
-    let best = null, bz = -Infinity, ba = Infinity;
-    const box = new THREE.Box3();
-    const test = (o) => {
-      for (let a = o; a; a = a.parent) if (!a.visible) return;
-      box.setFromObject(o);
-      if (X < box.min.x - 0.05 || X > box.max.x + 0.05 || Y < box.min.y - 0.05 || Y > box.max.y + 0.05) return;
-      const z = o.getWorldPosition(new THREE.Vector3()).z, area = (box.max.x - box.min.x) * (box.max.y - box.min.y);
-      if (z > bz + 0.01 || (Math.abs(z - bz) <= 0.01 && area < ba)) { best = o; bz = z; ba = area; }
-    };
-    for (const o of this.staticPick || []) test(o);
-    for (const F of this.fixtures.values()) test(F.body);
-    for (const o of this.messes.values()) test(o);
-    test(this.cat.body);
-    if (best) { this.lastPicked = best; return best.userData.pick; }
+    const vis = (o) => { for (let a = o; a; a = a.parent) if (!a.visible) return false; return true; };
+    const cands = [...(this.staticPick || []), ...[...this.fixtures.values()].map(F => F.body), ...this.messes.values(), this.cat.body].filter(vis);
+    this.rayAt(cx, cy);
+    const hits = this.ray.intersectObjects(cands, false);
+    if (hits.length) { const best = hits[0].object; this.lastPicked = best; return best.userData.pick; }
     const f = this.floorAt(cx, cy);
     return f ? { kind: 'floor', ...f } : null;
   }
@@ -689,12 +690,12 @@ export class World {
     const g = this.rowGeom(fid, r), F = this.fixtures.get(fid);
     if (!g) return null;
     // back into (x, height, depth) for project()
-    return [(g.x0 + g.x1) / 2, g.y + 0.12 - base(F.f) - depthY(F.y), F.y];
+    return [(g.x0 + g.x1) / 2, g.y + 0.12 - base(F.f), g.z];
   }
   pickRow(fid, cx, cy) {
     const F = this.fixtures.get(fid);
     if (!F) return -1;
-    const { X, Y } = this.toWorld(cx, cy);
+    const { X, Y } = this.toPlaneZ(cx, cy, F.body.position.z);
     let best = -1, bd = Infinity;
     F.rows.forEach((_, r) => {
       const g = this.rowGeom(fid, r);
@@ -707,7 +708,7 @@ export class World {
   rowAnchor(fid, r) {
     const g = this.rowGeom(fid, r);
     if (!g) return null;
-    return { left: this.projectXY(g.x0 + 0.05, g.y - 0.06), right: this.projectXY(g.x1 - 0.05, g.y - 0.06), mid: this.projectXY((g.x0 + g.x1) / 2, g.y + g.hh / 2) };
+    return { left: this.projectXY(g.x0 + 0.05, g.y - 0.06, g.z), right: this.projectXY(g.x1 - 0.05, g.y - 0.06, g.z), mid: this.projectXY((g.x0 + g.x1) / 2, g.y + g.hh / 2, g.z) };
   }
   fixtureCenter(fid) { const F = this.fixtures.get(fid); return F ? { x: F.cx, y: F.y + 0.5 } : null; }
 
@@ -715,7 +716,7 @@ export class World {
   pickBelt(cx, cy, i) {
     const T = this.tills && this.tills[i];
     if (!T) return -1;
-    const { X, Y } = this.toWorld(cx, cy);
+    const { X, Y } = this.toPlaneZ(cx, cy, T.z + 0.2);
     let best = -1, bd = 0.45;
     for (const sp of T.items) {
       if (!sp.visible || sp.userData.belt < 0 || sp.userData.inBag || sp.material.opacity < 0.9) continue;
@@ -727,12 +728,12 @@ export class World {
   pickHand(cx, cy, i) {
     const h = this.tills && this.tills[i] && this.tills[i].hand;
     if (!h || !h.visible || this.paying) return false;
-    const p = this.projectXY(h.position.x, h.position.y);
+    const p = this.projectXY(h.position.x, h.position.y, h.position.z);
     return Math.hypot(p.x - cx, p.y - cy) < 110;
   }
   payCard(i, done) {
     const T = this.tills[i], h = T.hand, from = h.position.clone();
-    const slot = new THREE.Vector3(T.cx + 0.62, T.top + 0.35, OVER_Z);
+    const slot = new THREE.Vector3(T.cx + 0.62, T.top + 0.35, T.z + 0.3);
     this.paying = true; T.phase = 'read';
     this.anim(0.75, (u) => {
       const k = easeOut(Math.min(1, u / 0.6));
@@ -747,7 +748,7 @@ export class World {
     });
   }
   payCash(i, done) {
-    const T = this.tills[i], h = T.hand, from = h.position.clone(), to = new THREE.Vector3(T.cx - 0.3, T.top + 0.2, OVER_Z);
+    const T = this.tills[i], h = T.hand, from = h.position.clone(), to = new THREE.Vector3(T.cx - 0.3, T.top + 0.2, T.z + 0.3);
     this.paying = true;
     const s0 = h.scale.clone();
     this.anim(0.7, (u) => {
@@ -760,7 +761,7 @@ export class World {
   // where a belt item / the customer's money is, as (x, height, depth) for the guide's pointing hand
   beltPoint(i, k) { const sp = this.tills?.[i]?.items[k]; return sp && sp.visible ? this.backTo(sp.position) : null; }
   handPoint(i) { const h = this.tills?.[i]?.hand; return h && h.visible ? this.backTo(h.position) : null; }
-  backTo(p) { return [p.x, p.y - base(this.viewFloor) - depthY(2.5), 2.5]; }
+  backTo(p) { return [p.x, p.y - base(this.viewFloor), p.z]; }
 
   // --- events from the sim
   event(ev, s) {
@@ -769,7 +770,7 @@ export class World {
   noteScrub(x, y) { (this.scrubs ||= []).push({ x, y, t: this.t }); if (this.scrubs.length > 12) this.scrubs.shift(); }
   floatText(x, y, text, color, h = 1.4) {
     const s = tag(0.36); setTag(s, label(text, color, 'rgba(255,253,248,.92)'), 0.36);
-    const p = this.at(x, y, h); s.position.set(p.X, p.Y, OVER_Z); this.scene.add(s);
+    const p = this.at(x, y, h); s.position.set(p.X, p.Y, p.Z); this.scene.add(s);
     this.floats.push({ s, t: 0, y0: p.Y });
   }
   puff(X, Y, Z) {
@@ -787,14 +788,15 @@ export class World {
     const t = this.t, view = ctx.view;
     const goal = this.cameraGoal(s, ctx), k = ctx.snap || !this.camReady ? 1 : 1 - Math.exp(-dt * 6);
     this.camReady = true;
-    this.cam.x += (goal.x - this.cam.x) * k; this.cam.y += (goal.y - this.cam.y) * k; this.cam.h += (goal.h - this.cam.h) * k;
+    for (const q of ['x', 'y', 'z', 'h', 'p']) this.cam[q] += (goal[q] - this.cam[q]) * k;
+    this.floorGroups.forEach((g, f) => { g.visible = f === this.viewFloor; });
     this.applyCam();
 
     // sky: evening, weather, clouds
     const tt = s.phase === 'open' ? s.time / D.DAY_LEN : s.phase === 'closed' ? 0 : 1, eve = Math.max(0, (tt - 0.6) / 0.4);
     const wx = s.weather || 'sunny';
     this.scene.background.set(wx === 'rain' ? '#a9b9c9' : wx === 'cloudy' ? '#c9d7e2' : '#bfe3f2').lerp(new THREE.Color('#f2b79c'), eve * 0.7);
-    const top = base(s.floors || 1) + 3;
+    const top = WALL_H + 4;
     for (const c of this.clouds) {
       c.visible = c.userData.k < (wx === 'sunny' ? 3 : 6);
       c.position.x += dt * c.userData.speed * (wx === 'rain' ? 1.6 : 1);
@@ -804,26 +806,28 @@ export class World {
     }
     setTag(this.nameSign, label(`☀️ ${s.shopName || 'Sunny Aisles'}`, '#7a4a10', '#ffe9b8'), 0.55);
     setTag(this.openSign, s.phase === 'open' ? label('OPEN', '#ffffff', '#4caf7d') : label('CLOSED', '#ffffff', '#e86c6c'), 0.32);
-    this.openSign.position.set(-0.9, 3.1, OVER_Z);
+    this.openSign.position.set(0.2, 2.95, this.doorZ); this.openSign.visible = this.viewFloor === 0;
 
     // lights: a dim blue shop until someone flips the switch
     const lit = s.lights ? 1 : 0;
     this.lit = (this.lit ?? lit) + (lit - (this.lit ?? lit)) * Math.min(1, dt * 5);
-    if (!this.shade) { this.shade = rect('#1d2440', 1, 1, 0.3); this.scene.add(this.shade); }
+    if (!this.shade) {   // a dusky veil over the whole view, carried by the camera
+      this.shade = rect('#1d2440', 50, 50, 0.3, QUAD_C); this.shade.material.depthTest = false; this.shade.renderOrder = 18;
+      this.shade.position.set(0, 0, -1); this.camera.add(this.shade);
+    }
     this.shade.visible = this.lit < 0.99;
     this.shade.material.opacity = 0.36 * (1 - this.lit);
-    this.shade.scale.set(this.R, base(s.floors || 1) - SLAB, 1); this.shade.position.set(this.R / 2, 0, FRONT_Z + 2);
     show(this.switch, switchTex(!!s.lights), 0.33, false, 0.22);
-    if (!s.lights && (s.phase === 'closed' || s.phase === 'after') && view === 'world') { setTag(this.switchLabel, label('💡 Lights', '#7a4a10', '#ffe27a'), 0.3); this.switchLabel.position.set(D.LIGHT_SWITCH.x + 0.5, depthY(0) + 1.75 + Math.sin(t * 4) * 0.05, OVER_Z); }
+    if (!s.lights && (s.phase === 'closed' || s.phase === 'after') && view === 'world') { setTag(this.switchLabel, label('💡 Lights', '#7a4a10', '#ffe27a'), 0.3); this.switchLabel.position.set(D.LIGHT_SWITCH.x + 0.5, 1.75 + Math.sin(t * 4) * 0.05, WALL_Z + 0.1); }
     else this.switchLabel.visible = false;
 
     // pallet, stockroom, baskets, cat bowl
     this.palletBoxes.forEach((b, i) => { b.visible = i < s.pallet.length; });
-    if (s.pallet.length && view === 'world') { setTag(this.palletLabel, label(`📦 ${s.pallet.length} at the door!`, '#7a4a10', '#ffe27a'), 0.32); this.palletLabel.position.set(D.PALLET.x + 0.7, depthY(D.PALLET.y) + 1.6 + Math.sin(t * 4) * 0.05, OVER_Z); }
+    if (s.pallet.length && view === 'world') { setTag(this.palletLabel, label(`📦 ${s.pallet.length} at the door!`, '#7a4a10', '#ffe27a'), 0.32); this.palletLabel.position.set(D.PALLET.x + 0.7, 1.6 + Math.sin(t * 4) * 0.05, D.PALLET.y + 0.5); }
     else this.palletLabel.visible = false;
     setTag(this.stockLabel, label(`${s.stock.length}/${D.UPGRADES.storage.levels[s.up.storage]} boxes`), 0.26);
-    this.stockLabel.position.set(D.STOCKROOM_DOOR.x + 0.45, depthY(0.25) + 2.5, OVER_Z);
-    this.stockLabel.visible = view === 'world';
+    this.stockLabel.position.set(D.STOCKROOM_DOOR.x + 0.45, 2.5, WALL_Z + 0.1);
+    this.stockLabel.visible = view === 'world' && this.viewFloor === 0;
     this.baskets.visible = hasSpr('fx_baskets') && (s.basketsOut || 0) < 5;
     show(this.bowl, bowlTex(!!s.cat.fed), 0.28, false, 0.5);
 
@@ -836,7 +840,7 @@ export class World {
 
     // the edge of the shop and the next extension
     const ex = D.EXPANSIONS[s.zone];
-    if (ex && view === 'edit') { setTag(this.expandSign, label(`🏗️ Expand → ${ex.name}`, '#7a4a10', '#ffe27a'), 0.42); this.expandSign.position.set(this.R + 1.6, base(ctx.floor) + 3, OVER_Z); }
+    if (ex && view === 'edit') { setTag(this.expandSign, label(`🏗️ Expand → ${ex.name}`, '#7a4a10', '#ffe27a'), 0.42); this.expandSign.position.set(this.R - 1, base(ctx.floor) + 3.4, 3); }
     else this.expandSign.visible = false;
 
     // build mode: the ghost, the selection, the rows you can build in
@@ -845,7 +849,7 @@ export class World {
     // where you're walking to, the hint arrow, the row you're filling
     if (ctx.dest && view === 'world') { this.ring.visible = true; this.place(this.ring, ctx.dest[0] + 0.5, ctx.dest[1] + 0.5, 0, ctx.floor, 0.01); this.ring.scale.set(0.9 + Math.sin(t * 6) * 0.06, 0.34, 1); }
     else this.ring.visible = false;
-    if (ctx.hint && view === 'world') { this.arrow.visible = true; const p = this.at(ctx.hint.x, ctx.hint.y, 0, ctx.floor); this.arrow.position.set(p.X, p.Y + Math.min(2.6, ctx.hint.h * 0.95) + Math.sin(t * 5) * 0.08, OVER_Z); }
+    if (ctx.hint && view === 'world') { this.arrow.visible = true; const p = this.at(ctx.hint.x, ctx.hint.y, 0, ctx.floor); this.arrow.position.set(p.X, p.Y + Math.min(2.6, ctx.hint.h * 0.95) + Math.sin(t * 5) * 0.08, p.Z); }
     else this.arrow.visible = false;
     if (view === 'shelf' && ctx.selRow != null) {
       const g = this.rowGeom(ctx.viewArg, ctx.selRow);
@@ -883,10 +887,11 @@ export class World {
     for (const m of s.mess) {
       seen.add(m.id);
       let o = this.messes.get(m.id);
-      if (!o) { o = board(messTex(m.type), 0.9, 0.34, { center: true }); o.userData.pick = { kind: 'mess', id: m.id }; o.userData.suds = []; this.scene.add(o); this.messes.set(m.id, o); }
+      if (!o) { o = flat(board(messTex(m.type), 0.9, 0.6, { center: true })); o.userData.pick = { kind: 'mess', id: m.id }; o.userData.suds = []; this.scene.add(o); this.messes.set(m.id, o); }
       const f = fl(m);
-      this.place(o, m.x + 0.5, m.y + 0.5, 0.05, f, 0.02);
-      const k = 0.6 + m.hp * 0.15; o.scale.set(0.9 * k, 0.34 * k, 1);
+      this.place(o, m.x + 0.5, m.y + 0.5, 0.02, f);
+      o.visible = f === this.viewFloor;
+      const k = 0.6 + m.hp * 0.15; o.scale.set(0.9 * k, 0.6 * k, 1);
       const scrubbing = this.scrubs && this.scrubs.some(q => this.t - q.t < 0.7 && Math.abs(q.x - (m.x + 0.5)) < 0.4 && Math.abs(q.y - (m.y + 0.5)) < 0.4);
       if (scrubbing) this.puff(o.position.x + (Math.random() - 0.5) * 0.6, o.position.y + 0.1, o.position.z + 0.2);
     }
@@ -910,6 +915,7 @@ export class World {
       }
       const ff = fl(f), w = def.w, hh = fxHeight(f.type), front = f.y === D.FRONT_ROW;
       F.f = ff; F.y = f.y; F.cx = f.x + w / 2;
+      F.g.visible = ff === this.viewFloor;
       const p = this.at(f.x + w / 2, f.y + (front ? 0.85 : 0.55), 0, ff);
       F.body.position.set(p.X, p.Y, p.Z);
       if (!(this.focus && this.focus.obj === F.body)) show(F.body, F.body.material.map, hh, false, w * 0.96);
@@ -932,7 +938,7 @@ export class World {
       // the name card over it (not in its own close-up)
       const firstP = f.rows.find(r => r.p);
       const name = f.name || (firstP ? D.PRODUCT_BY_ID[firstP.p].name : def.name);
-      if (ctx.view === 'world' || ctx.view === 'edit') { setTag(F.sign, label(name, '#5a3d2e', '#fff7ee'), 0.26); F.sign.position.set(p.X, p.Y + hh + 0.22, OVER_Z); }
+      if (ctx.view === 'world' || ctx.view === 'edit') { setTag(F.sign, label(name, '#5a3d2e', '#fff7ee'), 0.26); F.sign.position.set(p.X, p.Y + hh + 0.22, p.Z); }
       else F.sign.visible = false;
     }
     for (const [id, F] of this.fixtures) if (!seen.has(id)) { this.scene.remove(F.g); this.fixtures.delete(id); }
@@ -942,9 +948,10 @@ export class World {
       let o = this.decor.get(d.id);
       const [spr, h] = DECOR_SPR[d.type] || [null, 1];
       if (!o) { o = board(spr && hasSpr(spr) ? sprTex(spr) : null, 1, 1, { color: spr && hasSpr(spr) ? '#ffffff' : '#9fd36b' }); o.userData.pick = { kind: 'decor', id: d.id }; this.scene.add(o); this.decor.set(d.id, o); }
-      const w = D.DECOR[d.type].w, flat = d.type === 'rug';
-      show(o, o.material.map, h, false, flat ? w * 0.95 : undefined);
-      this.place(o, d.x + w / 2, d.y + (flat ? 0.85 : 0.6), 0, fl(d), flat ? -0.8 : 0);
+      const w = D.DECOR[d.type].w, lies = d.type === 'rug';
+      if (lies) { o.rotation.x = -Math.PI / 2; show(o, o.material.map, 0.95, false, w * 0.95); this.place(o, d.x + w / 2, d.y + 0.98, 0.01, fl(d)); }
+      else { show(o, o.material.map, h); this.place(o, d.x + w / 2, d.y + 0.6, 0, fl(d)); }
+      o.visible = fl(d) === this.viewFloor;
     }
     for (const [id, o] of this.decor) if (!seenD.has(id)) { this.scene.remove(o); this.decor.delete(id); }
   }
@@ -968,7 +975,7 @@ export class World {
     const unscanned = belt.map((b, k) => (b.sc ? -1 : k)).filter(k => k >= 0);
     const bagged = belt.map((b, k) => [b, k]).filter(([b]) => b.sc).map(([, k]) => k);
     const gap = Math.min(0.26, 0.75 / Math.max(1, unscanned.length));
-    const ph = focused ? 0.3 : 0.26, zc = zOf(2.9) + 0.2;
+    const ph = focused ? 0.3 : 0.26, zc = T.z + 0.2;
     T.items.forEach((sp, k) => {
       const b = belt[k];
       if (!b) { sp.visible = false; sp.userData.belt = -1; return; }
@@ -1001,7 +1008,7 @@ export class World {
     else if (cust && st.stage === 'pay') {
       const card = st.method === 'card';
       setTag(T.hand, card ? cardTex() : cashFanTex(st.given), card ? (focused ? 0.22 : 0.2) : (focused ? 0.34 : 0.3));
-      T.hand.position.set(cust.root.position.x - 0.45, T.top + 0.35 + Math.sin(this.t * 5) * 0.03, OVER_Z);
+      T.hand.position.set(cust.root.position.x - 0.45, T.top + 0.35 + Math.sin(this.t * 5) * 0.03, T.z + 0.3);
       T.hand.material.rotation = Math.sin(this.t * 3) * 0.08;
     } else T.hand.visible = false;
   }
@@ -1021,7 +1028,7 @@ export class World {
     else if (this.truckState === 'parked') { T.position.x += (STOP - T.position.x) * Math.min(1, dt * 6); this.truckT -= dt; if (this.truckT <= 0 && !(pend != null && pend < LEAD)) { this.truckState = 'leaving'; this.truckV = 0; } }
     else if (this.truckState === 'leaving') { this.truckV = Math.min(12, (this.truckV || 0) + dt * 6); T.position.x += dt * this.truckV; if (T.position.x > (this.R || W) + 30) this.truckState = 'away'; }
     T.visible = this.truckState !== 'away';
-    T.position.y = -3.1 + (Math.abs(T.position.x - x0) > 0.001 ? Math.abs(Math.sin(this.t * 18)) * 0.03 : 0);
+    T.position.y = (Math.abs(T.position.x - x0) > 0.001 ? Math.abs(Math.sin(this.t * 18)) * 0.03 : 0);
   }
 
   // Everyone who walks: where they are (with the climb up or down the stairs), which way they face, and what floats over them.
@@ -1041,7 +1048,8 @@ export class World {
     ch.alive = true;
     ch.update(dt, o, this);
     const p = this.at(ch.px, ch.py, 0, o.f);
-    ch.root.position.set(p.X, p.Y + (o.lift || 0), p.Z + 0.3);
+    ch.root.position.set(p.X, p.Y + (o.lift || 0), p.Z + 0.05);
+    ch.root.visible = (o.f || 0) === this.viewFloor && (o.lift || 0) < 1.2;   // one floor in view; a climb leaves it
     return ch;
   }
   updateChars(s, ctx, dt) {
@@ -1075,7 +1083,7 @@ export class World {
       else if (sh) { const c = fixtureCenter(sh); at = { x: c.x, y: sh.y + 1.5, f: fl(sh), fx: 0, fy: -1 }; }
       if (!at) { const old = this.chars.get(p.id); if (old) old.root.visible = false, old.alive = true; continue; }
       const ch = this.drawChar(p.id, () => playerLook(p.look, p.color), { ...at, instant: true, carry: false }, dt);
-      ch.root.visible = !(isMe && view === 'shelf');   // out of the way of the rows and their price tags
+      ch.root.visible = ch.root.visible && !(isMe && view === 'shelf');   // out of the way of the rows and their price tags
       if (p.emote) { setTag(ch.bubble, bubbleTex(p.emote), 0.6); ch.bubble.position.set(0, CHAR_H + 0.45, 0); } else ch.bubble.visible = false;
       if (!solo) { setTag(ch.tag, label(p.name, '#ffffff', p.color || '#e8775a'), 0.26); ch.tag.position.set(0, ch.bubble.visible ? CHAR_H + 0.95 : CHAR_H + 0.18, 0); } else ch.tag.visible = false;
     }
@@ -1084,7 +1092,7 @@ export class World {
       if (!w) continue;
       const st = D.STAFF[role], pos = this.charPos(w);
       const ch = this.drawChar('w' + role, () => staffLook(role), { ...pos, fx: w.fx, fy: w.fy, carry: !!(w.carry && w.carry.length) && role === 'porter' }, dt);
-      ch.root.visible = role !== 'bagger' || (anyOp && view !== 'till');
+      ch.root.visible = ch.root.visible && (role !== 'bagger' || (anyOp && view !== 'till'));
       setTag(ch.tag, label(`${st.icon} ${w.name || st.name}`, '#ffffff', st.color), 0.22);
       ch.tag.position.set(0, CHAR_H + 0.15, 0);
       const busy = role === 'janitor' && w.task ? '🧽' : role === 'stocker' && w.carry ? 'P:' + w.carry[0].p : null;
@@ -1107,16 +1115,16 @@ export class World {
     else show(C.body, canvasTex('catph', 64, 64, (g) => { g.fillStyle = '#e8a35a'; g.beginPath(); g.arc(32, 36, 24, 0, 7); g.fill(); }), 0.5);
     C.body.position.y = moving ? Math.abs(Math.sin(this.t * 14)) * 0.03 : 0;
     const p = this.at(C.px, C.py, 0, 0);
-    C.root.position.set(p.X, p.Y, p.Z + 0.25);
-    C.root.visible = true;
-    if (!cat.fed && s.phase !== 'summary') { setTag(this.catBubble, bubbleTex('🍽️'), 0.5); this.catBubble.position.set(p.X, p.Y + 1.05 + Math.sin(this.t * 3) * 0.04, OVER_Z); }
+    C.root.position.set(p.X, p.Y, p.Z + 0.05);
+    C.root.visible = this.viewFloor === 0;   // Mochi lives downstairs
+    if (!cat.fed && s.phase !== 'summary' && C.root.visible) { setTag(this.catBubble, bubbleTex('🍽️'), 0.5); this.catBubble.position.set(p.X, p.Y + 1.05 + Math.sin(this.t * 3) * 0.04, p.Z); }
     else this.catBubble.visible = false;
   }
 
   updateEdit(s, ctx, t) {
     const view = ctx.view, ghost = view === 'edit' ? ctx.ghost : null;
     if (!this.rowBands) {
-      this.rowBands = ['back', 'island', 'front'].map(() => rect('#4caf7d', 1, RISE * 0.95, 0.12));
+      this.rowBands = ['back', 'island', 'front'].map(() => flat(rect('#4caf7d', 1, 0.95, 0.12, QUAD_C)));
       for (const b of this.rowBands) { b.visible = false; this.scene.add(b); }
     }
     // the rows you can build in glow; with something picked, only the rows it fits
@@ -1126,8 +1134,8 @@ export class World {
       b.visible = view === 'edit' && !ctx.plan && (!gdef || gdef.fits.includes(row));
       if (!b.visible) return;
       const y = D.ROW_Y[row];
-      b.scale.set(D.buildMaxX(s.zone), RISE * 0.95, 1);
-      b.position.set(1 + D.buildMaxX(s.zone) / 2 - 0.5 + 0.5, base(ctx.floor) + depthY(y + 1) + 0.01, zOf(y) - 0.3);
+      b.scale.set(D.buildMaxX(s.zone), 0.95, 1);
+      b.position.set(1 + D.buildMaxX(s.zone) / 2, base(ctx.floor) + 0.015, y + 0.5);
       b.material.opacity = 0.1 + 0.05 * Math.sin(t * 3);
     });
     if (ghost && ghost.x != null) {
