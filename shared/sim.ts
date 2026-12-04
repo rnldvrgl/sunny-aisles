@@ -24,8 +24,6 @@ type Grid = Uint8Array;
 const num = (v: unknown): number => Number(v);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-const PLAYER_SPEED = 4.2;   // tiles / second
-const PLAYER_R = 0.28;
 const CUSTOMER_SPEED = 2.1;
 const PICK_TIME = 0.8;
 const STOCK_WAIT = 7;
@@ -315,44 +313,6 @@ function flood(g: Grid, sx: number, sy: number): Set<string> {
   return seen;
 }
 
-// ---------------------------------------------------------------- player movement
-
-export const playerSpeed = () => PLAYER_SPEED;
-
-export function movePlayer(s: S, p: Player, dx: number, dy: number, dt: number, speed = PLAYER_SPEED): boolean {
-  const len = Math.hypot(dx, dy);
-  if (len < 0.05) return false;
-  dx /= Math.max(1, len); dy /= Math.max(1, len);
-  const g = grid(s, fl(p));
-  // the street door is for customers coming and going: shopkeepers stay inside (x >= 1)
-  const blocked = (x: number, y: number) => x < 1 || !walkable(g, Math.floor(x), Math.floor(y));
-  const r = PLAYER_R;
-  const box = (x: number, y: number) => blocked(x - r, y - r) || blocked(x + r, y - r) || blocked(x - r, y + r) || blocked(x + r, y + r);
-  // If something was built on top of you, you can always walk out.
-  const trapped = box(p.x, p.y);
-  const hits = trapped ? () => false : box;
-  const st = speed * dt;
-  const nx = p.x + dx * st; if (!hits(nx, p.y)) p.x = nx;
-  const ny = p.y + dy * st; if (!hits(p.x, ny)) p.y = ny;
-  const l = Math.hypot(dx, dy);
-  p.ax = Math.round(dx / l * 100) / 100; p.ay = Math.round(dy / l * 100) / 100;
-  if (Math.abs(dx) >= Math.abs(dy)) { p.fx = Math.sign(dx); p.fy = 0; } else { p.fx = 0; p.fy = Math.sign(dy); }
-  return true;
-}
-
-// Can the player walk in a straight line from where they stand to (tx, ty)? Used to cut corners off a tile path,
-// so clicking somewhere doesn't first send them sideways to the middle of a tile and then back the other way.
-export function canWalkStraight(s: S, p: Player, tx: number, ty: number): boolean {
-  const g = grid(s, fl(p)), r = PLAYER_R;
-  const blocked = (x: number, y: number) => x < 1 || !walkable(g, Math.floor(x), Math.floor(y));
-  const d = Math.hypot(tx - p.x, ty - p.y), n = Math.max(1, Math.ceil(d / 0.1));
-  for (let i = 1; i <= n; i++) {
-    const x = p.x + (tx - p.x) * i / n, y = p.y + (ty - p.y) * i / n;
-    if (blocked(x - r, y - r) || blocked(x + r, y - r) || blocked(x - r, y + r) || blocked(x + r, y + r)) return false;
-  }
-  return true;
-}
-
 // ---------------------------------------------------------------- stockroom helpers
 
 export const stockCount = (s: S, p: string): number => s.stock.reduce((a, b) => a + (b.p === p ? b.n : 0), 0);
@@ -571,7 +531,7 @@ export function command(s: S, pid: string, raw: unknown): void {
     // ---- tidying & the cat
     case 'clean': {
       const m = s.mess.find(m => m.id === Number(cmd.id));
-      if (!m || fl(m) !== fl(p) || Math.hypot(m.x + 0.5 - p.x, m.y + 0.5 - p.y) > 2.2) return;
+      if (!m || fl(m) !== fl(p)) return;   // you tap it on the floor you're looking at
       m.hp--;
       emit(s, { type: 'scrub', x: m.x + 0.5, y: m.y + 0.5 });
       if (m.hp <= 0) {
@@ -593,7 +553,7 @@ export function command(s: S, pid: string, raw: unknown): void {
     }
     case 'pet': {
       const cat = s.cat;
-      if (fl(p) || Math.hypot(cat.x - p.x, cat.y - p.y) > 2.2) return;   // Mochi lives downstairs
+      if (fl(p)) return;   // Mochi lives downstairs
       cat.state = 'sit'; cat.t = 4; cat._path = [];
       if (!cat.petted) { cat.petted = true; addXp(s, 2); }
       s.life.pets++;
@@ -607,9 +567,19 @@ export function command(s: S, pid: string, raw: unknown): void {
       if (!t || !t.open) return;
       if (t.op && t.op !== pid && s.players[t.op]) return toast(s, pid, `${s.players[t.op].name} is already on this till`);
       for (const o of s.tills) if (o.op === pid) o.op = null;
-      t.op = pid;
+      t.op = pid; delete p.using;
       const c = tillCashier(TILLS[Number(cmd.i)]);
       p.x = c.x; p.y = c.y; p.fx = 1; p.fy = 0; p.ax = 1; p.ay = 0;
+      break;
+    }
+    case 'use': {               // open a shelf (null: close it). One player per shelf.
+      if (cmd.id == null) { delete p.using; break; }
+      const f = s.fixtures.find(f => f.id === Number(cmd.id));
+      if (!f || fl(f) !== fl(p)) return;
+      const other = Object.values(s.players).find(o => o.id !== pid && o.using === f.id);
+      if (other) return toast(s, pid, `${other.name} is stocking that one`);
+      for (const t of s.tills) if (t.op === pid) t.op = null;
+      p.using = f.id;
       break;
     }
     case 'tillLeave': for (const t of s.tills) if (t.op === pid) t.op = null; break;
@@ -725,11 +695,11 @@ export function command(s: S, pid: string, raw: unknown): void {
       emit(s, { type: 'unlock', text: `${def.icon} The ${def.name} floor is open upstairs!` });
       break;
     }
-    case 'stairs': {            // go up or down from the foot of the stairs
+    case 'stairs': {            // look at another floor (there's no walking keeper: you just switch)
       const to = Math.floor(num(cmd.to));
       if (!Number.isInteger(to) || to < 0 || to >= floorsOf(s) || to === fl(p)) return;
-      if (Math.hypot(p.x - STAIRS.x - 0.5, p.y - STAIRS.y - 0.5) > 1.6) return;
       if (to) p.f = to; else delete p.f;
+      delete p.using;
       p.x = STAIRS.x + 0.5; p.y = STAIRS.y + 0.5; p.fx = 0; p.fy = 1;
       emit(s, { type: 'stairs', player: pid, f: to, quiet: true });
       break;

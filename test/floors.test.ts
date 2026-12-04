@@ -81,15 +81,12 @@ test('fixtures go on the floor that sells what they hold; decor goes anywhere', 
   assert.equal(s.decor.at(-1)!.f, 1);
 });
 
-test('the stairs take a player up and down, but only from the foot of the stairs', () => {
+test('a player can look at any floor that exists, from anywhere', () => {
   const s = newShop(3);
   s.money = 1e7; s.level = 10;
   cmd(s, 'me', { c: 'buyFloor' });
   const p = s.players.me;
   p.x = 10.5; p.y = 7.5;
-  cmd(s, 'me', { c: 'stairs', to: 1 });
-  assert.equal(p.f, undefined, 'too far from the stairs');
-  p.x = STAIRS.x + 0.5; p.y = STAIRS.y + 1.5;
   cmd(s, 'me', { c: 'stairs', to: 1 });
   assert.equal(p.f, 1);
   cmd(s, 'me', { c: 'stairs', to: 2 });

@@ -29,6 +29,7 @@ export interface Player {
   id: string; name: string; color: string; look: Look | null;
   x: number; y: number; fx: number; fy: number; ax: number; ay: number; f?: number;
   emote: string | null; emoteT: number;
+  using?: number;      // the shelf this player has open (others see them there, and can't open it too)
 }
 
 export type CustomerState = 'toBaskets' | 'grab' | 'decide' | 'toShelf' | 'pick' | 'toEmpty' | 'waitStock' | 'queue' | 'atTill' | 'returnBasket' | 'drop' | 'leave' | 'gone';

@@ -89,14 +89,3 @@ test('random builds always keep the door, tills, pallet, stockroom, cat bowl and
   // Fixtures only go in the back and front rows and the two lanes between always stay open, so nothing can
   // be walled in any more; the reachability asserts above still guard it.
 });
-
-test('players stop inside the street door; the door tiles are only for customers', async () => {
-  const { newShop } = await import('./helpers.ts');
-  const { movePlayer } = await import('../shared/sim.ts');
-  const { DOOR } = await import('../shared/data.ts');
-  const s = newShop(4);
-  const p = s.players.me;
-  p.x = DOOR[0][0] + 2.5; p.y = DOOR[0][1] + 0.5;
-  for (let i = 0; i < 200; i++) movePlayer(s, p, -1, 0, 1 / 30);   // walk straight at the door
-  assert.ok(p.x >= 1, `stopped inside (x = ${p.x.toFixed(2)})`);
-});

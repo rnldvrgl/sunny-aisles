@@ -62,3 +62,31 @@ test('two players finishing the same sale only get paid once', () => {
   assert.equal(paid.length, 1);
   assert.equal(round2(s.money - money0), round2(total + Number(paid[0].tip) + s.stats.gifts - gifts0), 'paid exactly once');
 });
+
+test('one player per shelf: a friend sees it taken until it is closed (no walking keeper)', () => {
+  const s = newShop(3, ['a', 'b']);
+  const f = readyShop(s, 'a');
+  cmd(s, 'a', { c: 'use', id: f.id });
+  cmd(s, 'b', { c: 'use', id: f.id });
+  assert.equal(s.players.a.using, f.id);
+  assert.equal(s.players.b.using, undefined, 'b cannot open the shelf a has open');
+  assert.ok(s.events.some(e => e.type === 'toast' && e.player === 'b'), 'b is told who has it');
+  cmd(s, 'a', { c: 'tillJoin', i: 0 });
+  assert.equal(s.players.a.using, undefined, 'going to the till closes the shelf');
+  cmd(s, 'b', { c: 'use', id: f.id });
+  assert.equal(s.players.b.using, f.id);
+  cmd(s, 'b', { c: 'use', id: null });
+  assert.equal(s.players.b.using, undefined);
+});
+
+test('tapping a mess or the cat works from anywhere on that floor', () => {
+  const s = newShop(4);
+  const p = s.players.me;
+  p.x = 30.5; p.y = 2.5;                                  // nowhere near
+  s.mess.push({ id: 900, type: 'litter', x: 6, y: 3, hp: 1 } as any);
+  cmd(s, 'me', { c: 'clean', id: 900 });
+  assert.ok(!s.mess.some(m => m.id === 900), 'cleaned from across the shop');
+  const before = s.life.pets;
+  cmd(s, 'me', { c: 'pet' });
+  assert.equal(s.life.pets, before + 1);
+});

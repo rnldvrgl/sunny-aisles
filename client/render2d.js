@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import * as D from '../shared/data.ts';
 import { productCanvas } from './art.js';
 import { sprCanvas, hasSpr } from './sheet.js';
-import { fl } from '../shared/sim.ts';
+import { fl, fixtureCenter } from '../shared/sim.ts';
 
 const { W, H } = D;
 const EMOJI_FONT = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
@@ -248,6 +248,7 @@ const SETS = {
 for (const r of ['cashier', 'janitor', 'porter', 'stocker', 'buyer', 'opener', 'bagger', 'courier']) SETS[r] = PAINTED('staff_' + r);
 export const CUSTOMER_SETS = ['beanie', 'kid', 'office', 'mum', 'grandma'];
 const STEP = 0.11, FLIP = 0.12;
+const HOME_X = 9;   // where the shop view starts: the door, the tills, the first shelves
 const turnWidth = (u) => {
   if (u < 0.5) return 1 - (u / 0.5) * 0.85;
   const v = (u - 0.5) / 0.5;
@@ -589,10 +590,13 @@ export class World {
       this.editX = clamp(this.editX ?? lo, lo, hi);
       return { x: this.editX, y: base(ctx.floor) + STOREY * 0.46 - vh * (a < 1 ? 0.3 : 0.2), h: vh };   // above the catalogue
     }
-    // the shop: follow you along your floor; drag to look around, pinch / wheel to zoom
-    const p = ctx.selfPos || { x: 9, y: 3 };
+    // the shop: drag to look around, tap the floor to slide there, pinch / wheel to zoom.
+    // No walking keeper to follow: it starts at the door end, and a new floor keeps the same spot along the shop.
     const vh = vfit(a < 1 ? 7 : 16, STOREY * 1.3) * this.zoom;
-    const fx = this.free ? this.free.x : p.x, fy = this.free ? this.free.y : base(ctx.floor) + STOREY * 0.42;
+    if (this.free && this.freeFloor !== ctx.floor) this.free.y = null;
+    this.freeFloor = ctx.floor;
+    const fy0 = base(ctx.floor) + STOREY * 0.42;
+    const fx = this.free ? this.free.x : HOME_X, fy = this.free && this.free.y != null ? this.free.y : fy0;
     const g = { x: fx, y: fy, h: vh };
     this.clampCam(g, R, floors);
     if (this.free) { this.free.x = g.x; this.free.y = g.y; }
@@ -614,9 +618,12 @@ export class World {
   panWorld(dx, dy) {
     const k = this.cam.h / Math.max(1, this.canvas.clientHeight);
     if (!this.free) this.free = { x: this.cam.x, y: this.cam.y };
+    if (this.free.y == null) this.free.y = this.cam.y;
     this.free.x -= dx * k; this.free.y += dy * k;
   }
   follow() { this.free = null; }
+  // slide the camera along the shop to x (game tiles), keeping the zoom
+  lookAt(x) { this.free = { x, y: this.free ? this.free.y : null }; }
   turnBy() {}                     // nothing turns in the side view
   resetView() { this.free = null; this.zoom = 1; }
   zoomBy(f) { this.zoom = clamp(this.zoom * f, 0.55, 2.4); }
@@ -1056,8 +1063,15 @@ export class World {
       else ch.mood.visible = false;
     }
     for (const p of Object.values(s.players)) {
-      const isMe = p.id === me, pos = isMe && selfPos ? selfPos : p;
-      const ch = this.drawChar(p.id, () => playerLook(p.look, p.color), { x: pos.x, y: pos.y, f: fl(p), fx: pos.ax ?? p.fx, fy: pos.ay ?? p.fy, carry: false }, dt);
+      // No walking keeper: a player is drawn only where they're busy. Behind the till they're working, or
+      // (a friend) in front of the shelf they have open, with their name tag, so you can see it's taken.
+      const isMe = p.id === me, ti = s.tills.findIndex(t => t.op === p.id);
+      const sh = !isMe && p.using != null ? s.fixtures.find(f => f.id === p.using) : null;
+      let at = null;
+      if (ti >= 0 && D.TILLS[ti]) { const c = D.tillCashier(D.TILLS[ti]); at = { x: c.x, y: c.y, f: 0, fx: 1, fy: 0 }; }
+      else if (sh) { const c = fixtureCenter(sh); at = { x: c.x, y: sh.y + 1.5, f: fl(sh), fx: 0, fy: -1 }; }
+      if (!at) { const old = this.chars.get(p.id); if (old) old.root.visible = false, old.alive = true; continue; }
+      const ch = this.drawChar(p.id, () => playerLook(p.look, p.color), { ...at, instant: true, carry: false }, dt);
       ch.root.visible = !(isMe && view === 'shelf');   // out of the way of the rows and their price tags
       if (p.emote) { setTag(ch.bubble, bubbleTex(p.emote), 0.6); ch.bubble.position.set(0, CHAR_H + 0.45, 0); } else ch.bubble.visible = false;
       if (!solo) { setTag(ch.tag, label(p.name, '#ffffff', p.color || '#e8775a'), 0.26); ch.tag.position.set(0, ch.bubble.visible ? CHAR_H + 0.95 : CHAR_H + 0.18, 0); } else ch.tag.visible = false;

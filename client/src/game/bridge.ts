@@ -17,7 +17,7 @@ export interface GameActions {
   closeModals(): void;
   sound(name: 'click' | 'coin' | 'cash'): void;
   orderItem(p: string): void;   // put one in the wholesaler cart and open it
-  unloadDoor(): void;           // walk to the pallet by the door and bring the boxes in
+  unloadDoor(): void;           // bring the boxes at the door into the stockroom
 }
 
 let snap: GameSnapshot = { state: null, view: 'title', modal: '', tab: '' };

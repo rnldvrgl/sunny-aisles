@@ -1,7 +1,7 @@
 import * as D from '../shared/data.ts';
 import {
-  createGame, restoreGame, addPlayer, removePlayer, command, step, movePlayer, canWalkStraight, serialize, round2, playerSpeed,
-  buyChance, grid, bfs, walkable, canPlace, fixtureCenter, stockCount, storageCap, boxesUsed, available, accessTiles, prepList, dailyWages, WEATHER,
+  createGame, restoreGame, addPlayer, removePlayer, command, step, serialize, round2,
+  buyChance, canPlace, fixtureCenter, stockCount, storageCap, boxesUsed, available, prepList, dailyWages, WEATHER,
   floorView, floorsOf,
 } from '../shared/sim.ts';
 import { STORY, ACHIEVEMENTS, dailyProgress, cozy, hearts } from '../shared/missions.ts';
@@ -376,6 +376,7 @@ const edit = { tab: 'fixture', armed: null, dragging: false, ghost: null, sel: n
 function setView(v, arg = null) {
   if (v !== 'till') $('#cash-drawer').classList.remove('open');
   if (view === 'till' && (v !== 'till' || arg !== viewArg)) host.send({ c: 'tillLeave' });
+  if (view === 'shelf' && (v !== 'shelf' || arg !== viewArg)) host.send({ c: 'use', id: null });
   view = v; viewArg = arg;
   $('#hud').classList.toggle('hidden', v !== 'world' && v !== 'till');
   document.body.dataset.view = v;
@@ -384,7 +385,7 @@ function setView(v, arg = null) {
   $('#edit-ui').classList.toggle('hidden', v !== 'edit');
   $('#anchors').innerHTML = ''; anchorEls = [];
   $('#sh-pop').classList.add('hidden'); $('#sh-msg').classList.add('hidden');
-  walk = null; keys.clear();
+  keys.clear();
   tillSig = ''; editSig = ''; changeDraft = []; draftFor = null;
   Object.assign(edit, { armed: null, dragging: false, ghost: null, sel: null, moving: false });
   if (v === 'till') {
@@ -397,7 +398,12 @@ function setView(v, arg = null) {
     selRow = Math.max(0, f ? f.rows.findIndex(r => !r.p || r.n < D.rowCap(f.type, r.p)) : 0);
   }
 }
-function openShelf(id) { setView('shelf', id); }
+function openShelf(id) {
+  const s = S(), other = Object.values(s.players).find(p => p.id !== host.me && p.using === id);
+  if (other) return toast(`${other.name} is stocking that one`);
+  host.send({ c: 'use', id });
+  setView('shelf', id);
+}
 function openTill(i) {
   const t = S().tills[i];
   if (!t || !t.open) return toast(`Till ${i + 1} is locked: buy it in Edit mode`);
@@ -417,24 +423,9 @@ function openEdit() {
   setView('edit');
 }
 
-// ---------------------------------------------------------------- walking & interaction
-let walk = null;
-// the floor you're on (0 = ground); the view, walking and building all happen there
+// ---------------------------------------------------------------- tapping things (no walking keeper)
+// the floor you're looking at (0 = ground); the view and building happen there
 const myFloor = () => (host && host.self && host.self.f) || 0;
-function walkThen(goals, fn) {
-  const me = host.self;
-  world.follow();
-  const sx = Math.floor(me.x), sy = Math.floor(me.y);
-  if (goals.has(key(sx, sy))) { walk = null; if (fn) fn(); return; }
-  const path = bfs(grid(S(), myFloor()), sx, sy, goals);
-  if (!path) return toast("Can't get there");
-  walk = { path, fn, stuck: 0, lx: me.x, ly: me.y };
-}
-const around = (x, y, r = 1) => {
-  const g = grid(S(), myFloor()), out = new Set();
-  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (walkable(g, x + dx, y + dy)) out.add(key(x + dx, y + dy));
-  return out;
-};
 const unload = () => host.send({ c: 'unload' });
 // Tapping a mess scrubs it a few times in a row (one scrub per tick, with sound).
 function cleanAll(id) {
@@ -442,89 +433,51 @@ function cleanAll(id) {
   const go = () => { const m = S().mess.find(m => m.id === id); if (!m || n++ > 5) return; host.send({ c: 'clean', id }); setTimeout(go, 220); };
   go();
 }
-// Checklist items walk you to the right spot.
+// Show a spot in the shop: the camera slides there (on the floor you're looking at).
+const showSpot = (x) => world.lookAt(x);
+// Checklist items do the job straight away, and the camera shows where.
 function doChecklist(k) {
   const s = S();
-  if (k === 'lights') walkThen(around(D.LIGHT_SWITCH.x, D.LIGHT_SWITCH.y, 1), () => { if (!S().lights) host.send({ c: 'lights' }); });
-  else if (k === 'cat') walkThen(around(D.CAT_BOWL_SPOT.x, D.CAT_BOWL_SPOT.y, 0), () => host.send({ c: 'feed' }));
-  else if (k === 'clean') { const m = s.mess[0]; if (m) walkThen(around(m.x, m.y), () => cleanAll(m.id)); }
+  if (k === 'lights') { showSpot(D.LIGHT_SWITCH.x); if (!s.lights) host.send({ c: 'lights' }); }
+  else if (k === 'cat') { showSpot(D.CAT_BOWL.x); host.send({ c: 'feed' }); }
+  else if (k === 'clean') { const m = s.mess.find(m => (m.f || 0) === myFloor()) || s.mess[0]; if (m) { showSpot(m.x); cleanAll(m.id); } }
   else if (k === 'stock') {
     const f = s.fixtures.find(f => f.rows.some(r => r.p && r.n === 0)) || s.fixtures.find(f => f.rows.some(r => !r.p)) || s.fixtures[0];
     if (!f) return toast('Buy a shelf first: Build');
-    walkThen(new Set(accessTiles(f).map(([x, y]) => key(x, y))), () => openShelf(f.id));
+    openShelf(f.id);
   }
 }
 $('#checklist').addEventListener('click', (e) => { const it = e.target.closest('[data-k]'); if (it) doChecklist(it.dataset.k); });
 
 // Where the stairs take you from `floor`: up while there's a floor above, else back to the ground floor.
 const stairsTo = (s, floor) => (floor + 1 < floorsOf(s) ? floor + 1 : 0);
-function nearestInteract(full, me) {
-  const floor = myFloor(), s = floorView(full, floor);
-  let best = null;
-  const consider = (d, o) => { if (!best || d < best.d) best = { d, ...o }; };
-  if (floorsOf(full) > 1) {
-    const st = D.STAIRS, to = stairsTo(full, floor), F = D.FLOORS[to];
-    const d = Math.hypot(me.x - st.x - 0.5, me.y - st.y - 0.5);
-    if (d < 1.5) consider(d - 0.2, { label: `${to > floor ? '⬆️ Up' : '⬇️ Down'} to ${F.icon} ${F.name}`, act: () => host.send({ c: 'stairs', to }), x: st.x + 0.5, y: st.y + 0.5, h: 2.2 });
-  }
-  for (const f of s.fixtures) {
-    const w = D.FIXTURES[f.type].w, c = fixtureCenter(f);
-    let d = Infinity;
-    for (const [ax, ay] of accessTiles(f)) d = Math.min(d, Math.hypot(me.x - ax - 0.5, me.y - ay - 0.5));
-    if (d < 0.95) consider(d, { label: `Open the ${D.FIXTURES[f.type].name.toLowerCase()}`, act: () => openShelf(f.id), x: c.x, y: c.y, h: 2.7 });
-  }
-  for (const m of s.mess) { const d = Math.hypot(me.x - m.x - 0.5, me.y - m.y - 0.5); if (d < 1.4) consider(d - 0.4, { label: 'Clean up', act: () => host.send({ c: 'clean', id: m.id }), x: m.x + 0.5, y: m.y + 0.5, h: 0.9 }); }
-  if (floor) return best;   // the rest are all downstairs
-  s.tills.forEach((t, i) => {
-    if (!t.open) return;
-    const c = D.tillCashier(D.TILLS[i]), [qx, qy] = D.TILLS[i].queue[0];
-    const d = Math.min(Math.hypot(me.x - c.x, me.y - c.y), Math.hypot(me.x - qx - 0.5, me.y - qy - 0.5) + 0.3);
-    if (d < 1.7) consider(d, { label: `Work till ${i + 1}`, act: () => openTill(i), x: D.TILLS[i].x + 0.5, y: 2, h: 2.0 });
-  });
-  const pl = D.PALLET;
-  if (s.pallet.length) { const d = Math.hypot(me.x - pl.x - 0.5, me.y - pl.y - 0.5); if (d < 1.8) consider(d, { label: `Bring ${s.pallet.length} box${s.pallet.length > 1 ? 'es' : ''} into the stockroom`, act: unload, x: pl.x + 0.5, y: pl.y + 0.5, h: 1.9 }); }
-  const sd = D.STOCKROOM_DOOR;
-  { const d = Math.hypot(me.x - sd.x - 0.3, me.y - sd.y - 0.5); if (d < 1.4) consider(d, { label: 'Look in the stockroom', act: () => openModal('stockroom'), x: sd.x + 0.5, y: sd.y, h: 2.6 }); }
-  { const d = Math.hypot(me.x - s.cat.x, me.y - s.cat.y); if (d < 1.4) consider(d - 0.2, { label: `Pet ${D.CAT_NAME}`, act: () => host.send({ c: 'pet' }), x: s.cat.x, y: s.cat.y, h: 0.9 }); }
-  const B = D.CAT_BOWL;
-  if (!s.cat.fed) { const d = Math.hypot(me.x - B.x - 0.5, me.y - B.y - 0.5); if (d < 1.5) consider(d - 0.3, { label: `Feed ${D.CAT_NAME} (${money(D.CAT_FOOD_COST)})`, act: () => host.send({ c: 'feed' }), x: B.x + 0.5, y: B.y + 0.5, h: 0.8 }); }
-  const LS = D.LIGHT_SWITCH;
-  { const d = Math.hypot(me.x - LS.x - 0.5, me.y - LS.y - 0.6); if (d < 1.4) consider(d, { label: s.lights ? 'Turn the lights off' : 'Turn the lights on', act: () => host.send({ c: 'lights' }), x: LS.x + 0.5, y: LS.y, h: 1.9 }); }
-  return best;
-}
+function bringIn() { if (S().pallet.length) unload(); else toast('Nothing at the door. Order from the wholesaler!'); }
 
+// Tap something in the shop and use it straight away; tap empty floor and the camera slides there.
 function tapWorld(cx, cy) {
   const s = S();
   const hit = world.pick(cx, cy);
   if (!hit) return;
   SFX.click();
   if (hit.kind !== 'floor' && world.lastPicked) { world.setFocus(world.lastPicked, 0.45); buzz(8); }   // the tapped thing flashes
-  if (hit.kind === 'fixture') {
-    const f = s.fixtures.find(f => f.id === hit.id);
-    if (f) walkThen(new Set(accessTiles(f).map(([x, y]) => key(x, y))), () => openShelf(f.id));
-  } else if (hit.kind === 'till') openTill(hit.i);
-  else if (hit.kind === 'stairs') walkThen(around(D.STAIRS.x, D.STAIRS.y, 1), () => host.send({ c: 'stairs', to: stairsTo(s, myFloor()) }));
-  else if (hit.kind === 'pallet') { if (s.pallet.length) walkThen(around(D.PALLET_SPOT.x, D.PALLET_SPOT.y), unload); else toast('Nothing at the door. Order from the wholesaler!'); }
-  else if (hit.kind === 'stockroom') walkThen(around(D.STOCKROOM_DOOR.x, D.STOCKROOM_DOOR.y, 0), () => openModal('stockroom'));
-  else if (hit.kind === 'cat') walkThen(around(Math.floor(s.cat.x), Math.floor(s.cat.y)), () => host.send({ c: s.cat.fed ? 'pet' : 'feed' }));
-  else if (hit.kind === 'bowl') walkThen(around(D.CAT_BOWL_SPOT.x, D.CAT_BOWL_SPOT.y, 0), () => host.send({ c: 'feed' }));
-  else if (hit.kind === 'switch') walkThen(around(D.LIGHT_SWITCH.x, D.LIGHT_SWITCH.y, 1), () => host.send({ c: 'lights' }));
-  else if (hit.kind === 'mess') {
-    const m = s.mess.find(m => m.id === hit.id);
-    if (m) walkThen(around(m.x, m.y), () => cleanAll(m.id));
-  }
+  if (hit.kind === 'fixture') { if (s.fixtures.some(f => f.id === hit.id)) openShelf(hit.id); }
+  else if (hit.kind === 'till') openTill(hit.i);
+  else if (hit.kind === 'stairs') host.send({ c: 'stairs', to: stairsTo(s, myFloor()) });
+  else if (hit.kind === 'pallet') bringIn();
+  else if (hit.kind === 'stockroom') openModal('stockroom');
+  else if (hit.kind === 'cat') host.send({ c: s.cat.fed ? 'pet' : 'feed' });
+  else if (hit.kind === 'bowl') host.send({ c: 'feed' });
+  else if (hit.kind === 'switch') host.send({ c: 'lights' });
+  else if (hit.kind === 'mess') cleanAll(hit.id);
   else {
     const p = hit.kind === 'floor' ? hit : world.floorAt(cx, cy);
-    if (!p) return;
-    const tx = Math.floor(p.x), ty = Math.floor(p.y);
-    const goals = walkable(grid(s, myFloor()), tx, ty) ? new Set([key(tx, ty)]) : around(tx, ty);
-    if (goals.size) walkThen(goals, null);
+    if (p) showSpot(p.x);
   }
 }
 
 // ---------------------------------------------------------------- keyboard
 const keys = new Set();
-// On a keyboard, WASD / arrow keys slide the camera around the shop (you walk by clicking or tapping).
+// On a keyboard, WASD / arrow keys slide the camera around the shop (you use things by clicking them).
 const MOVE_KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 const canvas = $('#game');
 const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT';
@@ -560,7 +513,7 @@ window.addEventListener('keydown', (e) => {
     if (k === 'KeyR') shelfTake();
     return;
   }
-  // Walk by clicking / tapping the floor. Keys move the camera: WASD / arrows pan, + / - zoom, C centres on you.
+  // Click / tap things to use them. Keys move the camera: WASD / arrows pan, + / - zoom, C goes back to the door.
   if (view !== 'world') return;
   if (MOVE_KEYS[k]) { e.preventDefault(); keys.add(k); return; }
   if (k === 'Equal' || k === 'NumpadAdd') return world.zoomBy(0.88);
@@ -666,13 +619,13 @@ const anyModal = () => MODALS.some(isOpen) || isOpen('summary');
 let curModal = '';               // the open panel, published to the React UI
 function openModal(m) {
   closeModals(); $('#' + m).classList.remove('hidden'); curModal = m;
-  sigs[m] = ''; keys.clear(); walk = null;
+  sigs[m] = ''; keys.clear();
   if (m === 'whole') { whLic = false; whTab = Object.keys(missingItems(S())).length ? 'missing' : 'all'; }
 }
 function closeModals() { MODALS.forEach(m => $('#' + m).classList.add('hidden')); curModal = ''; }
 bindActions({ send: (cmd) => host && host.send(cmd), openModal, closeModals, sound: (k) => SFX[k] && SFX[k](),
   orderItem: (p) => { cart[p] = Math.max(cart[p] || 0, 1); openModal('whole'); },
-  unloadDoor: () => walkThen(around(D.PALLET_SPOT.x, D.PALLET_SPOT.y), unload) });
+  unloadDoor: bringIn });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModals));
 document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'summary') closeModals(); }));
 const sigs = {};
@@ -696,8 +649,8 @@ $('#btn-staff').onclick = () => openModal('staff');
 $('#hud-stock').onclick = () => openModal('stockroom');
 $('#btn-edit').onclick = () => openEdit();
 $('#btn-till').onclick = () => openTill(bestTill());
-$('#door-chip').onclick = () => { if (S().pallet.length) walkThen(around(D.PALLET_SPOT.x, D.PALLET_SPOT.y), unload); };
-$('#delivery-banner').onclick = () => { if (S().pallet.length) walkThen(around(D.PALLET_SPOT.x, D.PALLET_SPOT.y), unload); };
+$('#door-chip').onclick = bringIn;
+$('#delivery-banner').onclick = bringIn;
 $('#btn-day').onclick = () => { const ph = S().phase; if (ph === 'closed') host.send({ c: 'open' }); else if (ph === 'after') host.send({ c: 'endDay' }); };
 $('#btn-next-day').onclick = () => host.send({ c: 'nextDay' });
 function renderMute() {
@@ -1840,8 +1793,6 @@ function staffChatter(s, dt) {
   const w = crew[Math.floor(Math.random() * crew.length)], lines = D.STAFF_CHATTER[w.trait];
   world.floatText(w.x, w.y, lines[Math.floor(Math.random() * lines.length)], '#5a4a8a', 2.0);
 }
-let nearAct = null;
-$('#action-hint').addEventListener('click', () => { if (nearAct) { SFX.click(); nearAct.act(); } });
 let last = performance.now();
 const debug = new URLSearchParams(location.search).has('debug') ? createDebugOverlay() : null;
 function frame(now) {
@@ -1856,21 +1807,6 @@ function frame(now) {
       let kx = 0, ky = 0;
       for (const k of keys) if (MOVE_KEYS[k]) { kx += MOVE_KEYS[k][0]; ky += MOVE_KEYS[k][1]; }
       if (kx || ky) world.panWorld(-kx * 900 * dt, -ky * 900 * dt);   // slide the camera
-      if (walk) {
-        const me = host.self;
-        if (!walk.path.length) { const fn = walk.fn; walk = null; if (fn) fn(); }
-        else {
-          // cut corners: head straight for a later tile when nothing is in the way
-          while (walk.path.length > 1 && canWalkStraight(s, me, walk.path[1][0] + 0.5, walk.path[1][1] + 0.5)) walk.path.shift();
-          const [tx, ty] = walk.path[0];
-          const dx = tx + 0.5 - me.x, dy = ty + 0.5 - me.y, d = Math.hypot(dx, dy);
-          if (d < 0.12) walk.path.shift();
-          else movePlayer(s, me, dx / d, dy / d, Math.min(dt, d / playerSpeed(s)), playerSpeed(s));
-          walk.stuck = Math.hypot(me.x - walk.lx, me.y - walk.ly) < 0.001 ? walk.stuck + dt : 0;
-          walk.lx = me.x; walk.ly = me.y;
-          if (walk.stuck > 0.6) walk = null;
-        }
-      }
     }
     const evs = host.update(dt, paused);
     for (const ev of evs) handleEvent(ev);
@@ -1888,17 +1824,7 @@ function frame(now) {
     renderGhostTag();
 
     const me = myView();
-    const near = view === 'world' && me && !anyModal() && !walk ? nearestInteract(st, me) : null;
-    nearAct = near;
-    const hintEl = $('#action-hint');
-    if (near) {
-      hintEl.classList.remove('hidden');
-      const html = `<span class="tap">👆</span>${near.label}`;
-      if (hintEl.dataset.src !== html) { hintEl.dataset.src = html; hintEl.innerHTML = iconize(html); }
-    } else hintEl.classList.add('hidden');
-    const dest = walk && walk.path.length ? walk.path[walk.path.length - 1] : null;
-
-    world.update(st, { me: host.me, floor: myFloor(), selfPos: me, solo: host.solo, view, viewArg, selRow, ghost: view === 'edit' ? edit.ghost : null, editSel: view === 'edit' ? edit.sel : null, hint: near, dest, snap: snapCam, plan: view === 'edit' && planView }, dt);
+    world.update(st, { me: host.me, floor: myFloor(), selfPos: me, solo: host.solo, view, viewArg, selRow, ghost: view === 'edit' ? edit.ghost : null, editSel: view === 'edit' ? edit.sel : null, snap: snapCam, plan: view === 'edit' && planView }, dt);
     snapCam = false;
     if (view === 'shelf') renderShelf(dt);
     updateCoach(st, dt);

@@ -99,7 +99,7 @@ function Help() {
         <Li><b>Happy customers</b> tip you, build a <Text>🔥</Text> combo, and regulars become friends who bring gifts.</Li>
         <Li><b>Grow:</b> level up to unlock licenses (Snacks, Sweets, Drinks, Dairy…), new fixtures, decor, upgrades and shop expansions.</Li>
       </ol>
-      <p className="hint">Keys: WASD / arrows move · click or tap to walk · E interact · T till · B wholesaler · M missions · N notebook · G edit · Esc back.</p>
+      <p className="hint">Click or tap anything to use it, drag to look around · Keys: WASD / arrows pan, + / - zoom, C back to the door · T till · B wholesaler · M missions · N notebook · G edit · Esc back.</p>
     </>
   );
 }
