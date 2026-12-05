@@ -1,0 +1,10 @@
+node_modules/
+test-results/
+playwright-report/
+dist/
+
+# painted source sheets (large; turned into client/public/art/*.webp by scripts/art/clean-sheets.ts)
+art-src/raw/
+.playwright-mcp/
+art-src/previews/
+art-src/gemini-jobs.json
