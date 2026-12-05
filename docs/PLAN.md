@@ -27,6 +27,17 @@ perspective with rows going back. The art stays painted 2D sprites (chibi, `#5A3
 Everything else carries over: the sim (`shared/sim.ts`, `shared/data.ts`: still the only rules), co-op, the
 React HUD and panels, saves, tests and CI, and the painted sprites. The game stays playable after every step.
 
+## Where we are (2026-12-05)
+
+- **Done:** steps 0 to 4, and step 5a/5b (`db23d3c`): toon 3D fixtures, till counter, props, product packs,
+  chibi people and Mochi in `client/toon3d.js`, drawn by `client/render2d.js` (now the perspective 3D
+  renderer). Draw calls in a crowded test shop: ~2,000 → ~460. 64 rules tests and 14 browser tests pass.
+- **Next:** finish 5c (finer chibi faces and hair, staff props, rugs and lighting, a frame-rate check on a
+  real phone, fewer draw calls for labels and shadows), then step 6 (TanStack Start).
+- **To check on a real device:** a pale-blue box seen in Build mode screenshots (headless browser only?).
+- **Run it:** `npm install`, `npm run dev`; tests `npm test`, `npm run typecheck`, `npm run test:e2e`;
+  a production check is `npm run build` then `PORT=5199 node server.ts`.
+
 ## How it plays
 
 **Camera (2.5D, like the reference screenshots).** You look into the shop from where the front wall would be,
@@ -129,11 +140,12 @@ Later, once the above is solid: café tables where customers sit, vending machin
 - Floors are separate rooms, switched by tabs. Order: Supermarket, Toy Store, Home & Kitchen, Café & Bakery.
 - Each floor sells its own categories. The bakery is on the Café & Bakery floor.
 - Tills are bought and placed by the player, up to 4 in total, on any floor or floors.
-- Painted sprites with a `#5A3D2E` outline. Right-click never opens the browser menu.
+- Painted art (packs, faces, signs, UI) keeps the `#5A3D2E` outline. Right-click never opens the browser menu.
 
 ## Open questions
 
-None right now.
+- Is the pale-blue box in Build mode real, or only in headless screenshots? (check on a real device)
+- Frame rate on a mid phone after step 5 (not measurable in the headless browser).
 
 ## Superseded
 

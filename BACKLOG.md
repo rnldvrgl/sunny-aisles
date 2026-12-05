@@ -4,9 +4,19 @@ Mirrors the open GitHub issues (P1 next, P2 soon, P3 later). Ideas from referenc
 
 ## Plan
 
-**2026-12-03: the game goes 2D, side-on, with floors.** The steps, decisions and open questions are in
-[docs/PLAN.md](docs/PLAN.md); the visual rules in [docs/DESIGN_RULES.md](docs/DESIGN_RULES.md); the art still
-needed in [docs/ART_REQUESTS.md](docs/ART_REQUESTS.md). The 3D items below (#7, #8, #20) are superseded by it.
+**Since 2026-12-04: look and play like *Fresh Today: Cozy Supermarket*.** Matte toon 3D under a fixed tilted
+camera, no walking keeper (tap a thing to use it), shelf rows across the depth, floors as rooms, tills bought
+by the player (up to 4, any floor), and a move to **TanStack Start**. The steps, status, decisions and open
+questions are in [docs/PLAN.md](docs/PLAN.md); the visual rules in [docs/DESIGN_RULES.md](docs/DESIGN_RULES.md);
+the art still needed in [docs/ART_REQUESTS.md](docs/ART_REQUESTS.md).
+
+- **Status (2026-12-05):** PLAN steps 0–4 done; step 5 (matte toon 3D) 5a/5b done in `db23d3c`, 5c polish next;
+  then step 6 (TanStack Start), 7 (floors as rooms), 8 (the Fresh Today day), 9 (stockroom cellar),
+  10 (growing sideways), 11 (content), 12 (guard and thief), 13 (clean-up). All on `dev`, draft PR #40.
+- **Covered by the plan:** #7 and #8 (toon 3D people, step 5), #17 (performance, step 5), #19 (React UI, step 6),
+  #11 (floors, step 7), #21 (cellar, step 9), #23 (guard, step 12).
+
+History:
 
 - **M0 foundations:** seeded sim, tests, CI (PR #25).
 - **M1 visuals:** soft 3D chibis and pastel sets (#7), React + shadcn UI (#19, draft PR #26).
