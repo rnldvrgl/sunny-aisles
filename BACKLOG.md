@@ -58,6 +58,7 @@ History:
 | [#32](https://github.com/rnldvrgl/sunny-aisles/issues/32) | Staff traits & wardrobe |
 | [#34](https://github.com/rnldvrgl/sunny-aisles/issues/34) | Vending machines |
 | [#36](https://github.com/rnldvrgl/sunny-aisles/issues/36) | Weighing scale for produce |
+| [#39](https://github.com/rnldvrgl/sunny-aisles/issues/39) | Co-op browser test sometimes hangs locally (Windows, software WebGL) |
 
 ## P3
 
